@@ -188,7 +188,7 @@ func TestClientPagingAndOperations(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 	// The semantic model definition is a long-running operation.
-	p, err := c.Definition(ctx, fabrictest.Workspace, fabrictest.Model, "")
+	p, err := c.Definition(ctx, fabrictest.Workspace, fabrictest.Model, "", entra.ScopeModelDefinition)
 	if err != nil || len(p) < 5 {
 		t.Fatalf("%d parts, %v", len(p), err)
 	}
@@ -217,7 +217,7 @@ func TestClientRetriesAndErrors(t *testing.T) {
 		t.Fatalf("waits %v", *slept)
 	}
 	f.Deny["/v1/workspaces/"+fabrictest.Workspace+"/items/"+fabrictest.Agent+"/getDefinition"] = true
-	_, err := c.Definition(ctx, fabrictest.Workspace, fabrictest.Agent, "")
+	_, err := c.Definition(ctx, fabrictest.Workspace, fabrictest.Agent, "", entra.ScopeAgentDefinition)
 	if !fabric.IsStatus(err, http.StatusForbidden) || !strings.Contains(err.Error(), "InsufficientPrivileges") {
 		t.Fatalf("got %v", err)
 	}

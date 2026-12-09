@@ -30,7 +30,8 @@ var agentChoices = []struct{ Kind, Label, Location string }{
 func (a *App) initCmd() *cobra.Command {
 	var kind, name, location, auth string
 	var sources []string
-	var yes, force bool
+	var yes, force, noDiscovery bool
+	var measures []string
 	cmd := &cobra.Command{
 		Use:   "init",
 		Short: "Connects your agent and finds sources of truth",
@@ -79,6 +80,26 @@ func (a *App) initCmd() *cobra.Command {
 				}
 				cfg.Sources = append(cfg.Sources, src)
 			}
+			if len(measures) > 0 {
+				n := 0
+				for i := range cfg.Sources {
+					if cfg.Sources[i].Kind == "model" {
+						cfg.Sources[i].Settings = map[string]any{"measures": measures}
+						n++
+					}
+				}
+				if n != 1 {
+					return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{What: "--measures needs exactly one --source model=NAME",
+						Fixes: []ui.Fix{{Label: "Fix", Text: "for example:", Command: `countermark init --agent fabric:SalesAgent --no-discovery --source model="Sales Model" --measures Revenue,Orders`}}}}
+				}
+			}
+			if noDiscovery {
+				if kind != config.KindFabric {
+					return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{What: "--no-discovery is for Fabric agents",
+						Why: []string{"Only Fabric asks for a write permission to read an agent's setup."}}}
+				}
+				cfg.Agent.Settings = map[string]any{"discovery": false}
+			}
 			cfg.Defaults()
 			if err := cfg.Validate(); err != nil {
 				var ce *config.Error
@@ -103,7 +124,20 @@ func (a *App) initCmd() *cobra.Command {
 	f.StringVar(&auth, "auth", "user", "user, service-principal, keypair, token, oauth, env or azure-cli")
 	f.BoolVar(&yes, "yes", false, "ask nothing; use the flags")
 	f.BoolVar(&force, "force", false, "overwrite an existing countermark.yaml")
+	f.BoolVar(&noDiscovery, "no-discovery", false, "Fabric: never read agent or model definitions, so no write permission is asked for")
+	f.StringSliceVar(&measures, "measures", nil, "Fabric: the model's measures, named by hand: Revenue,Orders")
 	return cmd
+}
+
+// splitList splits "a, b,c" into its parts.
+func splitList(s string) []string {
+	var out []string
+	for _, v := range strings.Split(s, ",") {
+		if v = strings.TrimSpace(v); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 func parseSourceFlag(s string) (config.Source, error) {
@@ -154,16 +188,26 @@ func (a *App) afterInit(cmd *cobra.Command, cfg *config.Config, path string, int
 		added := 0
 		if interactive {
 			in := bufio.NewReader(a.Stdin)
-			for _, q := range []struct{ kind, prompt string }{
-				{"model", "Semantic model the agent uses (enter to skip): "},
-				{"tables", "Lakehouse or warehouse it uses (enter to skip): "},
-			} {
-				fmt.Fprint(a.Out, q.prompt)
+			ask := func(prompt string) string {
+				fmt.Fprint(a.Out, prompt)
 				line, _ := in.ReadString('\n')
-				if v := strings.TrimSpace(line); v != "" {
-					cfg.Sources = append(cfg.Sources, config.Source{Kind: q.kind, Value: v})
-					added++
+				return strings.TrimSpace(line)
+			}
+			if v := ask("Semantic model the agent uses (enter to skip): "); v != "" {
+				src := config.Source{Kind: "model", Value: v}
+				hint := "(enter to read them from its definition): "
+				if dd.Off {
+					hint = "(needed, as discovery is off): "
 				}
+				if ms := splitList(ask("Its measures, comma separated " + hint)); len(ms) > 0 {
+					src.Settings = map[string]any{"measures": ms}
+				}
+				cfg.Sources = append(cfg.Sources, src)
+				added++
+			}
+			if v := ask("Lakehouse or warehouse it uses (enter to skip): "); v != "" {
+				cfg.Sources = append(cfg.Sources, config.Source{Kind: "tables", Value: v})
+				added++
 			}
 		}
 		if added > 0 {
@@ -178,11 +222,24 @@ func (a *App) afterInit(cmd *cobra.Command, cfg *config.Config, path string, int
 		if err != nil {
 			p.Blank()
 			p.Line("%s Wrote %s", m.Ok(), m.Blue(path))
-			p.Line("%s Can't read the agent's sources: that needs the Contributor role. List them by hand:", m.Warn())
-			p.Line("  %s", m.Bold("countermark init --force --agent "+cfg.Agent.Kind+":"+quoteArg(cfg.Agent.Name)+" --workspace "+quoteArg(cfg.Agent.Workspace)+" --source model=\"<model>\" --source tables=\"<lakehouse>\""))
+			why, flags := "Can't read the agent's sources: that needs the Contributor role. List them by hand:", ""
+			if dd.Off {
+				why, flags = "Discovery is off, so the agent's sources aren't read. List them by hand:", " --no-discovery"
+			}
+			p.Line("%s %s", m.Warn(), why)
+			p.Line("  %s", m.Bold("countermark init --force --agent "+cfg.Agent.Kind+":"+quoteArg(cfg.Agent.Name)+" --workspace "+quoteArg(cfg.Agent.Workspace)+flags+
+				" --source model=\"<model>\" --measures \"<Revenue,Orders>\" --source tables=\"<lakehouse>\""))
 			p.Blank()
 			return
 		}
+	}
+	if err != nil {
+		p.Blank()
+		p.Line("%s Wrote %s", m.Ok(), m.Blue(path))
+		p.Line("%s %s", m.Warn(), capital(err.Error()))
+		p.Line("%s Next: %s", m.Arrow(), m.Bold("countermark doctor"))
+		p.Blank()
+		return
 	}
 	for _, s := range all {
 		kind := labelKind(s)

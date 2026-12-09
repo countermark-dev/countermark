@@ -29,6 +29,20 @@ const (
 	ScopePowerBI = "https://analysis.windows.net/powerbi/api/.default"
 )
 
+// Write scopes. Countermark only reads, but Microsoft's API for reading an
+// item's definition asks for write permission. People sign in with read
+// scopes only; these are asked for one at a time, when a definition is read.
+const (
+	ScopeAgentDefinition = "https://api.fabric.microsoft.com/Item.ReadWrite.All"
+	ScopeModelDefinition = "https://api.fabric.microsoft.com/SemanticModel.ReadWrite.All"
+)
+
+// writeScopes are asked for only when needed, after Options.Consent agrees.
+var writeScopes = map[string]bool{ScopeAgentDefinition: true, ScopeModelDefinition: true}
+
+// ErrConsentDeclined is returned when the person chose not to grant a write scope.
+var ErrConsentDeclined = errors.New("permission to read definitions was not granted")
+
 // DefaultClientID is Countermark's own multi-tenant public client app, used
 // for device code sign-in. auth.client_id changes it.
 const DefaultClientID = "442b8782-aad0-464a-85e5-f3ec62769dd1"
@@ -82,6 +96,9 @@ type Options struct {
 	Authority string
 	// HTTP is used for user sign-in. Nil means the default client.
 	HTTP *http.Client
+	// Consent is called before a sign-in that asks for a write scope. An
+	// error stops it. Nil means go ahead.
+	Consent func(scope string) error
 }
 
 // Tokens gets access tokens for a scope.
@@ -98,7 +115,14 @@ type Credential struct {
 
 // Token gets a token for one scope.
 func (c *Credential) Token(ctx context.Context, scope string) (string, error) {
+	if writeScopes[scope] && c.user == nil {
+		// Apps get their permissions from the app registration: .default.
+		scope = ScopeFabric
+	}
 	t, err := c.cred.GetToken(ctx, policy.TokenRequestOptions{Scopes: []string{scope}})
+	if errors.Is(err, ErrConsentDeclined) {
+		return "", err
+	}
 	if err != nil {
 		return "", &AuthError{Method: c.method, Err: err}
 	}
@@ -228,6 +252,7 @@ type userCred struct {
 	prompt   func(string)
 	tenant   string
 	clientID string
+	consent  func(string) error
 
 	mu sync.Mutex
 }
@@ -261,7 +286,7 @@ func newUser(o Options) (*userCred, error) {
 	if prompt == nil {
 		prompt = func(msg string) { fmt.Fprintln(os.Stderr, msg) }
 	}
-	return &userCred{client: c, cache: tc, prompt: prompt, tenant: tenant, clientID: id}, nil
+	return &userCred{client: c, cache: tc, prompt: prompt, tenant: tenant, clientID: id, consent: o.Consent}, nil
 }
 
 // GetToken tries the cached account first and falls back to a device code.
@@ -274,6 +299,13 @@ func (u *userCred) GetToken(ctx context.Context, opts policy.TokenRequestOptions
 		for _, a := range accts {
 			if r, err := u.client.AcquireTokenSilent(ctx, opts.Scopes, public.WithSilentAccount(a)); err == nil {
 				return azcore.AccessToken{Token: r.AccessToken, ExpiresOn: r.ExpiresOn}, nil
+			}
+		}
+	}
+	for _, sc := range opts.Scopes {
+		if writeScopes[sc] && u.consent != nil {
+			if err := u.consent(sc); err != nil {
+				return azcore.AccessToken{}, err
 			}
 		}
 	}

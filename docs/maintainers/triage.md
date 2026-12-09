@@ -32,7 +32,7 @@ A reply can be "thanks, looking at this next week". Silence is the thing to avoi
 
 1. Is it a security problem posted in public? Hide the details, thank them, move it to a private advisory.
 2. Does it contain company data, names or credentials? Edit them out and tell the reporter.
-3. Can you reproduce it, or is there enough to try? If not, ask for `countermark version`, `countermark doctor --json` and the command run with `--debug`, and label `needs-info`.
+3. Can you reproduce it, or is there enough to try? If not, ask for `countermark version`, `countermark doctor --json` and the command run with `--debug` (never ask for `--debug=full` in a public issue: it has company data in it), and label `needs-info`.
 4. Label it, remove `needs-triage`.
 5. If it's small and clear, add `good first issue` and a line on where in the code to look.
 

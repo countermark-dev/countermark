@@ -1,7 +1,10 @@
 package platform
 
 import (
+	"bytes"
 	"context"
+	"fmt"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
@@ -12,6 +15,7 @@ import (
 	"github.com/countermark-dev/countermark/internal/fabric"
 	"github.com/countermark-dev/countermark/internal/fabric/fabrictest"
 	"github.com/countermark-dev/countermark/internal/gen"
+	"github.com/countermark-dev/countermark/internal/httplog"
 	"github.com/countermark-dev/countermark/internal/model"
 	"github.com/countermark-dev/countermark/internal/score"
 )
@@ -310,6 +314,128 @@ func TestFabricViewerOnly(t *testing.T) {
 			}
 		} else if !c.OK {
 			t.Errorf("%s failed: %s", c.Name, c.Detail)
+		}
+	}
+}
+
+func TestFabricNoDiscovery(t *testing.T) {
+	f, _ := fakeFabric(t)
+	ctx := context.Background()
+	conn, err := Open(ctx, fabricConfig(t, "  discovery: false\nsources:\n  - model: Sales Model\n    measures: [Revenue, Orders]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srcs, err := conn.TruthSources(ctx)
+	if err != nil || len(srcs) != 1 {
+		t.Fatalf("%d sources, %v", len(srcs), err)
+	}
+	for _, q := range f.DAXCalls {
+		if strings.Contains(q, "INFO.") {
+			t.Errorf("used an INFO function: %s", q)
+		}
+	}
+	for _, c := range conn.Doctor(ctx) {
+		switch {
+		case c.Name == "Agent definition readable":
+			if !c.OK || !strings.Contains(c.Detail, "discovery is off") {
+				t.Errorf("%+v", c)
+			}
+		case strings.HasSuffix(c.Name, " read") && strings.Contains(c.Name, "Sales Model"):
+			if !c.OK || !strings.Contains(c.Detail, "2 measures named by hand") {
+				t.Errorf("%+v", c)
+			}
+		case !c.OK:
+			t.Errorf("%s failed: %s", c.Name, c.Detail)
+		}
+	}
+	// No definition was asked for.
+	// Without measures, the error says how to name them.
+	conn, _ = Open(ctx, fabricConfig(t, "  discovery: false\nsources:\n  - model: Sales Model\n"))
+	if _, err := conn.TruthSources(ctx); err == nil || !strings.Contains(err.Error(), "measures: [") {
+		t.Fatalf("got %v", err)
+	}
+	// Nothing named at all: the error says discovery is off.
+	conn, _ = Open(ctx, fabricConfig(t, "  discovery: false\n"))
+	if _, err := conn.TruthSources(ctx); err == nil || !strings.Contains(err.Error(), "discovery") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// declining refuses the write scopes, like a person who said no at the prompt.
+type declining struct{ token string }
+
+func (d declining) Token(_ context.Context, scope string) (string, error) {
+	if scope == entra.ScopeAgentDefinition || scope == entra.ScopeModelDefinition {
+		return "", entra.ErrConsentDeclined
+	}
+	return d.token, nil
+}
+
+func TestFabricConsentDeclined(t *testing.T) {
+	f, _ := fakeFabric(t)
+	FabricEnv.Tokens = declining{f.Token}
+	ctx := context.Background()
+	conn, _ := Open(ctx, fabricConfig(t, "sources:\n  - auto\n  - model: Sales Model\n    measures: [Revenue]\n"))
+	srcs, err := conn.TruthSources(ctx)
+	if err != nil || len(srcs) != 1 {
+		t.Fatalf("%d sources, %v", len(srcs), err)
+	}
+	for _, c := range conn.Doctor(ctx) {
+		if c.Name == "Agent definition readable" && (!c.Warn || !strings.Contains(c.Detail, "wasn't granted")) {
+			t.Errorf("%+v", c)
+		}
+	}
+	if m := ConsentMessage(entra.ScopeAgentDefinition); !strings.Contains(m, "Countermark only reads") || !strings.Contains(m, "--source model=") {
+		t.Errorf("message: %s", m)
+	}
+}
+
+// TestFabricDebugLogRedacted runs init, gen and an ask through the redacted
+// log and checks that no value from the fake's answers reaches it.
+func TestFabricDebugLogRedacted(t *testing.T) {
+	f, _ := fakeFabric(t)
+	f.Answer = func(q string) string { return "Revenue was 731942.18 in Germany." }
+	var log bytes.Buffer
+	FabricEnv.HTTP = &http.Client{Transport: &httplog.Transport{W: &log, Base: f.Client().Transport}}
+	ctx := context.Background()
+	conn, err := Open(ctx, fabricConfig(t, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	srcs, err := conn.TruthSources(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2027, 2, 3, 0, 0, 0, 0, time.UTC)
+	out, err := gen.Generate(ctx, gen.Input{Sources: srcs, Engine: conn.Engine, ComputedBy: conn.ComputedBy, Now: now,
+		Tolerance: score.DefaultTolerance, Options: model.GenOptions{Max: 60, Phrasings: 1, Seed: 7, Now: now}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent, err := conn.Agent(ctx, out.Tests)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := agent.Ask(ctx, out.Tests[0].Question); err != nil {
+		t.Fatal(err)
+	}
+	text := log.String()
+	if !strings.Contains(text, "executeQueries") || !strings.Contains(text, "<-- 200 OK") {
+		t.Fatalf("the log is missing requests:\n%.2000s", text)
+	}
+	// Strings from the fake's answers: data values, model text, the agent's reply.
+	leaks := []string{"731942", "Germany", "United Kingdom", "Accessories", "FY2026", "FQ1", "2024-07-01", "abc123.datawarehouse",
+		"owner@contoso.com", "Money from orders", "SUM(Sales", "What was revenue", out.Tests[0].Question}
+	// Numbers the fake computed for each query.
+	for _, tt := range out.Tests {
+		if tt.Expected.Num != nil && *tt.Expected.Num >= 1000 {
+			leaks = append(leaks, fmt.Sprintf("%v", *tt.Expected.Num))
+		}
+	}
+	for _, v := range leaks {
+		if strings.Contains(text, v) {
+			t.Errorf("the log has %q", v)
 		}
 	}
 }

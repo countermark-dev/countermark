@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/countermark-dev/countermark/internal/entra"
 	"github.com/countermark-dev/countermark/internal/model"
 	"github.com/countermark-dev/countermark/internal/score"
 	"github.com/countermark-dev/countermark/internal/sources"
@@ -26,6 +27,9 @@ type Settings struct {
 	// Models and Tables are extra sources named in the config.
 	Models []ModelRef
 	Tables []string
+	// NoDiscovery never reads agent or model definitions, so no write
+	// permission is asked for. Sources and measures are named by hand.
+	NoDiscovery bool
 	// TableMax caps table-mode questions per lakehouse or warehouse.
 	TableMax int
 	Version  string
@@ -36,6 +40,8 @@ type ModelRef struct {
 	Name        string
 	Workspace   string // empty means the agent's workspace
 	FiscalStart int
+	// Measures named by hand, for when the definition isn't read.
+	Measures []string
 }
 
 // Session connects one config to Fabric. Nothing is fetched until it's needed,
@@ -62,6 +68,8 @@ type Session struct {
 type modelState struct {
 	ws, id, name string
 	fiscalStart  int
+	measures     []string
+	byHand       bool
 	tm           *TMDLModel
 	cat          *model.Catalog
 	eng          *DAXEngine
@@ -131,7 +139,11 @@ func (s *Session) definitionLocked(ctx context.Context) (*AgentDef, error) {
 	if err != nil {
 		return nil, err
 	}
-	parts, err := s.C.Definition(ctx, it.WorkspaceID, it.ID, "")
+	if s.S.NoDiscovery {
+		s.defErr = ErrDiscoveryOff
+		return nil, s.defErr
+	}
+	parts, err := s.C.Definition(ctx, it.WorkspaceID, it.ID, "", entra.ScopeAgentDefinition)
 	if err != nil {
 		s.defErr = err
 		return nil, err
@@ -149,6 +161,9 @@ func (s *Session) Agent(ctx context.Context) (*Agent, error) {
 	info := model.AgentInfo{Kind: "fabric", Name: it.DisplayName, Platform: "Microsoft Fabric"}
 	if w, err := s.Workspace(ctx); err == nil {
 		info.Location = w.DisplayName
+	}
+	if s.S.NoDiscovery {
+		return NewAgent(s.C, it.WorkspaceID, it.ID, info, s.S.Version), nil
 	}
 	if def, err := s.Definition(ctx); err == nil {
 		for _, src := range def.Sources {
@@ -185,8 +200,9 @@ func (s *Session) Build(ctx context.Context) ([]model.TruthSource, error) {
 		var err error
 		def, err = s.definitionLocked(ctx)
 		switch {
-		case err != nil && IsStatus(err, http.StatusForbidden, http.StatusUnauthorized):
-			// Viewers can ask the agent but can't read its definition.
+		case err != nil && Unavailable(err):
+			// Viewers can ask the agent but can't read its definition, and
+			// people may choose not to grant the permission it needs.
 			denied = true
 		case err != nil:
 			return nil, fmt.Errorf("can't read the data agent's definition: %w", err)
@@ -203,7 +219,7 @@ func (s *Session) Build(ctx context.Context) ([]model.TruthSource, error) {
 			}
 			switch src.Dialect() {
 			case "dax":
-				out = append(out, s.modelSource(ws, src.ArtifactID, src.Name, 0))
+				out = append(out, s.modelSource(ws, src.ArtifactID, src.Name, 0, nil))
 			case "tsql":
 				if src.Kind() == "lakehouse_tables" || src.Kind() == "lakehouse" || src.Kind() == "data_warehouse" {
 					tables = append(tables, s.tableSource(ws, Item{ID: src.ArtifactID, DisplayName: src.Name, Type: itemType(src.Kind())}))
@@ -221,6 +237,9 @@ func (s *Session) Build(ctx context.Context) ([]model.TruthSource, error) {
 			}
 			ws = mw.ID
 		}
+		if s.S.NoDiscovery && len(m.Measures) == 0 {
+			return nil, fmt.Errorf("discovery is off, so the definition of %s isn't read. Name its measures by hand under the model source: measures: [Revenue, Orders]", m.Name)
+		}
 		it, err := s.C.FindItem(ctx, ws, "SemanticModel", m.Name)
 		if err != nil {
 			return nil, err
@@ -229,9 +248,12 @@ func (s *Session) Build(ctx context.Context) ([]model.TruthSource, error) {
 			if m.FiscalStart > 0 {
 				st.fiscalStart = m.FiscalStart
 			}
+			if len(m.Measures) > 0 {
+				st.measures = m.Measures
+			}
 			continue
 		}
-		out = append(out, s.modelSource(ws, it.ID, it.DisplayName, m.FiscalStart))
+		out = append(out, s.modelSource(ws, it.ID, it.DisplayName, m.FiscalStart, m.Measures))
 	}
 	for _, t := range s.S.Tables {
 		it, err := s.findTables(ctx, w.ID, t)
@@ -244,6 +266,9 @@ func (s *Session) Build(ctx context.Context) ([]model.TruthSource, error) {
 		tables = append(tables, s.tableSource(w.ID, *it))
 	}
 	out = append(out, tables...)
+	if s.S.NoDiscovery && len(out) == 0 {
+		return nil, &DefinitionDenied{Agent: s.S.Agent, Off: true}
+	}
 	if denied && len(out) == 0 {
 		return nil, &DefinitionDenied{Agent: s.S.Agent}
 	}
@@ -284,8 +309,8 @@ func (s *Session) findTables(ctx context.Context, ws, ref string) (*Item, error)
 	return nil, nf
 }
 
-func (s *Session) modelSource(ws, id, name string, fiscal int) model.TruthSource {
-	st := &modelState{ws: ws, id: id, name: name, fiscalStart: fiscal,
+func (s *Session) modelSource(ws, id, name string, fiscal int, measures []string) model.TruthSource {
+	st := &modelState{ws: ws, id: id, name: name, fiscalStart: fiscal, measures: measures,
 		eng: &DAXEngine{Client: s.C, Workspace: ws, Dataset: id, Impersonate: s.S.Impersonate}}
 	s.models[id] = st
 	return &sources.Model{KindName: "powerbi-model", Label: "semantic-model:" + name,
@@ -340,7 +365,20 @@ func (s *Session) readModel(ctx context.Context, st *modelState) (*model.Catalog
 		return st.cat, st.err
 	}
 	st.done = true
-	parts, err := s.C.Definition(ctx, st.ws, st.id, "")
+	var parts []Part
+	err := ErrDiscoveryOff
+	if !s.S.NoDiscovery {
+		parts, err = s.C.Definition(ctx, st.ws, st.id, "", entra.ScopeModelDefinition)
+	}
+	if err != nil && Unavailable(err) {
+		if len(st.measures) == 0 {
+			st.err = fmt.Errorf("can't read the definition of %s (%w). Name its measures by hand under the model source: measures: [Revenue, Orders]", st.name, err)
+			return nil, st.err
+		}
+		st.byHand = true
+		st.cat, st.err = s.handModel(ctx, st)
+		return st.cat, st.err
+	}
 	if err != nil {
 		st.err = fmt.Errorf("can't read the definition of %s: %w", st.name, err)
 		return nil, st.err
@@ -412,10 +450,27 @@ func (s *Session) learnFormats(ctx context.Context, eng *DAXEngine, cal *model.C
 
 // DefinitionDenied means the agent's definition can't be read and no source
 // was named by hand, so there's nothing to write questions from.
-type DefinitionDenied struct{ Agent string }
+type DefinitionDenied struct {
+	Agent string
+	Off   bool // discovery was turned off
+}
 
 func (e *DefinitionDenied) Error() string {
-	return "can't read the definition of " + e.Agent + ": finding its sources needs the Contributor role. Name them by hand in sources: (model: and tables:)"
+	if e.Off {
+		return "discovery is off, so name the sources by hand in sources: (model: with its measures:, and tables:)"
+	}
+	return "can't read the definition of " + e.Agent + ": finding its sources needs the Contributor role and a permission Microsoft's API asks for. Name them by hand in sources: (model: and tables:)"
+}
+
+// ErrDiscoveryOff is returned instead of reading a definition when discovery is off.
+var ErrDiscoveryOff = errors.New("discovery is off")
+
+// Unavailable reports whether a definition can't be read for a reason the
+// person can work around by naming sources by hand: no permission, a
+// declined permission, or discovery turned off.
+func Unavailable(err error) bool {
+	return IsStatus(err, http.StatusForbidden, http.StatusUnauthorized) ||
+		errors.Is(err, entra.ErrConsentDeclined) || errors.Is(err, ErrDiscoveryOff)
 }
 
 // DefinitionWasDenied reports whether Build went on without the agent's definition.
@@ -466,6 +521,20 @@ func (s *Session) Models() []ModelInfo {
 type ModelInfo struct {
 	Workspace, ID, Name string
 	Engine              *DAXEngine
+}
+
+// ByHand says whether a model read so far was built from measures named by
+// hand rather than from its definition.
+func (s *Session) ByHand(id string) bool {
+	s.mu.Lock()
+	st, ok := s.models[id]
+	s.mu.Unlock()
+	if !ok {
+		return false
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.byHand
 }
 
 // ReadModel reads one model's catalog, for doctor.

@@ -57,7 +57,7 @@ Once we reach 1.0, we'll support the latest two minor versions.
 - Tokens it gets itself, through a device code sign-in, are kept in your OS keychain, not in plain files.
 - It only needs read access. It never writes to your models, tables or agents.
 - Secrets never go in `countermark.yaml`. Only the names of environment variables, like `${AGENT_TOKEN}`.
-- `--debug` logs redact auth headers and tokens.
+- `--debug` logs leave out auth headers and tokens, and replace every value in questions, queries, results and answers with its type and length. `--debug=full` keeps those values and says so before it starts.
 
 ## Verifying a download
 
