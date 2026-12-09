@@ -1,0 +1,292 @@
+package score
+
+import (
+	"fmt"
+	"math"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/countermark-dev/countermark/internal/model"
+)
+
+// Tolerance is how far an answer may be from the expected one and still pass.
+type Tolerance struct {
+	Rel float64 // 0.005 is 0.5%
+	Abs float64 // used instead of Rel when set
+}
+
+// DefaultTolerance is 0.5% relative.
+var DefaultTolerance = Tolerance{Rel: 0.005}
+
+// ParseTolerance reads "0.5%" (relative) or "2" (absolute, in the answer's own unit).
+func ParseTolerance(s string) (Tolerance, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return DefaultTolerance, nil
+	}
+	if strings.HasSuffix(s, "%") {
+		v, err := strconv.ParseFloat(strings.TrimSpace(strings.TrimSuffix(s, "%")), 64)
+		if err != nil || v < 0 || v > 100 {
+			return Tolerance{}, fmt.Errorf("tolerance %q isn't a percentage between 0%% and 100%%", s)
+		}
+		return Tolerance{Rel: v / 100}, nil
+	}
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil || v < 0 {
+		return Tolerance{}, fmt.Errorf("tolerance %q isn't a number or a percentage like 0.5%%", s)
+	}
+	return Tolerance{Abs: v}, nil
+}
+
+// String prints the tolerance the way people write it.
+func (t Tolerance) String() string {
+	if t.Abs > 0 {
+		return model.FormatPlain(t.Abs)
+	}
+	return model.FormatPlain(math.Round(t.Rel*100*1e6)/1e6) + "%"
+}
+
+// Allowed is the largest difference that still passes. Values near zero use an
+// absolute floor, so an expected 0 doesn't demand an exact 0.0000.
+func (t Tolerance) Allowed(expected float64, unit model.Unit) float64 {
+	if t.Abs > 0 {
+		return t.Abs
+	}
+	floor := 0.005 // half a cent, half a unit of anything counted in hundredths
+	if unit == model.UnitPercent {
+		floor = 0.0005 // 0.05 percentage points
+	}
+	return math.Max(t.Rel*math.Abs(expected), floor)
+}
+
+var refusal = regexp.MustCompile(`(?i)\b(i can(?:no|')t|i(?: am|'m) (?:not able|unable)|unable to|i don'?t (?:have|know)|no data (?:available|found)|not enough (?:data|information)|i couldn'?t find|there is no data|sorry)\b`)
+
+// Judge decides pass, fail or unclear for one reply.
+func Judge(t model.Test, r *model.Reply, tol Tolerance) model.Result {
+	res := model.Result{TestID: t.ID, Question: t.Question}
+	if r == nil {
+		res.Verdict = model.Unclear
+		res.CauseText = "no reply"
+		return res
+	}
+	res.Reply = r.Text
+	res.AgentQuery = r.Query
+	if len(t.Expected.List) > 0 {
+		return judgeList(t, r, res)
+	}
+	if t.Expected.Num == nil {
+		res.Verdict = model.Errored
+		res.Error = "this test has no expected answer"
+		return res
+	}
+	exp := *t.Expected.Num
+
+	got, raw, ok := pickNumber(t, r)
+	if !ok {
+		res.Verdict = model.Unclear
+		switch {
+		case refusal.MatchString(r.Text):
+			res.CauseText = "the agent didn't answer"
+		case asksBack(r.Text):
+			res.CauseText = "the agent asked a question back"
+		default:
+			res.CauseText = "no number in reply"
+		}
+		return res
+	}
+	res.Got = model.NumAnswer(got)
+	res.GotText = raw
+	allowed := tol.Allowed(exp, t.Unit)
+	diff := math.Abs(got - exp)
+	if exp != 0 {
+		res.OffBy = diff / math.Abs(exp)
+	} else if diff > 0 {
+		res.OffBy = math.Inf(1)
+	}
+	if diff <= allowed {
+		res.Verdict = model.Pass
+	} else {
+		res.Verdict = model.Fail
+	}
+	return res
+}
+
+// pickNumber chooses the number in a reply that answers the question.
+// Structured results win over text. In text, numbers that already appear in the
+// question (years, "top 3") are skipped, years are skipped when there's anything
+// else, and a number with the right kind of unit is preferred.
+func pickNumber(t model.Test, r *model.Reply) (float64, string, bool) {
+	if r.Rows != nil && len(r.Rows.Rows) == 1 && len(r.Rows.Rows[0]) >= 1 {
+		row := r.Rows.Rows[0]
+		if v := row[len(row)-1]; v.Num != nil {
+			return *v.Num, model.FormatPlain(*v.Num), true
+		}
+	}
+	if len(r.Numbers) == 1 {
+		return r.Numbers[0], model.FormatPlain(r.Numbers[0]), true
+	}
+	all := Extract(r.Text)
+	if len(all) == 0 {
+		return 0, "", false
+	}
+	inQuestion := map[float64]bool{}
+	for _, q := range Extract(t.Question) {
+		inQuestion[q.Value] = true
+	}
+	var cands []Number
+	for _, n := range all {
+		if inQuestion[n.Value] && !n.Scaled && !n.Percent && n.Currency == "" {
+			continue
+		}
+		cands = append(cands, n)
+	}
+	if len(cands) > 1 {
+		var noYears []Number
+		for _, n := range cands {
+			if !n.Year {
+				noYears = append(noYears, n)
+			}
+		}
+		if len(noYears) > 0 {
+			cands = noYears
+		}
+	}
+	if len(cands) == 0 {
+		return 0, "", false
+	}
+	best := cands[0]
+	for _, n := range cands {
+		if fitsUnit(n, t.Unit) {
+			best = n
+			break
+		}
+	}
+	return toUnit(best, t.Unit), best.Raw, true
+}
+
+func fitsUnit(n Number, u model.Unit) bool {
+	switch u {
+	case model.UnitPercent:
+		return n.Percent
+	case model.UnitCurrency:
+		return n.Currency != "" || n.Scaled
+	default:
+		return !n.Percent
+	}
+}
+
+// toUnit turns what was written into the unit of the expected answer.
+// Percent answers are stored as fractions: "38.9%" and "0.389" both give 0.389,
+// and a bare "38.9" for a percent question reads as 38.9%.
+func toUnit(n Number, u model.Unit) float64 {
+	if u == model.UnitPercent {
+		if n.Percent {
+			return n.Value / 100
+		}
+		if math.Abs(n.Value) <= 1 {
+			return n.Value
+		}
+		return n.Value / 100
+	}
+	return n.Value
+}
+
+func asksBack(text string) bool {
+	s := strings.TrimSpace(text)
+	return strings.HasSuffix(s, "?")
+}
+
+func judgeList(t model.Test, r *model.Reply, res model.Result) model.Result {
+	text := r.Text
+	if r.Rows != nil {
+		var b strings.Builder
+		for _, row := range r.Rows.Rows {
+			for _, v := range row {
+				b.WriteString(v.Text + " ")
+			}
+			b.WriteString("\n")
+		}
+		text = b.String() + "\n" + text
+	}
+	lower := strings.ToLower(text)
+	positions := make([]int, len(t.Expected.List))
+	found := 0
+	for i, item := range t.Expected.List {
+		positions[i] = indexWord(lower, strings.ToLower(item))
+		if positions[i] >= 0 {
+			found++
+		}
+	}
+	got := namesInOrder(t.Expected.List, positions)
+	res.Got = model.Answer{List: got}
+	res.GotText = strings.Join(got, ", ")
+	if found == 0 {
+		if len(Extract(text)) == 0 || refusal.MatchString(text) || asksBack(text) {
+			res.Verdict = model.Unclear
+			res.CauseText = "no list in reply"
+			return res
+		}
+		res.Verdict = model.Fail
+		return res
+	}
+	if found < len(t.Expected.List) {
+		res.Verdict = model.Fail
+		res.CauseText = fmt.Sprintf("%d of %d names", found, len(t.Expected.List))
+		return res
+	}
+	for i := 1; i < len(positions); i++ {
+		if positions[i] < positions[i-1] {
+			res.Verdict = model.Fail
+			res.CauseText = "right names, wrong order"
+			return res
+		}
+	}
+	res.Verdict = model.Pass
+	return res
+}
+
+func namesInOrder(items []string, pos []int) []string {
+	type p struct {
+		name string
+		at   int
+	}
+	var ps []p
+	for i, it := range items {
+		if pos[i] >= 0 {
+			ps = append(ps, p{it, pos[i]})
+		}
+	}
+	for i := 1; i < len(ps); i++ {
+		for j := i; j > 0 && ps[j].at < ps[j-1].at; j-- {
+			ps[j], ps[j-1] = ps[j-1], ps[j]
+		}
+	}
+	out := make([]string, len(ps))
+	for i := range ps {
+		out[i] = ps[i].name
+	}
+	return out
+}
+
+// indexWord finds w in s on word boundaries.
+func indexWord(s, w string) int {
+	from := 0
+	for {
+		i := strings.Index(s[from:], w)
+		if i < 0 {
+			return -1
+		}
+		i += from
+		before := i == 0 || !isWordByte(s[i-1])
+		after := i+len(w) >= len(s) || !isWordByte(s[i+len(w)])
+		if before && after {
+			return i
+		}
+		from = i + 1
+	}
+}
+
+func isWordByte(b byte) bool {
+	return b == '_' || b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z'
+}

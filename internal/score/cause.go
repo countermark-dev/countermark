@@ -1,0 +1,393 @@
+package score
+
+import (
+	"fmt"
+	"math"
+	"regexp"
+	"sort"
+	"strings"
+	"unicode"
+
+	"github.com/countermark-dev/countermark/internal/model"
+)
+
+// Cause keys. They're stable: they go in run files and JSON output.
+const (
+	CauseWrongMeasure = "wrong-measure"
+	CauseFiscal       = "fiscal-calendar"
+	CauseFilterValue  = "filter-value"
+	CauseMissedFilter = "missed-filter"
+	CauseUnits        = "units"
+	CauseDoubleCount  = "double-count"
+	CauseRounding     = "rounding"
+	CauseUnknown      = "unknown"
+)
+
+// Cause explains one failure.
+type Cause struct {
+	Key   string
+	Agent string // what the agent used, for example "Sales Amount" or "UK"
+	Right string // what it should have used
+	Spans []model.Span
+}
+
+// GroupKey groups failures with the same cause and the same mix-up.
+func (c Cause) GroupKey() string { return c.Key + "|" + c.Agent + "|" + c.Right }
+
+// Short is the terminal form: `wrong measure (Sales Amount ≠ Revenue)`.
+func (c Cause) Short() string {
+	switch c.Key {
+	case CauseWrongMeasure:
+		return fmt.Sprintf("wrong measure (%s ≠ %s)", c.Agent, c.Right)
+	case CauseFilterValue:
+		return fmt.Sprintf("filter value (%q ≠ %q)", c.Agent, c.Right)
+	case CauseFiscal:
+		return "fiscal year read as calendar year"
+	case CauseMissedFilter:
+		return fmt.Sprintf("missed a filter (%s)", c.Right)
+	case CauseUnits:
+		if c.Agent != "" {
+			return fmt.Sprintf("units (%s, not %s)", c.Agent, c.Right)
+		}
+		return "units"
+	case CauseDoubleCount:
+		return "double count (rows, not distinct)"
+	case CauseRounding:
+		return "rounding"
+	default:
+		return "unknown"
+	}
+}
+
+// Long is the report heading: `Wrong measure: Sales Amount used for revenue`.
+func (c Cause) Long() string {
+	switch c.Key {
+	case CauseWrongMeasure:
+		return fmt.Sprintf("Wrong measure: %s used for %s", c.Agent, lowerFirst(c.Right))
+	case CauseFilterValue:
+		return fmt.Sprintf("Filter value: %q vs %q", c.Agent, c.Right)
+	case CauseFiscal:
+		return "Fiscal year read as calendar year"
+	case CauseMissedFilter:
+		return fmt.Sprintf("Missed a filter on %s", c.Right)
+	case CauseUnits:
+		if c.Agent != "" {
+			return fmt.Sprintf("Units: %s instead of %s", c.Agent, c.Right)
+		}
+		return "Units"
+	case CauseDoubleCount:
+		return "Double count: counted rows, not distinct values"
+	case CauseRounding:
+		return "Rounding"
+	default:
+		return "Cause unknown: the agent didn't share its query"
+	}
+}
+
+// Label is the plain cause name used in tables: `wrong measure`.
+func (c Cause) Label() string {
+	switch c.Key {
+	case CauseFiscal:
+		return "fiscal vs calendar year"
+	case CauseMissedFilter:
+		return "missed filter"
+	case CauseDoubleCount:
+		return "double count"
+	default:
+		return strings.ReplaceAll(c.Key, "-", " ")
+	}
+}
+
+// Explain is the "Why" and "Fix" lines shown under a failure in the report.
+func (c Cause) Explain() (why, fix string) {
+	switch c.Key {
+	case CauseWrongMeasure:
+		return fmt.Sprintf("The agent used %s where the question needs %s.", c.Agent, c.Right),
+			fmt.Sprintf("tell the agent %q, or add this as an example query.", c.Right+" means the ["+c.Right+"] measure")
+	case CauseFilterValue:
+		return fmt.Sprintf("The agent filtered on %q, but the data says %q.", c.Agent, c.Right),
+			fmt.Sprintf("tell the agent that %q is written %q in the data.", c.Agent, c.Right)
+	case CauseFiscal:
+		return "The agent used calendar dates where the business uses a fiscal year.",
+			"tell the agent which month the fiscal year starts in, and that quarters mean fiscal quarters."
+	case CauseMissedFilter:
+		return fmt.Sprintf("The agent's query has no filter on %s.", c.Right),
+			"add an example query that filters this way."
+	case CauseUnits:
+		return "The number is in the wrong unit.", "tell the agent how this measure is formatted."
+	case CauseDoubleCount:
+		return "The agent counted every row instead of distinct values.", "tell the agent to count distinct values for this measure."
+	case CauseRounding:
+		return "The answer was rounded too far.", "ask the agent to give more precise numbers."
+	default:
+		return "The agent didn't share its query, so the cause can't be worked out.", "look at the reply, then add an example query for this question."
+	}
+}
+
+func lowerFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	r := []rune(s)
+	if len(r) > 1 && unicode.IsUpper(r[1]) {
+		return s // keeps acronyms like "AOV"
+	}
+	r[0] = unicode.ToLower(r[0])
+	return string(r)
+}
+
+// Explain labels the cause of a failed result by comparing queries, then numbers.
+func ExplainFailure(t model.Test, expectedQuery string, res model.Result) Cause {
+	if strings.TrimSpace(res.AgentQuery) == "" || strings.TrimSpace(expectedQuery) == "" {
+		return Cause{Key: CauseUnknown}
+	}
+	exp := features(expectedQuery)
+	got := features(res.AgentQuery)
+
+	// The measure or aggregation.
+	if !sameStrings(exp.aggKeys(), got.aggKeys()) {
+		e, g := exp.firstAgg(), got.firstAgg()
+		if e.fn == "distinctcount" && (g.fn == "count" || g.fn == "countrows") {
+			return Cause{Key: CauseDoubleCount, Agent: g.display(), Right: e.display(), Spans: []model.Span{g.span}}
+		}
+		if e.fn == "distinct" && g.fn == "count" {
+			return Cause{Key: CauseDoubleCount, Agent: g.display(), Right: e.display(), Spans: []model.Span{g.span}}
+		}
+		c := Cause{Key: CauseWrongMeasure, Agent: g.display(), Right: e.display()}
+		if g.span.End > 0 {
+			c.Spans = []model.Span{g.span}
+		}
+		if isRate(t, e) && !isRate(t, g) && t.Unit == model.UnitPercent {
+			c.Key = CauseUnits
+			c.Agent, c.Right = "a count", "a rate"
+		}
+		return c
+	}
+
+	// Filters.
+	for _, col := range exp.filterCols() {
+		ef := exp.filters[col]
+		gf, ok := got.filters[col]
+		if ok {
+			if !strings.EqualFold(ef.value, gf.value) {
+				return Cause{Key: CauseFilterValue, Agent: gf.value, Right: ef.value, Spans: []model.Span{gf.span}}
+			}
+			continue
+		}
+		if isFiscalCol(col) {
+			if cal := got.calendarFilters(); len(cal) > 0 {
+				c := Cause{Key: CauseFiscal, Agent: "calendar", Right: "fiscal"}
+				for _, f := range cal {
+					c.Spans = append(c.Spans, f.span)
+				}
+				return c
+			}
+		}
+		return Cause{Key: CauseMissedFilter, Right: ef.display}
+	}
+
+	// Same query shape: look at the numbers.
+	if res.Got.Num != nil && t.Expected.Num != nil {
+		g, e := *res.Got.Num, *t.Expected.Num
+		if e != 0 && g != 0 {
+			ratio := math.Abs(g / e)
+			for _, f := range []float64{1e3, 1e6, 1e9, 100, 1e-2, 1e-3, 1e-6} {
+				if math.Abs(ratio-f)/f < 0.01 {
+					return Cause{Key: CauseUnits}
+				}
+			}
+			if math.Abs(g-e)/math.Abs(e) < 0.05 {
+				return Cause{Key: CauseRounding}
+			}
+		}
+	}
+	return Cause{Key: CauseUnknown}
+}
+
+func isRate(t model.Test, a agg) bool {
+	return strings.Contains(strings.ToLower(a.display()), "rate") || strings.Contains(strings.ToLower(a.display()), "%")
+}
+
+func isFiscalCol(col string) bool { return strings.Contains(col, "fiscal") }
+
+func sameStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// agg is one measure reference or aggregation in a query.
+type agg struct {
+	fn   string // "measure", "sum", "count", "distinctcount", ...
+	arg  string // measure name or column
+	span model.Span
+}
+
+func (a agg) key() string { return a.fn + ":" + strings.ToLower(a.arg) }
+
+func (a agg) display() string {
+	if a.fn == "measure" {
+		return a.arg
+	}
+	_, col, ok := model.ParseRef(strings.ReplaceAll(a.arg, "'", ""))
+	if !ok {
+		if i := strings.LastIndex(a.arg, "."); i >= 0 {
+			col = a.arg[i+1:]
+		} else {
+			col = a.arg
+		}
+	}
+	return splitWords(strings.Trim(col, "`\"[]"))
+}
+
+// splitWords turns SalesAmount or sales_amount into "Sales Amount".
+func splitWords(s string) string {
+	s = strings.ReplaceAll(s, "_", " ")
+	var b strings.Builder
+	rs := []rune(s)
+	for i, r := range rs {
+		if i > 0 && unicode.IsUpper(r) && unicode.IsLower(rs[i-1]) {
+			b.WriteRune(' ')
+		}
+		if i == 0 || rs[i-1] == ' ' {
+			r = unicode.ToUpper(r)
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+type filter struct {
+	value   string
+	display string
+	span    model.Span
+}
+
+type queryFeatures struct {
+	aggs    []agg
+	filters map[string]filter // normalised column to filter
+}
+
+func (q queryFeatures) aggKeys() []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, a := range q.aggs {
+		if !seen[a.key()] {
+			seen[a.key()] = true
+			out = append(out, a.key())
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func (q queryFeatures) firstAgg() agg {
+	if len(q.aggs) == 0 {
+		return agg{}
+	}
+	return q.aggs[0]
+}
+
+func (q queryFeatures) filterCols() []string {
+	out := make([]string, 0, len(q.filters))
+	for k := range q.filters {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func (q queryFeatures) calendarFilters() []filter {
+	var out []filter
+	for _, col := range q.filterCols() {
+		if isFiscalCol(col) {
+			continue
+		}
+		if strings.Contains(col, "quarter") || strings.Contains(col, "month") || strings.Contains(col, "date") || strings.HasSuffix(col, "year]") || strings.HasSuffix(col, ".year") {
+			out = append(out, q.filters[col])
+		}
+	}
+	return out
+}
+
+var (
+	// SUM(Sales[SalesAmount]), DISTINCTCOUNT(Sales[CustomerKey]), COUNT(DISTINCT customer_id), MEASURE(revenue)
+	aggRe = regexp.MustCompile(`(?i)\b(sumx|sum|countrows|countx|count|distinctcount|average|avg|min|max|measure)\s*\(\s*(distinct\s+)?([^()]*?)\s*\)`)
+	// 'Product'[Category] = "Bikes", Product[Category] IN {"Bikes"}, p.category = 'Bikes', "Fiscal Quarter" = 'FQ3'
+	filterRe = regexp.MustCompile(`(?i)((?:'[^']+'|[A-Za-z_][\w]*)\[[^\]]+\]|(?:[A-Za-z_][\w]*\.)?(?:"[^"]+"|` + "`[^`]+`" + `|[A-Za-z_][\w]*))\s*(=|\bIN\b)\s*(\{[^}]*\}|\([^)]*\)|"[^"]*"|'[^']*'|-?\d+(?:\.\d+)?)`)
+	// A measure reference [Revenue] that isn't a column: not after a table name or quote.
+	measureRe = regexp.MustCompile(`\[[^\]]+\]`)
+)
+
+func features(q string) queryFeatures {
+	f := queryFeatures{filters: map[string]filter{}}
+	covered := make([]bool, len(q))
+	for _, m := range aggRe.FindAllStringSubmatchIndex(q, -1) {
+		fn := strings.ToLower(q[m[2]:m[3]])
+		arg := q[m[6]:m[7]]
+		if m[4] >= 0 && fn == "count" {
+			fn = "distinctcount"
+		}
+		if fn == "avg" {
+			fn = "average"
+		}
+		if fn == "measure" {
+			arg = strings.Trim(arg, "`\"[] ")
+		}
+		f.aggs = append(f.aggs, agg{fn: fn, arg: strings.TrimSpace(arg), span: model.Span{Start: m[0], End: m[1]}})
+		for i := m[0]; i < m[1]; i++ {
+			covered[i] = true
+		}
+	}
+	for _, m := range measureRe.FindAllStringIndex(q, -1) {
+		if covered[m[0]] {
+			continue
+		}
+		if m[0] > 0 {
+			prev := rune(q[m[0]-1])
+			if prev == '\'' || prev == '_' || unicode.IsLetter(prev) || unicode.IsDigit(prev) {
+				continue // a column: Table[Col] or 'Table'[Col]
+			}
+		}
+		f.aggs = append(f.aggs, agg{fn: "measure", arg: q[m[0]+1 : m[1]-1], span: model.Span{Start: m[0], End: m[1]}})
+	}
+	for _, m := range filterRe.FindAllStringSubmatchIndex(q, -1) {
+		col := normCol(q[m[2]:m[3]])
+		if col == "" || strings.EqualFold(col, "row") {
+			continue
+		}
+		val := strings.Trim(q[m[6]:m[7]], `"'{}() `)
+		f.filters[col] = filter{value: val, display: displayCol(q[m[2]:m[3]]), span: model.Span{Start: m[0], End: m[1]}}
+	}
+	return f
+}
+
+// normCol makes 'Date'[Fiscal Quarter], Date[FiscalQuarter] and date.fiscal_quarter compare equal.
+func normCol(s string) string {
+	s = strings.ToLower(s)
+	s = strings.NewReplacer("'", "", "\"", "", "`", "", " ", "", "_", "").Replace(s)
+	if i := strings.Index(s, "["); i >= 0 {
+		return s // table[column]
+	}
+	if i := strings.LastIndex(s, "."); i >= 0 {
+		return s[:i] + "[" + s[i+1:] + "]"
+	}
+	return "[" + s + "]"
+}
+
+func displayCol(s string) string {
+	s = strings.NewReplacer("'", "", "\"", "", "`", "").Replace(s)
+	if i := strings.Index(s, "["); i >= 0 {
+		return strings.TrimSuffix(s[i+1:], "]")
+	}
+	if i := strings.LastIndex(s, "."); i >= 0 {
+		return splitWords(s[i+1:])
+	}
+	return s
+}
