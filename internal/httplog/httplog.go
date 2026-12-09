@@ -1,17 +1,26 @@
-// Package httplog writes HTTP requests and answers for --debug, with secrets
-// taken out: the Authorization and cookie headers, and JSON fields that hold
-// tokens, secrets or passwords.
+// Package httplog writes HTTP requests and answers for --debug.
+//
+// By default the log is redacted: it keeps methods, URLs, status codes,
+// timings and headers, and writes each body as its JSON shape, with every
+// value replaced by its type and length. Query results, agent answers and
+// questions never reach it. With Full set, bodies are written as they are,
+// less secrets: the Authorization and cookie headers, and JSON fields that
+// hold tokens, secrets or passwords are taken out either way.
 package httplog
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // MaxBody is how much of each body is written.
@@ -21,12 +30,14 @@ const MaxBody = 16 << 10
 type Transport struct {
 	W    io.Writer
 	Base http.RoundTripper
+	// Full writes bodies as they are, less secrets. Off, only their shape.
+	Full bool
 	mu   sync.Mutex
 }
 
 // Client returns an HTTP client that logs to w.
-func Client(w io.Writer, timeout time.Duration) *http.Client {
-	return &http.Client{Timeout: timeout, Transport: &Transport{W: w}}
+func Client(w io.Writer, timeout time.Duration, full bool) *http.Client {
+	return &http.Client{Timeout: timeout, Transport: &Transport{W: w, Full: full}}
 }
 
 var secretField = regexp.MustCompile(`(?i)("(?:[a-z_]*token|[a-z_]*secret|password|client_assertion|refresh_token|access_token|id_token|device_code)"\s*:\s*)"(?:[^"\\]|\\.)*"`)
@@ -59,9 +70,9 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	start := time.Now()
 	res, err := t.base().RoundTrip(req)
 	var b strings.Builder
-	fmt.Fprintf(&b, "--> %s %s\n", req.Method, req.URL.Redacted())
+	fmt.Fprintf(&b, "--> %s %s\n", req.Method, t.url(req.URL))
 	writeHeaders(&b, req.Header)
-	writeBody(&b, reqBody)
+	t.writeBody(&b, reqBody)
 	if err != nil {
 		fmt.Fprintf(&b, "<-- error after %s: %v\n", time.Since(start).Round(time.Millisecond), err)
 		t.write(b.String())
@@ -81,7 +92,7 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if rerr != nil {
 		return nil, rerr
 	}
-	writeBody(&b, body)
+	t.writeBody(&b, body)
 	t.write(b.String())
 	return res, nil
 }
@@ -102,29 +113,156 @@ func writeHeaders(b *strings.Builder, h http.Header) {
 	}
 }
 
-func writeBody(b *strings.Builder, body []byte) {
+func (t *Transport) writeBody(b *strings.Builder, body []byte) {
 	if len(body) == 0 {
 		return
 	}
 	s := string(body)
+	if !t.Full {
+		s = Shape(body)
+	}
 	cut := ""
 	if len(s) > MaxBody {
-		s, cut = s[:MaxBody], fmt.Sprintf("\n    ... %d more bytes", len(body)-MaxBody)
+		s, cut = s[:MaxBody], fmt.Sprintf("\n    ... %d more bytes", len(s)-MaxBody)
 	}
-	fmt.Fprintf(b, "    %s%s\n", strings.ReplaceAll(Redact(s), "\n", "\n    "), cut)
+	if t.Full {
+		s = Redact(s)
+	}
+	fmt.Fprintf(b, "    %s%s\n", strings.ReplaceAll(s, "\n", "\n    "), cut)
+}
+
+// safeParams are query parameters whose values are kept in a redacted log.
+var safeParams = map[string]bool{"api-version": true, "type": true, "format": true, "$top": true, "top": true, "preview": true, "wait_timeout": true}
+
+func (t *Transport) url(u *url.URL) string {
+	if t.Full || u.RawQuery == "" {
+		return u.Redacted()
+	}
+	c := *u
+	q := c.Query()
+	for k, vs := range q {
+		if safeParams[strings.ToLower(k)] {
+			continue
+		}
+		for i, v := range vs {
+			vs[i] = fmt.Sprintf("<%d chars>", utf8.RuneCountInString(v))
+		}
+	}
+	c.RawQuery = q.Encode()
+	return c.Redacted()
+}
+
+// keep are JSON fields whose text values say what happened without saying
+// anything about the data: error codes, protocol names, request IDs.
+var keep = map[string]bool{"errorCode": true, "code": true, "status": true, "state": true, "jsonrpc": true, "method": true,
+	"protocolVersion": true, "payloadType": true, "requestId": true, "object": true, "finish_reason": true, "role": true}
+
+// Shape returns a body with its values replaced by their type and length:
+// JSON keeps its keys and structure, a form keeps its keys, and anything
+// else becomes its size.
+func Shape(body []byte) string {
+	var v any
+	d := json.NewDecoder(bytes.NewReader(body))
+	d.UseNumber()
+	if err := d.Decode(&v); err == nil && !d.More() {
+		var out bytes.Buffer
+		e := json.NewEncoder(&out)
+		e.SetEscapeHTML(false)
+		_ = e.Encode(shape("", v))
+		return strings.TrimSpace(out.String())
+	}
+	if f, err := url.ParseQuery(string(body)); err == nil && strings.Contains(string(body), "=") && !strings.ContainsAny(string(body), " \n{") {
+		keys := make([]string, 0, len(f))
+		for k := range f {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		parts := make([]string, len(keys))
+		for i, k := range keys {
+			parts[i] = fmt.Sprintf("%s=<%d chars>", k, utf8.RuneCountInString(f.Get(k)))
+		}
+		return strings.Join(parts, "&")
+	}
+	return fmt.Sprintf("<text, %d bytes>", len(body))
+}
+
+func shape(key string, v any) any {
+	switch t := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(t))
+		for k, x := range t {
+			out[k] = shape(k, x)
+		}
+		return out
+	case []any:
+		if len(t) == 0 {
+			return t
+		}
+		out := []any{shape(key, t[0])}
+		if len(t) > 1 {
+			out = append(out, fmt.Sprintf("<%d more>", len(t)-1))
+		}
+		return out
+	case string:
+		if keep[key] && len(t) <= 64 {
+			return t
+		}
+		return fmt.Sprintf("<string, %d chars>", utf8.RuneCountInString(t))
+	case json.Number:
+		return "<number>"
+	case bool:
+		return "<bool>"
+	}
+	return v
 }
 
 type streamLog struct {
-	r io.ReadCloser
-	t *Transport
+	r    io.ReadCloser
+	t    *Transport
+	line []byte
 }
 
 func (s *streamLog) Read(p []byte) (int, error) {
 	n, err := s.r.Read(p)
 	if n > 0 {
-		s.t.write("<-- (stream) " + strings.TrimRight(Redact(string(p[:n])), "\n"))
+		if s.t.Full {
+			s.t.write("<-- (stream) " + strings.TrimRight(Redact(string(p[:n])), "\n"))
+		} else {
+			s.lines(p[:n])
+		}
+	}
+	if err != nil && !s.t.Full && len(s.line) > 0 {
+		s.event(s.line)
+		s.line = nil
 	}
 	return n, err
+}
+
+// lines writes the shape of each complete event line.
+func (s *streamLog) lines(p []byte) {
+	s.line = append(s.line, p...)
+	for {
+		i := bytes.IndexByte(s.line, '\n')
+		if i < 0 {
+			return
+		}
+		s.event(bytes.TrimRight(s.line[:i], "\r"))
+		s.line = s.line[i+1:]
+	}
+}
+
+func (s *streamLog) event(l []byte) {
+	field, value, _ := strings.Cut(string(l), ":")
+	switch field {
+	case "":
+		return
+	case "data":
+		value = Shape([]byte(strings.TrimSpace(value)))
+	case "event", "retry":
+	default:
+		value = fmt.Sprintf("<%d chars>", utf8.RuneCountInString(value))
+	}
+	s.t.write("<-- (stream) " + field + ": " + strings.TrimSpace(value))
 }
 
 func (s *streamLog) Close() error { return s.r.Close() }
