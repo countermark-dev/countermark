@@ -287,3 +287,34 @@ func TestInitViewerOnly(t *testing.T) {
 		t.Fatalf("config:\n%s", b)
 	}
 }
+
+func TestInitNoDiscovery(t *testing.T) {
+	t.Chdir(t.TempDir())
+	f := fakeFabric(t)
+	r := cm(t, "init", "--yes", "--agent", "fabric:Sales Agent", "--workspace", "Sales Analytics", "--no-discovery",
+		"--source", "model=Sales Model", "--measures", "Revenue,Orders")
+	if r.code != 0 || !strings.Contains(r.out, "Sales Model") {
+		t.Fatalf("init: %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	b, _ := os.ReadFile("countermark.yaml")
+	if !strings.Contains(string(b), "discovery: false") || !strings.Contains(string(b), "- Revenue") {
+		t.Fatalf("config:\n%s", b)
+	}
+	for _, q := range f.DAXCalls {
+		if strings.Contains(q, "INFO.") {
+			t.Errorf("used an INFO function: %s", q)
+		}
+	}
+	// Discovery off with nothing named: init says how to name sources.
+	r = cm(t, "init", "--yes", "--force", "--agent", "fabric:Sales Agent", "--workspace", "Sales Analytics", "--no-discovery")
+	if r.code != 0 || !strings.Contains(r.out, "Discovery is off") || !strings.Contains(r.out, "--no-discovery --source model=") {
+		t.Fatalf("init, nothing named: %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	// --no-discovery is only for Fabric, and --measures needs one model.
+	if r = cm(t, "init", "--yes", "--force", "--agent", "demo", "--no-discovery"); r.code != 2 {
+		t.Fatalf("demo with --no-discovery: %d", r.code)
+	}
+	if r = cm(t, "init", "--yes", "--force", "--agent", "fabric:Sales Agent", "--measures", "Revenue"); r.code != 2 {
+		t.Fatalf("--measures without a model: %d", r.code)
+	}
+}
