@@ -73,7 +73,7 @@ type entry struct {
 
 var registry = map[string]entry{}
 
-// DebugLog, when set, receives every HTTP request and answer (with secrets
+// DebugLog receives every HTTP request and answer when set (with secrets
 // taken out). The CLI sets it for --debug.
 var DebugLog io.Writer
 
