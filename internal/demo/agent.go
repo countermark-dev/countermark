@@ -268,26 +268,7 @@ func trimFloat(v float64, d int) string {
 	return strconv.FormatFloat(math.Round(v*math.Pow10(d))/math.Pow10(d), 'f', d, 64)
 }
 
-// commas writes 4812336.52 as 4,812,336.52.
-func commas(v float64, decimals int) string {
-	s := strconv.FormatFloat(math.Abs(v), 'f', decimals, 64)
-	intPart, frac, _ := strings.Cut(s, ".")
-	var b strings.Builder
-	for i, r := range intPart {
-		if i > 0 && (len(intPart)-i)%3 == 0 {
-			b.WriteByte(',')
-		}
-		b.WriteRune(r)
-	}
-	out := b.String()
-	if frac != "" {
-		out += "." + frac
-	}
-	if v < 0 {
-		out = "-" + out
-	}
-	return out
-}
+var commas = model.Commas
 
 // MistakeCounts is how many of each mistake the plan should hold.
 type MistakeCounts struct {

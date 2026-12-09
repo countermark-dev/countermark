@@ -99,10 +99,10 @@ func Judge(t model.Test, r *model.Reply, tol Tolerance) model.Result {
 	res.GotText = raw
 	allowed := tol.Allowed(exp, t.Unit)
 	diff := math.Abs(got - exp)
+	// OffBy stays 0 when the right answer is 0: there is no relative error,
+	// and infinity can't be written to JSON.
 	if exp != 0 {
 		res.OffBy = diff / math.Abs(exp)
-	} else if diff > 0 {
-		res.OffBy = math.Inf(1)
 	}
 	if diff <= allowed {
 		res.Verdict = model.Pass
