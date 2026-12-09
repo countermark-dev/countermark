@@ -1,0 +1,9 @@
+#!/bin/sh
+# Blocks a commit that contains a secret.
+# Turn it on once per clone: git config core.hooksPath .githooks
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "gitleaks is not installed, so staged files were not checked for secrets." >&2
+  echo "Install it: https://github.com/gitleaks/gitleaks#installing" >&2
+  exit 1
+fi
+exec gitleaks git --staged --redact --no-banner --exit-code 1 .

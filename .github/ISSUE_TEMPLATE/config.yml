@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Ask a question
+    url: https://github.com/countermark-dev/countermark/discussions/categories/q-a
+    about: How-to questions go in Discussions, so others can find the answers.
+  - name: Report a security problem
+    url: https://github.com/countermark-dev/countermark/security/advisories/new
+    about: Please don't open a public issue for security problems.
