@@ -115,7 +115,8 @@ Run `countermark <command> --help` for every flag, or read [Commands](https://co
 version: 1
 agent:
   kind: genie
-  space: 01f0a7c2e3
+  workspace: https://adb-1234567890123456.7.azuredatabricks.net
+  space: Sales Genie
 sources:
   - auto
   - file: tests/finance-questions.xlsx
