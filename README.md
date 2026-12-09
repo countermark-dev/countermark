@@ -75,7 +75,7 @@ Then open `countermark-report.html`. Start with the top cause under "Why it fail
 | --- | --- |
 | Microsoft Fabric data agents | Power BI and Fabric semantic models, the agent's example queries, lakehouse and warehouse tables |
 | Databricks Genie spaces | Metric views, Genie example SQL and benchmarks, tables |
-| Snowflake Cortex Analyst | Semantic views and semantic model YAML, verified queries, tables |
+| Snowflake Cortex Analyst | Semantic views, verified queries, tables |
 | Your own agent over HTTP | Any of the above, plus CSV, Excel, YAML or JSON question files |
 | Anything that speaks MCP | Any of the above |
 

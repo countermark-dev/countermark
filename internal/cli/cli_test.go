@@ -17,6 +17,8 @@ import (
 	"github.com/countermark-dev/countermark/internal/entra"
 	"github.com/countermark-dev/countermark/internal/fabric/fabrictest"
 	"github.com/countermark-dev/countermark/internal/platform"
+	"github.com/countermark-dev/countermark/internal/snowflake"
+	"github.com/countermark-dev/countermark/internal/snowflake/snowflaketest"
 	"github.com/countermark-dev/countermark/internal/ui"
 )
 
@@ -121,9 +123,13 @@ func TestBadConfig(t *testing.T) {
 	if r.code != ExitConfig || !strings.Contains(r.err, "score.gate is 300") {
 		t.Errorf("bad config: %d\n%s", r.code, r.err)
 	}
-	os.WriteFile("countermark.yaml", []byte("version: 1\nagent:\n  kind: cortex\n"), 0o644)
-	if r := cm(t, "doctor"); r.code != ExitConfig || !strings.Contains(r.err, "cortex") {
+	os.WriteFile("countermark.yaml", []byte("version: 1\nagent:\n  kind: http\n"), 0o644)
+	if r := cm(t, "doctor"); r.code != ExitConfig || !strings.Contains(r.err, "http") {
 		t.Errorf("unsupported kind: %d\n%s", r.code, r.err)
+	}
+	os.WriteFile("countermark.yaml", []byte("version: 1\nagent:\n  kind: cortex\n  name: DB.S.V\n  account: myorg-myaccount\n"), 0o644)
+	if r := cm(t, "doctor"); r.code != ExitConfig || !strings.Contains(r.err, "key-pair, token or OAuth") {
+		t.Errorf("cortex without a sign-in: %d\n%s", r.code, r.err)
 	}
 	os.WriteFile("countermark.yaml", []byte("version: 1\nagent:\n  kind: genie\n"), 0o644)
 	if r := cm(t, "doctor"); r.code != ExitConfig || !strings.Contains(r.err, "agent.name is missing") {
@@ -375,6 +381,32 @@ func TestGenieLoop(t *testing.T) {
 	r = cm(t, "run", "--gate", "0")
 	if r.code != 0 || len(f.Asked) == 0 || f.Deleted != len(f.Asked) {
 		t.Fatalf("run: %d, asked %d, deleted %d\n%s\n%s", r.code, len(f.Asked), f.Deleted, r.out, r.err)
+	}
+}
+
+// TestCortexLoop is init, doctor, gen and run on a fake Cortex Analyst.
+func TestCortexLoop(t *testing.T) {
+	t.Chdir(t.TempDir())
+	f := snowflaketest.New(t)
+	old := platform.CortexEnv
+	platform.CortexEnv.Tokens = snowflake.StaticToken{Value: snowflaketest.Token, Kind: snowflake.TypePAT}
+	platform.CortexEnv.HTTP = f.Client()
+	platform.CortexEnv.Sleep = func(ctx context.Context, d time.Duration) error { return ctx.Err() }
+	t.Cleanup(func() { platform.CortexEnv = old })
+	r := cm(t, "init", "--yes", "--agent", "cortex:"+snowflaketest.View, "--workspace", f.URL, "--source", "auto", "--source", "tables=SALES.RAW")
+	if r.code != 0 || !strings.Contains(r.out, "Verified queries in") || !strings.Contains(r.out, "3 measures") {
+		t.Fatalf("init: %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	if r = cm(t, "doctor"); r.code != 0 || !strings.Contains(r.out, "Cortex Analyst allowed") {
+		t.Fatalf("doctor: %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	if r = cm(t, "gen", "--max", "40"); r.code != 0 {
+		t.Fatalf("gen: %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	f.Answer = func(q string) snowflaketest.Reply { return snowflaketest.Reply{Text: "Your question is unclear."} }
+	r = cm(t, "run", "--sample", "6", "--gate", "0")
+	if r.code != 0 || len(f.Asked) != 6 || !strings.Contains(r.err, "This run sends 6 questions to the Snowflake Cortex Analyst") {
+		t.Fatalf("run: %d, asked %d\n%s\n%s", r.code, len(f.Asked), r.out, r.err)
 	}
 }
 
