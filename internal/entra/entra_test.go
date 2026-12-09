@@ -252,3 +252,42 @@ func TestAppBlocked(t *testing.T) {
 		t.Fatal(c.ClientID())
 	}
 }
+
+// TestWriteScopeAsksFirst: a write scope isn't asked for until Consent agrees.
+func TestWriteScopeAsksFirst(t *testing.T) {
+	f := newFakeEntra(t)
+	var asked []string
+	decline := true
+	opts := Options{Method: "user", TenantID: "tid1", Authority: f.srv.URL, HTTP: f.srv.Client(), Keyring: &memRing{},
+		Prompt: func(string) {},
+		Consent: func(scope string) error {
+			asked = append(asked, scope)
+			if decline {
+				return ErrConsentDeclined
+			}
+			return nil
+		}}
+	c, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if _, err := c.Token(ctx, ScopeFabric); err != nil || len(asked) != 0 {
+		t.Fatalf("read scope: %v, asked %v", err, asked)
+	}
+	// The fake grants any scope by refresh token, so force a new sign-in with a fresh cache.
+	opts.Keyring = &memRing{}
+	c, _ = New(opts)
+	if _, err := c.Token(ctx, ScopeAgentDefinition); !errors.Is(err, ErrConsentDeclined) || len(asked) != 1 {
+		t.Fatalf("declined: %v, asked %v", err, asked)
+	}
+	decline = false
+	if _, err := c.Token(ctx, ScopeModelDefinition); err != nil || len(asked) != 2 {
+		t.Fatalf("agreed: %v, asked %v", err, asked)
+	}
+	// Service principals use .default for write scopes and are never asked.
+	sp, _ := New(Options{Method: "service-principal", TenantID: "t", ClientID: "c", ClientSecret: "s"})
+	if sp.IsServicePrincipal() != true {
+		t.Fatal("not a service principal")
+	}
+}
