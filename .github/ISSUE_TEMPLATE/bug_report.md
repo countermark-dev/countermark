@@ -20,7 +20,7 @@ labels: bug, needs-triage
 
 ## Output
 
-<details><summary>Command output (run it again with --debug)</summary>
+<details><summary>Command output (run it again with --debug; not --debug=full, which has your data in it)</summary>
 
 ```
 paste here
