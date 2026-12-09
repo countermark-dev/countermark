@@ -38,6 +38,8 @@ type Server struct {
 	*httptest.Server
 	// Answer is what the data agent says to a question.
 	Answer func(question string) string
+	// Structured, when set, adds structuredContent to the agent's answer.
+	Structured func(question string) any
 	// RLS makes the model report row-level security.
 	RLS bool
 	// Deny makes these paths answer 403.
@@ -364,7 +366,11 @@ func (s *Server) mcp(w http.ResponseWriter, r *http.Request) {
 			result = map[string]any{"content": []any{map[string]any{"type": "text", "text": "unknown tool or empty question"}}, "isError": true}
 			break
 		}
-		result = map[string]any{"content": []any{map[string]any{"type": "text", "text": s.Answer(q)}}}
+		res := map[string]any{"content": []any{map[string]any{"type": "text", "text": s.Answer(q)}}}
+		if s.Structured != nil {
+			res["structuredContent"] = s.Structured(q)
+		}
+		result = res
 	default:
 		writeJSON(w, 200, map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32601, "message": "Method not found"}})
 		return

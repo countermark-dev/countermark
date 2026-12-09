@@ -2,11 +2,13 @@ package fabric
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 
@@ -106,8 +108,77 @@ func (a *Agent) Ask(ctx context.Context, question string) (*model.Reply, error) 
 		return nil, errors.New(text)
 	}
 	rep := &model.Reply{Text: text}
-	rep.Query, rep.Dialect = QueryFromText(text)
+	// The docs don't say where the agent's query is. Look in structured
+	// content and run steps first, then in resource blocks, then in the text.
+	rep.Query, rep.Dialect = QueryFromJSON(r.StructuredContent)
+	for _, c := range r.Content {
+		if rep.Query == "" && len(c.Resource) > 0 {
+			rep.Query, rep.Dialect = QueryFromJSON(c.Resource)
+		}
+	}
+	if rep.Query == "" {
+		rep.Query, rep.Dialect = QueryFromText(text)
+	}
 	return rep, nil
+}
+
+// queryKeys are field names that hold a query in agent run steps.
+var queryKeys = map[string]string{"query": "", "sql": "tsql", "sql_query": "tsql", "sqlquery": "tsql", "generated_sql": "tsql",
+	"generatedsql": "tsql", "dax": "dax", "dax_query": "dax", "daxquery": "dax", "generated_dax": "dax", "kql": "kql",
+	"kql_query": "kql", "generated_query": "", "generatedquery": "", "code": ""}
+
+// QueryFromJSON finds the last query-looking string in structured content,
+// such as {"steps":[{"tool":"sql","query":"SELECT ..."}]}. The last one is
+// what the agent ran for its final answer.
+func QueryFromJSON(raw json.RawMessage) (string, string) {
+	if len(raw) == 0 {
+		return "", ""
+	}
+	var v any
+	if json.Unmarshal(raw, &v) != nil {
+		return "", ""
+	}
+	var q, d string
+	var walk func(any)
+	walk = func(x any) {
+		switch t := x.(type) {
+		case map[string]any:
+			keys := make([]string, 0, len(t))
+			for k := range t {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			for _, k := range keys {
+				val := t[k]
+				if str, ok := val.(string); ok {
+					if dia, ok := queryKeys[strings.ToLower(k)]; ok && looksLikeQuery(str) {
+						q, d = strings.TrimSpace(str), dia
+						if d == "" {
+							_, d = QueryFromText("```\n" + str + "\n```")
+						}
+					}
+					continue
+				}
+				walk(val)
+			}
+		case []any:
+			for _, e := range t {
+				walk(e)
+			}
+		}
+	}
+	walk(v)
+	return q, d
+}
+
+func looksLikeQuery(s string) bool {
+	u := strings.ToUpper(strings.TrimSpace(s))
+	for _, p := range []string{"SELECT", "WITH", "EVALUATE", "DEFINE"} {
+		if strings.HasPrefix(u, p) {
+			return true
+		}
+	}
+	return strings.Contains(s, "|") && (strings.Contains(s, "where") || strings.Contains(s, "summarize") || strings.Contains(s, "count"))
 }
 
 var fence = regexp.MustCompile("(?s)```\\s*([A-Za-z-]*)\\s*\\n(.*?)```")
