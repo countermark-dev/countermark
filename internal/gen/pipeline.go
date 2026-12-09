@@ -117,7 +117,7 @@ func Generate(ctx context.Context, in Input, steps Steps) (*Output, error) {
 		}
 		for k, vals := range v {
 			values[k] = vals
-			if len(out.Values) < 4 && len(vals) > 0 {
+			if len(out.Values) < 4 && len(vals) > 0 && !contains(out.Values, vals[0]) {
 				out.Values = append(out.Values, vals[0])
 			}
 		}
@@ -195,4 +195,13 @@ func sampleSummary(vals []string) string {
 		s += v
 	}
 	return s + " ..."
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
 }

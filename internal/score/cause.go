@@ -147,16 +147,13 @@ func ExplainFailure(t model.Test, expectedQuery string, res model.Result, measur
 	got := features(res.AgentQuery)
 
 	// The measure or aggregation.
-	if !sameStrings(exp.aggKeys(), got.aggKeys()) {
+	if !sameStrings(exp.aggKeys(), got.aggKeys()) && !writtenOut(exp, got, measures) {
 		e, g := exp.firstAgg(), got.firstAgg()
 		// Look inside a measure's definition: [Customers] is DISTINCTCOUNT(Sales[CustomerKey]).
 		inner := e
 		if def, ok := measures[e.arg]; ok && e.fn == "measure" {
 			if d := features(def).firstAgg(); d.fn != "" {
 				inner = d
-				if d.key() == g.key() {
-					inner = agg{} // the agent wrote the definition out: same measure
-				}
 			}
 		}
 		if inner.fn == "distinctcount" && (g.fn == "count" || g.fn == "countrows") && sameColumn(inner.arg, g.arg) {
@@ -407,4 +404,25 @@ func displayCol(s string) string {
 		return splitWords(s[i+1:])
 	}
 	return s
+}
+
+// writtenOut reports whether the agent wrote a measure's definition out by
+// hand, like DISTINCTCOUNT(Sales[CustomerKey]) for [Customers]. That is the
+// same measure, not a wrong one.
+func writtenOut(exp, got queryFeatures, measures map[string]string) bool {
+	if len(exp.aggKeys()) != 1 || len(got.aggKeys()) != 1 {
+		return false
+	}
+	e := exp.firstAgg()
+	def, ok := measures[e.arg]
+	if !ok || e.fn != "measure" {
+		return false
+	}
+	// Only a one-aggregation definition can be written out this way. A ratio
+	// like DIVIDE(SUM(a), SUM(b)) shares its first part with a plain SUM(a).
+	df := features(def)
+	if len(df.aggKeys()) != 1 {
+		return false
+	}
+	return df.firstAgg().key() == got.firstAgg().key()
 }

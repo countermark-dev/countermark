@@ -21,7 +21,10 @@ type Model struct {
 	Read     Discover
 }
 
-func (s *Model) Kind() string                                         { return s.KindName }
+func (s *Model) Kind() string { return s.KindName }
+
+// Name is the source label, like "semantic-model:Sales".
+func (s *Model) Name() string                                         { return s.Label }
 func (s *Model) Grade() model.Grade                                   { return model.GradeA }
 func (s *Model) Discover(ctx context.Context) (*model.Catalog, error) { return s.Read(ctx) }
 
@@ -42,7 +45,10 @@ type Examples struct {
 	Read     Discover
 }
 
-func (s *Examples) Kind() string                                         { return s.KindName }
+func (s *Examples) Kind() string { return s.KindName }
+
+// Name is the source label, like "semantic-model:Sales".
+func (s *Examples) Name() string                                         { return s.Label }
 func (s *Examples) Grade() model.Grade                                   { return model.GradeA }
 func (s *Examples) Discover(ctx context.Context) (*model.Catalog, error) { return s.Read(ctx) }
 
@@ -59,7 +65,10 @@ type Tables struct {
 	Read     Discover
 }
 
-func (s *Tables) Kind() string                                         { return s.KindName }
+func (s *Tables) Kind() string { return s.KindName }
+
+// Name is the source label, like "semantic-model:Sales".
+func (s *Tables) Name() string                                         { return s.Label }
 func (s *Tables) Grade() model.Grade                                   { return model.GradeC }
 func (s *Tables) Discover(ctx context.Context) (*model.Catalog, error) { return s.Read(ctx) }
 
