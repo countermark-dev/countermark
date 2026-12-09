@@ -16,7 +16,19 @@ type Options struct {
 	Inline map[string]string
 	// DropFilters leaves these Table[Column] filters out.
 	DropFilters map[string]bool
+	// Text marks Table[Column] refs that hold text, so "2025" is quoted.
+	// DAX won't compare a text column with a number.
+	Text map[string]bool
 }
+
+func (o Options) filter(ref, value string) string {
+	if o.Text[ref] {
+		return ColumnRef(ref) + " = " + quote(value)
+	}
+	return Filter(ref, value)
+}
+
+func quote(v string) string { return `"` + strings.ReplaceAll(v, `"`, `""`) + `"` }
 
 // Compile writes one query as a DAX EVALUATE statement that returns a column named "v".
 func Compile(q model.Query, opt Options) (string, error) {
@@ -32,7 +44,7 @@ func Compile(q model.Query, opt Options) (string, error) {
 	case q.Top != nil:
 		return compileTop(q, m, filters)
 	case q.Change != nil:
-		return compileChange(q, m, filters)
+		return compileChange(q, m, filters, opt)
 	}
 	if len(filters) == 0 {
 		return fmt.Sprintf("EVALUATE ROW(\"v\", %s)", m), nil
@@ -59,7 +71,7 @@ func filterList(q model.Query, opt Options) []string {
 		if opt.DropFilters[k] {
 			continue
 		}
-		out = append(out, Filter(k, q.Filters[k]))
+		out = append(out, opt.filter(k, q.Filters[k]))
 	}
 	return out
 }
@@ -83,7 +95,7 @@ func Literal(v string) string {
 	if _, err := strconv.Atoi(v); err == nil {
 		return v
 	}
-	return `"` + strings.ReplaceAll(v, `"`, `""`) + `"`
+	return quote(v)
 }
 
 func compileTop(q model.Query, m string, filters []string) (string, error) {
@@ -97,10 +109,10 @@ func compileTop(q model.Query, m string, filters []string) (string, error) {
 	return fmt.Sprintf("EVALUATE TOPN(%d,\n  %s,\n  [v], DESC)\nORDER BY [v] DESC", q.Top.N, inner), nil
 }
 
-func compileChange(q model.Query, m string, filters []string) (string, error) {
+func compileChange(q model.Query, m string, filters []string, opt Options) (string, error) {
 	period := func(v string) string {
 		parts := append([]string{m}, filters...)
-		parts = append(parts, Filter(q.Change.On, v))
+		parts = append(parts, opt.filter(q.Change.On, v))
 		return "CALCULATE(" + strings.Join(parts, ", ") + ")"
 	}
 	from, to := period(q.Change.From), period(q.Change.To)

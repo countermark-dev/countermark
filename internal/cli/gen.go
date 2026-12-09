@@ -49,7 +49,11 @@ func (a *App) genCmd() *cobra.Command {
 			if cmd.Flags().Changed("seed") {
 				opt.Seed = seed
 			}
-			sources, err := pickSources(conn.Sources, only)
+			all, err := a.sources(cmd.Context(), cfg, conn)
+			if err != nil {
+				return err
+			}
+			sources, err := pickSources(all, only)
 			if err != nil {
 				return err
 			}

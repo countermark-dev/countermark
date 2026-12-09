@@ -1,0 +1,276 @@
+// Package entra signs in to Microsoft Entra ID for Fabric, Power BI and the
+// Fabric SQL endpoints.
+//
+// Service principals, environment credentials and the Azure CLI go through
+// azidentity. People sign in with a device code through MSAL, the library
+// azidentity is built on, so the token cache can live in the OS keychain on
+// every platform Countermark ships for (see tokencache.go).
+package entra
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
+	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
+	"github.com/AzureAD/microsoft-authentication-library-for-go/apps/public"
+)
+
+// Scopes Countermark asks for.
+const (
+	ScopeFabric  = "https://api.fabric.microsoft.com/.default"
+	ScopePowerBI = "https://analysis.windows.net/powerbi/api/.default"
+)
+
+// DefaultClientID is the public client azidentity uses by default for
+// device code sign-in. auth.client_id changes it.
+const DefaultClientID = "04b07795-8ddb-461a-bbee-02f9e1bf7b46"
+
+// Methods are the values of auth.method this package understands.
+var Methods = []string{"user", "service-principal", "env", "azure-cli"}
+
+// Options say how to sign in.
+type Options struct {
+	Method       string // user | service-principal | env | azure-cli
+	TenantID     string
+	ClientID     string
+	ClientSecret string
+	// CertPath is a PEM or PKCS#12 file for a service principal.
+	CertPath     string
+	CertPassword string
+	// Prompt shows the device code message. It must not block.
+	Prompt func(msg string)
+	// CacheDir holds the encrypted token cache. Empty means no cache file.
+	CacheDir string
+	// Keyring stores the cache key. Nil means the OS keychain.
+	Keyring Keyring
+	// Authority overrides https://login.microsoftonline.com, for tests.
+	Authority string
+	// HTTP is used for user sign-in. Nil means the default client.
+	HTTP *http.Client
+}
+
+// Tokens gets access tokens for a scope.
+type Tokens interface {
+	Token(ctx context.Context, scope string) (string, error)
+}
+
+// Credential is Tokens plus what doctor needs to know.
+type Credential struct {
+	cred   azcore.TokenCredential
+	method string
+	user   *userCred
+}
+
+// Token gets a token for one scope.
+func (c *Credential) Token(ctx context.Context, scope string) (string, error) {
+	t, err := c.cred.GetToken(ctx, policy.TokenRequestOptions{Scopes: []string{scope}})
+	if err != nil {
+		return "", &AuthError{Method: c.method, Err: err}
+	}
+	return t.Token, nil
+}
+
+// Method is the sign-in method in use.
+func (c *Credential) Method() string { return c.method }
+
+// IsServicePrincipal reports whether tokens belong to an app, not a person.
+// Environment credentials count as one unless they hold a user name.
+func (c *Credential) IsServicePrincipal() bool {
+	switch c.method {
+	case "service-principal":
+		return true
+	case "env":
+		return os.Getenv("AZURE_USERNAME") == ""
+	}
+	return false
+}
+
+// CacheStatus says where user tokens are kept, for doctor. Empty for other methods.
+func (c *Credential) CacheStatus() (saved bool, detail string) {
+	if c.user == nil {
+		return false, ""
+	}
+	return c.user.cache.status()
+}
+
+// AuthError is a failed sign-in.
+type AuthError struct {
+	Method string
+	Err    error
+}
+
+func (e *AuthError) Error() string {
+	return fmt.Sprintf("sign-in with auth.method %s failed: %s", e.Method, firstLine(e.Err.Error()))
+}
+
+func (e *AuthError) Unwrap() error { return e.Err }
+
+func firstLine(s string) string {
+	s = strings.TrimSpace(s)
+	for _, l := range strings.Split(s, "\n") {
+		l = strings.TrimSpace(l)
+		if l != "" && !strings.HasPrefix(l, "---") {
+			return l
+		}
+	}
+	return s
+}
+
+// New builds a credential.
+func New(o Options) (*Credential, error) {
+	switch o.Method {
+	case "", "user":
+		u, err := newUser(o)
+		if err != nil {
+			return nil, err
+		}
+		return &Credential{cred: u, method: "user", user: u}, nil
+	case "service-principal":
+		if o.TenantID == "" || o.ClientID == "" {
+			return nil, errors.New("a service principal needs auth.tenant and auth.client_id")
+		}
+		var opts *azidentity.ClientSecretCredentialOptions
+		if o.Authority != "" {
+			opts = &azidentity.ClientSecretCredentialOptions{ClientOptions: azcore.ClientOptions{Cloud: cloudFor(o.Authority)}}
+		}
+		if o.CertPath != "" {
+			b, err := os.ReadFile(o.CertPath)
+			if err != nil {
+				return nil, fmt.Errorf("can't read auth.certificate: %w", err)
+			}
+			var pw []byte
+			if o.CertPassword != "" {
+				pw = []byte(o.CertPassword)
+			}
+			certs, key, err := azidentity.ParseCertificates(b, pw)
+			if err != nil {
+				return nil, fmt.Errorf("can't read auth.certificate: %w", err)
+			}
+			var co *azidentity.ClientCertificateCredentialOptions
+			if opts != nil {
+				co = &azidentity.ClientCertificateCredentialOptions{ClientOptions: opts.ClientOptions}
+			}
+			c, err := azidentity.NewClientCertificateCredential(o.TenantID, o.ClientID, certs, key, co)
+			if err != nil {
+				return nil, err
+			}
+			return &Credential{cred: c, method: o.Method}, nil
+		}
+		if o.ClientSecret == "" {
+			return nil, errors.New("a service principal needs auth.client_secret or auth.certificate")
+		}
+		c, err := azidentity.NewClientSecretCredential(o.TenantID, o.ClientID, o.ClientSecret, opts)
+		if err != nil {
+			return nil, err
+		}
+		return &Credential{cred: c, method: o.Method}, nil
+	case "env":
+		c, err := azidentity.NewEnvironmentCredential(nil)
+		if err != nil {
+			return nil, fmt.Errorf("environment credentials aren't set: %s", firstLine(err.Error()))
+		}
+		return &Credential{cred: c, method: o.Method}, nil
+	case "azure-cli":
+		c, err := azidentity.NewAzureCLICredential(&azidentity.AzureCLICredentialOptions{TenantID: o.TenantID})
+		if err != nil {
+			return nil, err
+		}
+		return &Credential{cred: c, method: o.Method}, nil
+	}
+	return nil, fmt.Errorf("auth.method %q doesn't work with this platform. Use %s", o.Method, strings.Join(Methods, ", "))
+}
+
+// Static is a fixed token, for tests and fakes.
+type Static string
+
+// Token returns the fixed token.
+func (s Static) Token(context.Context, string) (string, error) { return string(s), nil }
+
+// userCred signs a person in with a device code, then reuses the cached account.
+type userCred struct {
+	client public.Client
+	cache  *tokenCache
+	prompt func(string)
+	tenant string
+
+	mu sync.Mutex
+}
+
+func newUser(o Options) (*userCred, error) {
+	id := o.ClientID
+	if id == "" {
+		id = DefaultClientID
+	}
+	tenant := o.TenantID
+	if tenant == "" {
+		tenant = "organizations"
+	}
+	base := o.Authority
+	if base == "" {
+		base = "https://login.microsoftonline.com"
+	}
+	tc := newTokenCache(o.CacheDir, o.Keyring)
+	opts := []public.Option{public.WithAuthority(strings.TrimSuffix(base, "/") + "/" + tenant), public.WithCache(tc)}
+	if o.Authority != "" {
+		opts = append(opts, public.WithInstanceDiscovery(false))
+	}
+	if o.HTTP != nil {
+		opts = append(opts, public.WithHTTPClient(o.HTTP))
+	}
+	c, err := public.New(id, opts...)
+	if err != nil {
+		return nil, err
+	}
+	prompt := o.Prompt
+	if prompt == nil {
+		prompt = func(msg string) { fmt.Fprintln(os.Stderr, msg) }
+	}
+	return &userCred{client: c, cache: tc, prompt: prompt, tenant: tenant}, nil
+}
+
+// GetToken tries the cached account first and falls back to a device code.
+// The lock stops parallel questions from starting several sign-ins.
+func (u *userCred) GetToken(ctx context.Context, opts policy.TokenRequestOptions) (azcore.AccessToken, error) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	accts, err := u.client.Accounts(ctx)
+	if err == nil {
+		for _, a := range accts {
+			if r, err := u.client.AcquireTokenSilent(ctx, opts.Scopes, public.WithSilentAccount(a)); err == nil {
+				return azcore.AccessToken{Token: r.AccessToken, ExpiresOn: r.ExpiresOn}, nil
+			}
+		}
+	}
+	dc, err := u.client.AcquireTokenByDeviceCode(ctx, opts.Scopes)
+	if err != nil {
+		return azcore.AccessToken{}, err
+	}
+	u.prompt(dc.Result.Message)
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
+	defer cancel()
+	r, err := dc.AuthenticationResult(ctx)
+	if err != nil {
+		return azcore.AccessToken{}, err
+	}
+	return azcore.AccessToken{Token: r.AccessToken, ExpiresOn: r.ExpiresOn}, nil
+}
+
+// SignOut forgets cached accounts and deletes the cache.
+func (c *Credential) SignOut(ctx context.Context) error {
+	if c.user == nil {
+		return nil
+	}
+	accts, _ := c.user.client.Accounts(ctx)
+	for _, a := range accts {
+		_ = c.user.client.RemoveAccount(ctx, a)
+	}
+	return c.user.cache.delete()
+}

@@ -122,7 +122,7 @@ func (s Source) File() string {
 
 // Auth is how to sign in.
 type Auth struct {
-	Method   string         `yaml:"method,omitempty"` // user | service-principal | keypair | token | env
+	Method   string         `yaml:"method,omitempty"` // user | service-principal | keypair | token | oauth | env | azure-cli
 	Settings map[string]any `yaml:",inline"`
 }
 
@@ -352,9 +352,9 @@ func (c *Config) Validate() error {
 		return lineErr(0, fmt.Sprintf("run.concurrency is %d", c.Run.Concurrency), "use a number from 1 to 64")
 	}
 	switch c.Auth.Method {
-	case "user", "service-principal", "keypair", "token", "oauth", "env":
+	case "user", "service-principal", "keypair", "token", "oauth", "env", "azure-cli":
 	default:
-		return lineErr(0, fmt.Sprintf("auth.method %q isn't known", c.Auth.Method), "use user, service-principal, keypair, token, oauth or env")
+		return lineErr(0, fmt.Sprintf("auth.method %q isn't known", c.Auth.Method), "use user, service-principal, keypair, token, oauth, env or azure-cli")
 	}
 	for _, s := range c.Sources {
 		if s.Kind == "file" && s.File() == "" {

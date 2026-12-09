@@ -26,47 +26,78 @@ type Failed struct {
 // Tests that already have an expected answer (from a question file) are left alone.
 // Tests whose query fails or returns nothing are dropped and reported.
 func Answer(ctx context.Context, eng model.QueryEngine, computedBy string, now time.Time, tests []model.Test, progress Progress) ([]model.Test, []Failed, error) {
-	var out []model.Test
-	var failed []Failed
-	need := 0
-	for _, t := range tests {
-		if t.Expected.IsZero() {
-			need++
-		}
+	type job struct {
+		res *model.ResultTable
+		err error
+		run bool
 	}
-	done := 0
-	for _, t := range tests {
+	tests = append([]model.Test(nil), tests...)
+	jobs := make([]job, len(tests))
+	var todo []int
+	for i := range tests {
+		t := &tests[i]
 		if !t.Expected.IsZero() {
-			out = append(out, t)
 			continue
 		}
-		if err := ctx.Err(); err != nil {
-			return nil, nil, err
-		}
-		text := t.QueryText
-		if text == "" && t.Query != nil {
-			var err error
-			text, err = eng.Compile(*t.Query)
+		if t.QueryText == "" && t.Query != nil {
+			text, err := eng.Compile(*t.Query)
 			if err != nil {
-				failed = append(failed, Failed{t, err})
-				done++
+				jobs[i].err = err
 				continue
 			}
 			t.QueryText = text
 		}
-		res, err := eng.Execute(ctx, text)
-		done++
+		jobs[i].run = true
+		todo = append(todo, i)
+	}
+	need, done := len(todo), 0
+	batch, canBatch := eng.(model.BatchEngine)
+	step := 1
+	if canBatch {
+		step = 100
+	}
+	for k := 0; k < len(todo); k += step {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+		part := todo[k:min(k+step, len(todo))]
+		if canBatch {
+			texts := make([]string, len(part))
+			for j, i := range part {
+				texts[j] = tests[i].QueryText
+			}
+			res, errs := batch.ExecuteBatch(ctx, texts)
+			for j, i := range part {
+				jobs[i].res, jobs[i].err = res[j], errs[j]
+			}
+		} else {
+			i := part[0]
+			jobs[i].res, jobs[i].err = eng.Execute(ctx, tests[i].QueryText)
+		}
+		if ctx.Err() != nil {
+			return nil, nil, ctx.Err()
+		}
+		done += len(part)
 		if progress != nil {
 			progress(done, need)
 		}
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil, nil, ctx.Err()
-			}
-			failed = append(failed, Failed{t, err})
+	}
+	var out []model.Test
+	var failed []Failed
+	for i, t := range tests {
+		j := jobs[i]
+		switch {
+		case !t.Expected.IsZero():
+			out = append(out, t)
+			continue
+		case j.err != nil:
+			failed = append(failed, Failed{t, j.err})
+			continue
+		case !j.run:
+			failed = append(failed, Failed{t, fmt.Errorf("the test has no query")})
 			continue
 		}
-		ans, ok := fromTable(res, t.Unit)
+		ans, ok := fromTable(j.res, t.Unit)
 		if !ok {
 			failed = append(failed, Failed{t, fmt.Errorf("the query returned nothing")})
 			continue

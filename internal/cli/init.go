@@ -44,6 +44,13 @@ func (a *App) initCmd() *cobra.Command {
 					What: path + " already exists", Why: []string{"init won't overwrite it."},
 					Fixes: []ui.Fix{{Label: "Fix", Text: "check it:", Command: "countermark doctor"}, {Label: "Or", Text: "start over:", Command: "countermark init --force"}}}}
 			}
+			// --agent fabric:SalesAgent is short for --agent fabric --name SalesAgent.
+			if k, n, ok := strings.Cut(kind, ":"); ok && !strings.Contains(kind, "://") {
+				kind = k
+				if name == "" {
+					name = n
+				}
+			}
 			interactive := !yes && a.mode().Animate && a.Stdin != nil
 			if interactive && (kind == "" || (name == "" && kind != config.KindDemo)) {
 				w := newWizard(kind, name, location)
@@ -60,7 +67,7 @@ func (a *App) initCmd() *cobra.Command {
 			if kind == "" {
 				return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
 					What: "Which agent?", Why: []string{"With --yes, init needs --agent."},
-					Fixes: []ui.Fix{{Label: "Fix", Text: "for example:", Command: "countermark init --yes --agent fabric --name SalesAgent --workspace \"Northwind Sales\""}}}}
+					Fixes: []ui.Fix{{Label: "Fix", Text: "for example:", Command: "countermark init --yes --agent fabric:SalesAgent --workspace \"Northwind Sales\""}}}}
 			}
 			cfg := &config.Config{Agent: config.Agent{Kind: kind, Name: name, Workspace: location}, Auth: config.Auth{Method: auth}}
 			for _, s := range sources {
@@ -87,11 +94,11 @@ func (a *App) initCmd() *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&kind, "agent", "", "fabric, genie, cortex, http, mcp or demo")
+	f.StringVar(&kind, "agent", "", "fabric, genie, cortex, http, mcp or demo, with the name after a colon: fabric:SalesAgent")
 	f.StringVar(&name, "name", "", "the agent's name")
 	f.StringVar(&location, "workspace", "", "workspace, space, account or URL, depending on the agent")
 	f.StringSliceVar(&sources, "source", nil, "a source of truth: auto, model, examples, tables or file=PATH (repeat it)")
-	f.StringVar(&auth, "auth", "user", "user, service-principal, keypair, token, oauth or env")
+	f.StringVar(&auth, "auth", "user", "user, service-principal, keypair, token, oauth, env or azure-cli")
 	f.BoolVar(&yes, "yes", false, "ask nothing; use the flags")
 	f.BoolVar(&force, "force", false, "overwrite an existing countermark.yaml")
 	return cmd
@@ -137,7 +144,8 @@ func (a *App) afterInit(cmd *cobra.Command, cfg *config.Config, path string) {
 	}
 	defer func() { _ = conn.Close() }()
 	var found []ui.FoundSource
-	for _, s := range conn.Sources {
+	all, _ := conn.TruthSources(cmd.Context())
+	for _, s := range all {
 		kind := labelKind(s)
 		detail := ""
 		if cat, err := s.Discover(cmd.Context()); err == nil {

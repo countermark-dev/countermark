@@ -34,6 +34,9 @@ type Conn struct {
 	Engine     model.QueryEngine
 	ComputedBy string
 	Sources    []model.TruthSource
+	// LoadSources finds the sources when that needs the network. When set,
+	// it's used instead of Sources.
+	LoadSources func(ctx context.Context) ([]model.TruthSource, error)
 	// Now is the clock for relative questions like "last quarter". Zero means time.Now.
 	Now      time.Time
 	Currency string
@@ -49,6 +52,14 @@ type Conn struct {
 	// MinInterval is the smallest gap between questions the platform allows.
 	MinInterval time.Duration
 	Close       func() error
+}
+
+// TruthSources returns the sources, loading them if needed.
+func (c *Conn) TruthSources(ctx context.Context) ([]model.TruthSource, error) {
+	if c.LoadSources != nil {
+		return c.LoadSources(ctx)
+	}
+	return c.Sources, nil
 }
 
 // Opener connects to a platform.

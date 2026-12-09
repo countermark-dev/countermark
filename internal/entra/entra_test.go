@@ -1,0 +1,237 @@
+package entra
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/AzureAD/microsoft-authentication-library-for-go/apps/cache"
+)
+
+type memRing struct {
+	mu   sync.Mutex
+	m    map[string]string
+	fail error
+}
+
+func (r *memRing) Get(s, u string) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.fail != nil {
+		return "", r.fail
+	}
+	v, ok := r.m[s+"/"+u]
+	if !ok {
+		return "", ErrNoSecret
+	}
+	return v, nil
+}
+
+func (r *memRing) Set(s, u, v string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.fail != nil {
+		return r.fail
+	}
+	if r.m == nil {
+		r.m = map[string]string{}
+	}
+	r.m[s+"/"+u] = v
+	return nil
+}
+
+func (r *memRing) Delete(s, u string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.m, s+"/"+u)
+	return nil
+}
+
+type bytesM []byte
+
+func (b bytesM) Marshal() ([]byte, error) { return b, nil }
+
+type sink struct{ got []byte }
+
+func (s *sink) Unmarshal(b []byte) error { s.got = append([]byte(nil), b...); return nil }
+
+func TestCacheIsEncrypted(t *testing.T) {
+	dir := t.TempDir()
+	ring := &memRing{}
+	c := newTokenCache(dir, ring)
+	secret := []byte(`{"RefreshToken":{"x":{"secret":"refresh-token-value"}}}`)
+	if err := c.Export(context.Background(), bytesM(secret), cache.ExportHints{}); err != nil {
+		t.Fatal(err)
+	}
+	onDisk, err := os.ReadFile(filepath.Join(dir, cacheFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(onDisk, []byte("refresh-token-value")) {
+		t.Fatal("the cache file holds the token in plain text")
+	}
+	if saved, _ := c.status(); !saved {
+		t.Fatal("status says not saved")
+	}
+	// A new run reads it back with the key from the keychain.
+	var s sink
+	if err := newTokenCache(dir, ring).Replace(context.Background(), &s, cache.ReplaceHints{}); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(s.got, secret) {
+		t.Fatalf("read back %q", s.got)
+	}
+	// Without the key the file is ignored, not an error.
+	var s2 sink
+	if err := newTokenCache(dir, &memRing{}).Replace(context.Background(), &s2, cache.ReplaceHints{}); err != nil || s2.got != nil {
+		t.Fatalf("got %q, %v", s2.got, err)
+	}
+	if err := newTokenCache(dir, ring).delete(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, cacheFile)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("delete left the file")
+	}
+}
+
+func TestCacheWithoutKeychain(t *testing.T) {
+	ring := &memRing{fail: errors.New("no secret service on this machine")}
+	c := newTokenCache(t.TempDir(), ring)
+	if err := c.Export(context.Background(), bytesM("abc"), cache.ExportHints{}); err != nil {
+		t.Fatal(err)
+	}
+	saved, detail := c.status()
+	if saved || !strings.Contains(detail, "no secret service") {
+		t.Fatalf("status %v %q", saved, detail)
+	}
+	var s sink
+	if err := c.Replace(context.Background(), &s, cache.ReplaceHints{}); err != nil || string(s.got) != "abc" {
+		t.Fatalf("memory copy %q %v", s.got, err)
+	}
+}
+
+// fakeEntra serves the parts of the Microsoft identity platform that device
+// code sign-in uses: OpenID discovery, the device code endpoint and the token
+// endpoint, with the documented field names.
+type fakeEntra struct {
+	srv      *httptest.Server
+	deviceN  atomic.Int32
+	refreshN atomic.Int32
+}
+
+func newFakeEntra(t *testing.T) *fakeEntra {
+	f := &fakeEntra{}
+	mux := http.NewServeMux()
+	f.srv = httptest.NewTLSServer(mux)
+	t.Cleanup(f.srv.Close)
+	base := f.srv.URL + "/tid1"
+	mux.HandleFunc("/tid1/v2.0/.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"authorization_endpoint":        base + "/oauth2/v2.0/authorize",
+			"token_endpoint":                base + "/oauth2/v2.0/token",
+			"device_authorization_endpoint": base + "/oauth2/v2.0/devicecode",
+			"issuer":                        base + "/v2.0",
+		})
+	})
+	mux.HandleFunc("/tid1/oauth2/v2.0/devicecode", func(w http.ResponseWriter, r *http.Request) {
+		f.deviceN.Add(1)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"user_code": "ABCD1234", "device_code": "dc-1", "verification_uri": "https://microsoft.com/devicelogin",
+			"expires_in": 900, "interval": 1,
+			"message": "To sign in, use a web browser to open the page https://microsoft.com/devicelogin and enter the code ABCD1234 to authenticate.",
+		})
+	})
+	mux.HandleFunc("/tid1/oauth2/v2.0/token", func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		if r.Form.Get("grant_type") == "refresh_token" {
+			f.refreshN.Add(1)
+		}
+		claims, _ := json.Marshal(map[string]any{"aud": DefaultClientID, "iss": base + "/v2.0", "oid": "oid-1", "tid": "tid1",
+			"preferred_username": "person@example.com", "sub": "s", "iat": time.Now().Unix(), "exp": time.Now().Add(time.Hour).Unix()})
+		enc := base64.RawURLEncoding.EncodeToString
+		idToken := enc([]byte(`{"alg":"none","typ":"JWT"}`)) + "." + enc(claims) + "."
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"token_type": "Bearer", "scope": r.Form.Get("scope"), "expires_in": 3600, "ext_expires_in": 3600,
+			"access_token": fmt.Sprintf("at-%s", strings.Fields(r.Form.Get("scope"))[0]), "refresh_token": "rt-1",
+			"id_token": idToken, "client_info": enc([]byte(`{"uid":"oid-1","utid":"tid1"}`)),
+		})
+	})
+	return f
+}
+
+func TestDeviceCodeThenCache(t *testing.T) {
+	f := newFakeEntra(t)
+	dir := t.TempDir()
+	ring := &memRing{}
+	var prompts []string
+	opts := Options{Method: "user", TenantID: "tid1", Authority: f.srv.URL, HTTP: f.srv.Client(), CacheDir: dir, Keyring: ring,
+		Prompt: func(m string) { prompts = append(prompts, m) }}
+	c, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	tok, err := c.Token(ctx, ScopePowerBI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(tok, "at-https://analysis.windows.net") || len(prompts) != 1 || !strings.Contains(prompts[0], "ABCD1234") {
+		t.Fatalf("token %q prompts %q", tok, prompts)
+	}
+	// The same run asks again: from memory, no prompt.
+	if _, err := c.Token(ctx, ScopePowerBI); err != nil || len(prompts) != 1 {
+		t.Fatalf("second token: %v, %d prompts", err, len(prompts))
+	}
+	// A new run with another scope: the saved refresh token is used, no prompt.
+	c2, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok, err = c2.Token(ctx, ScopeFabric)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(tok, "at-https://api.fabric") || len(prompts) != 1 || f.refreshN.Load() != 1 || f.deviceN.Load() != 1 {
+		t.Fatalf("token %q prompts %d refresh %d device %d", tok, len(prompts), f.refreshN.Load(), f.deviceN.Load())
+	}
+	if saved, d := c2.CacheStatus(); !saved {
+		t.Fatalf("cache status: %s", d)
+	}
+	if err := c2.SignOut(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ring.Get(keyringService, keyringUser); !errors.Is(err, ErrNoSecret) {
+		t.Fatal("sign out left the key")
+	}
+}
+
+func TestNewChecksSettings(t *testing.T) {
+	if _, err := New(Options{Method: "service-principal"}); err == nil || !strings.Contains(err.Error(), "auth.tenant") {
+		t.Fatalf("got %v", err)
+	}
+	if _, err := New(Options{Method: "service-principal", TenantID: "t", ClientID: "c"}); err == nil || !strings.Contains(err.Error(), "client_secret") {
+		t.Fatalf("got %v", err)
+	}
+	if _, err := New(Options{Method: "keypair"}); err == nil {
+		t.Fatal("keypair accepted")
+	}
+	c, err := New(Options{Method: "service-principal", TenantID: "t", ClientID: "c", ClientSecret: "s"})
+	if err != nil || !c.IsServicePrincipal() {
+		t.Fatalf("got %v", err)
+	}
+	if tok, _ := Static("x").Token(context.Background(), ScopeFabric); tok != "x" {
+		t.Fatal("static token")
+	}
+}

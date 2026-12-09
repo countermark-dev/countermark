@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/countermark-dev/countermark/internal/config"
+	"github.com/countermark-dev/countermark/internal/model"
 	"github.com/countermark-dev/countermark/internal/platform"
 	"github.com/countermark-dev/countermark/internal/telemetry"
 	"github.com/countermark-dev/countermark/internal/ui"
@@ -228,8 +229,32 @@ func (a *App) connect(ctx context.Context, cfg *config.Config) (*platform.Conn, 
 				{Label: "Or", Text: "check agent.kind in", Command: cfg.Path()}},
 		}}
 	}
+	var ce *config.Error
+	if errors.As(err, &ce) {
+		pr := &ui.Problem{What: "Problem in " + cfg.Path(), Why: []string{ce.What + "."}}
+		if ce.Fix != "" {
+			pr.Fixes = []ui.Fix{{Label: "Fix", Text: ce.Fix}}
+		}
+		return nil, &ExitError{Code: ExitConfig, ErrCode: "config", Err: err, Problem: pr}
+	}
 	return nil, &ExitError{Code: ExitUnreachable, ErrCode: "unreachable", Err: err, Problem: &ui.Problem{
 		What:  "Can't connect to the " + platform.Label(cfg.Agent.Kind),
+		Why:   []string{capital(err.Error())},
+		Fixes: []ui.Fix{{Label: "Fix", Text: "check every connection and permission:", Command: "countermark doctor"}},
+	}}
+}
+
+// sources finds the platform's sources, which may need the network.
+func (a *App) sources(ctx context.Context, cfg *config.Config, conn *platform.Conn) ([]model.TruthSource, error) {
+	all, err := conn.TruthSources(ctx)
+	if err == nil {
+		return all, nil
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	return nil, &ExitError{Code: ExitUnreachable, ErrCode: "unreachable", Err: err, Problem: &ui.Problem{
+		What:  "Can't read the sources of the " + platform.Label(cfg.Agent.Kind),
 		Why:   []string{capital(err.Error())},
 		Fixes: []ui.Fix{{Label: "Fix", Text: "check every connection and permission:", Command: "countermark doctor"}},
 	}}
