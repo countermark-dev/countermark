@@ -1,0 +1,156 @@
+<p align="center">
+  <img src="docs/assets/brand/countermark-logo.svg" alt="Countermark" width="240">
+</p>
+
+<p align="center">
+  <b>Catch your data agent's wrong numbers before your CFO does.</b><br>
+  Tests for Fabric data agents, Databricks Genie, Snowflake Cortex Analyst and the agents you build yourself.
+</p>
+
+<p align="center">
+  <a href="https://github.com/countermark-dev/countermark/releases"><img src="https://img.shields.io/github/v/release/countermark-dev/countermark" alt="Release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue" alt="Licence"></a>
+  <a href="https://github.com/countermark-dev/countermark/actions/workflows/ci.yml"><img src="https://github.com/countermark-dev/countermark/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://countermark.sh/docs/quickstart"><img src="https://img.shields.io/badge/docs-countermark.sh-16181D" alt="Docs"></a>
+</p>
+
+---
+
+Someone asks your data agent "What was revenue for Bikes in 2025?" It answers "$4.6M". Your model says $4,812,336.52. The agent used `Sales Amount` instead of your `Revenue` measure, and nobody noticed.
+
+Testing an agent properly means writing hundreds of questions and working out every right answer by hand. Most teams write twenty and hope.
+
+Countermark does the work for you:
+
+1. It reads your sources of truth: semantic models, your agent's example queries, question files and tables.
+2. It writes hundreds of test questions from them, using real values from your data.
+3. It gets every right answer by running a real query on your own platform (DAX, Databricks SQL, Snowflake SQL). No LLM judges anything.
+4. It asks your agent the same questions, compares numbers with numbers, scores it out of 100 and explains every failure by cause.
+
+Everything runs on your machine or in your CI. No data from your company ever comes to us.
+
+## Try it in one minute
+
+```bash
+curl -fsSL countermark.sh | sh
+countermark demo
+```
+
+The demo has a built-in sample model and a sample agent that makes the mistakes real agents make. No account, no setup, no network.
+
+## Install
+
+One binary. No runtime needed.
+
+```bash
+# macOS and Linux
+curl -fsSL countermark.sh | sh
+brew install countermark-dev/tap/countermark
+
+# Windows
+scoop bucket add countermark https://github.com/countermark-dev/scoop-bucket
+scoop install countermark
+winget install Countermark.Countermark
+
+# Docker
+docker run --rm -v "$PWD:/work" ghcr.io/countermark-dev/countermark demo
+```
+
+Every release has `checksums.txt` and a Sigstore signature. See [Install](https://countermark.sh/docs/install) for how to verify a download.
+
+## Test your own agent
+
+```bash
+countermark init      # pick your agent and sign in; finds your sources of truth
+countermark doctor    # checks every connection and permission, with the fix for each
+countermark gen       # writes the tests and gets each right answer from your platform
+countermark run       # asks the agent, scores it, writes the report
+```
+
+Then open `countermark-report.html`. Start with the top cause under "Why it failed".
+
+## What it works with
+
+| Agent being tested | Where the right answers come from |
+| --- | --- |
+| Microsoft Fabric data agents | Power BI and Fabric semantic models, the agent's example queries, lakehouse and warehouse tables |
+| Databricks Genie spaces | Metric views, Genie example SQL and benchmarks, tables |
+| Snowflake Cortex Analyst | Semantic views and semantic model YAML, verified queries, tables |
+| Your own agent over HTTP | Any of the above, plus CSV, Excel, YAML or JSON question files |
+| Anything that speaks MCP | Any of the above |
+
+Every test has a grade so you know how far to trust it: **A** from a semantic layer or a verified query, **B** from a question file, **C** from plain tables. The score counts A and B by default.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `countermark demo` | Full run on built-in sample data |
+| `countermark init` | Connects your agent and finds sources of truth |
+| `countermark doctor` | Checks every connection and permission, with fixes |
+| `countermark gen` | Writes tests and gets the right answers |
+| `countermark run` | Asks the agent, scores it, writes the report |
+| `countermark report` | Rebuilds or exports the last report |
+| `countermark diff` | Compares two runs |
+| `countermark telemetry` | Shows or changes usage data |
+| `countermark self-update` | Updates a script install |
+| `countermark version` | Version and build |
+
+Run `countermark <command> --help` for every flag, or read [Commands](https://countermark.sh/docs/commands).
+
+## Use it in CI
+
+```yaml
+- uses: countermark-dev/setup-countermark@v1
+- run: countermark run --gate 75
+```
+
+`run` exits with 1 when the score is below the gate, so the check fails. Add `countermark-dev/setup-countermark/comment@v1` to post the score on every pull request. See [GitHub Actions](https://countermark.sh/docs/github-actions).
+
+## Configuration
+
+`countermark init` writes `countermark.yaml` for you. A small one:
+
+```yaml
+version: 1
+agent:
+  kind: genie
+  space: 01f0a7c2e3
+sources:
+  - auto
+  - file: tests/finance-questions.xlsx
+score:
+  gate: 75
+```
+
+Secrets never go in this file. Use environment variables, like `${AGENT_TOKEN}`. Full reference: [countermark.yaml](https://countermark.sh/docs/config).
+
+## Usage data
+
+The CLI sends anonymous counts so we know which platforms and commands to work on: a random install ID, the CLI version, OS and CPU, the command name, the platform kind, the number of tests, a score band, the run time and an error code. It never sends names, questions, answers, queries, numbers, file paths or credentials.
+
+Turn it off with `countermark telemetry off` or `DO_NOT_TRACK=1`. All of it is in one file: [`internal/telemetry/telemetry.go`](internal/telemetry/telemetry.go). Details: [Usage data](https://countermark.sh/docs/usage-data).
+
+## Questions
+
+**Is an LLM grading the answers?**
+No. The right answer comes from your own platform, and numbers are compared with numbers.
+
+**Does it need write access?**
+No. It only reads. `countermark doctor` lists exactly what it needs.
+
+**Is it free?**
+Yes. The CLI is Apache 2.0 and does the whole job on your machine.
+
+**My agent isn't listed.**
+If it has an HTTP endpoint or speaks MCP, it works. See [Your own agent](https://countermark.sh/docs/http).
+
+## Contributing
+
+Bug reports, question ideas and new platforms are all welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md). Security problems go to security@countermark.sh, not public issues. See [SECURITY.md](SECURITY.md).
+
+## Licence
+
+[Apache 2.0](LICENSE). The Countermark name and logo are covered by [TRADEMARKS.md](TRADEMARKS.md).
+
+Built by [Abdulrafiu Izuafa](https://abdulrafiu.xyz).
