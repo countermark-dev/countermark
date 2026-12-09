@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640" role="img" aria-label="Countermark: your agent mints the number, Countermark stamps it">
+<rect width="1280" height="640" fill="#FBFAF7"/>
+<g transform="translate(96 92) scale(1.6)"><circle cx="27" cy="27" r="20" fill="none" stroke="#16181D" stroke-width="6"/><g transform="rotate(-10 44 44)"><rect x="30" y="30" width="28" height="28" rx="8" fill="#0B6E4F" stroke="#FBFAF7" stroke-width="4"/><path d="M37.5 44.5l5 5 9-10" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g></g>
+<text x="214" y="160" font-family="'Bricolage Grotesque', 'Space Grotesk', Inter, sans-serif" font-weight="700" letter-spacing="-1.4" font-size="60" fill="#16181D">countermark</text>
+<text x="96" y="340" font-family="'Bricolage Grotesque', Inter, sans-serif" font-weight="700" font-size="58" letter-spacing="-1.5" fill="#16181D">Find out how often your data agent</text>
+<text x="96" y="410" font-family="'Bricolage Grotesque', Inter, sans-serif" font-weight="700" font-size="58" letter-spacing="-1.5" fill="#16181D">gets the number wrong.</text>
+<text x="96" y="510" font-family="Inter, sans-serif" font-size="26" fill="#5F646D">Fabric · Power BI · Databricks Genie · Snowflake Cortex · dbt · any HTTP or MCP agent</text>
+<text x="96" y="560" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="26" fill="#0B6E4F">$ countermark gen &amp;&amp; countermark run</text>
+</svg>
