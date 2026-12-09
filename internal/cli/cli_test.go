@@ -318,3 +318,16 @@ func TestInitNoDiscovery(t *testing.T) {
 		t.Fatalf("--measures without a model: %d", r.code)
 	}
 }
+
+func TestDebugModes(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if r := cm(t, "version", "--debug=everything"); r.code != 2 || !strings.Contains(r.err, "--debug=everything isn't known") {
+		t.Fatalf("bad mode: %d\n%s", r.code, r.err)
+	}
+	if r := cm(t, "version", "--debug=full"); r.code != 0 || !strings.Contains(r.err, "company's data") {
+		t.Fatalf("full: %d\n%s", r.code, r.err)
+	}
+	if r := cm(t, "version", "--debug"); r.code != 0 || strings.Contains(r.err, "company's data") {
+		t.Fatalf("redacted: %d\n%s", r.code, r.err)
+	}
+}

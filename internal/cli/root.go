@@ -22,12 +22,23 @@ func (a *App) root() *cobra.Command {
 			ui.Help(a.Out, a.mode(), a.Build.Version)
 			return nil
 		},
-		PersistentPreRun: func(cmd *cobra.Command, args []string) {
+		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+			if a.Debug != "" && a.Debug != "redacted" && a.Debug != "full" {
+				return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{What: "--debug=" + a.Debug + " isn't known",
+					Fixes: []ui.Fix{{Label: "Fix", Text: "use --debug for a log without data values, or --debug=full for everything"}}}}
+			}
 			if cmd.Name() == "countermark" || cmd.Name() == "help" {
-				return
+				return nil
 			}
 			a.event.Command = cmd.Name()
-			if a.Debug {
+			platform.DebugLog, platform.DebugFull = nil, false
+			switch a.Debug {
+			case "":
+			case "full":
+				platform.DebugLog, platform.DebugFull = a.Err, true
+				p := ui.Printer{W: a.Err, M: a.mode()}
+				p.Line("%s This debug log has your company's data in it: questions, queries, results and answers. Share it only with people allowed to see that data.", p.M.Warn())
+			default:
 				platform.DebugLog = a.Err
 			}
 			platform.ConsentAsk = nil
@@ -37,13 +48,15 @@ func (a *App) root() *cobra.Command {
 			if a.Telemetry != nil && cmd.Name() != "telemetry" && !a.JSON && !a.Quiet {
 				a.Telemetry.Notice(a.Err)
 			}
+			return nil
 		},
 	}
 	f := root.PersistentFlags()
 	f.StringVar(&a.ConfigPath, "config", "", "use another config file")
 	f.BoolVar(&a.JSON, "json", false, "machine-readable output")
 	f.BoolVar(&a.NoColor, "no-color", false, "plain output (also NO_COLOR=1)")
-	f.BoolVar(&a.Debug, "debug", false, "full errors and HTTP logs")
+	f.StringVar(&a.Debug, "debug", "", "full errors and HTTP logs, with data values hidden; --debug=full keeps them")
+	f.Lookup("debug").NoOptDefVal = "redacted"
 	f.BoolVar(&a.Quiet, "quiet", false, "only the result line")
 
 	root.SetHelpFunc(func(cmd *cobra.Command, args []string) {

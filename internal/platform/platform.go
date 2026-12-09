@@ -77,6 +77,9 @@ var registry = map[string]entry{}
 // taken out). The CLI sets it for --debug.
 var DebugLog io.Writer
 
+// DebugFull keeps bodies in the debug log. Off, it has only their shape.
+var DebugFull bool
+
 // Register adds a platform. Each platform file calls it from init.
 func Register(kind, label string, open Opener) { registry[kind] = entry{label, open} }
 

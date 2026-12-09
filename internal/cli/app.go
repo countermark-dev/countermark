@@ -48,7 +48,7 @@ type App struct {
 	ConfigPath string
 	JSON       bool
 	NoColor    bool
-	Debug      bool
+	Debug      string // "", "redacted" or "full"
 	Quiet      bool
 
 	// Mode overrides terminal detection, for tests.
@@ -166,7 +166,7 @@ func (a *App) printError(e *ExitError) {
 	if pr == nil {
 		pr = &ui.Problem{What: capital(e.Err.Error())}
 	}
-	if a.Debug && e.Err != nil {
+	if a.Debug != "" && e.Err != nil {
 		pr.Why = append(pr.Why, "Debug: "+fmt.Sprintf("%+v", e.Err))
 	}
 	p.Blank()
