@@ -1,0 +1,454 @@
+// Package gen writes test questions from sources of truth and gets their
+// expected answers from a query engine. It's deterministic: the same inputs
+// and seed give the same tests. No language model is involved.
+package gen
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"math/rand/v2"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/countermark-dev/countermark/internal/model"
+)
+
+// Kinds of generated question.
+const (
+	KindSingle   = "single"
+	KindFiltered = "filtered"
+	KindChange   = "change"
+	KindTop      = "top"
+	KindFiscal   = "fiscal"
+	KindRelative = "relative"
+	KindExample  = "example"
+	KindFile     = "file"
+	KindTable    = "table"
+)
+
+// DefaultMix is the share of each kind when no plan is given.
+var DefaultMix = []struct {
+	Kind  string
+	Share float64
+}{
+	{KindFiltered, 0.40}, {KindFiscal, 0.20}, {KindSingle, 0.10}, {KindChange, 0.10}, {KindTop, 0.10}, {KindRelative, 0.10},
+}
+
+// PlanFor splits max tests over the kinds of question.
+func PlanFor(max int, hasFiscal bool) map[string]int {
+	plan := map[string]int{}
+	left := max
+	for i, k := range DefaultMix {
+		share := k.Share
+		if k.Kind == KindFiscal && !hasFiscal {
+			continue
+		}
+		n := int(float64(max) * share)
+		if !hasFiscal && k.Kind == KindFiltered {
+			n += int(float64(max) * 0.20)
+		}
+		if i == len(DefaultMix)-1 {
+			n = left
+		}
+		if n > left {
+			n = left
+		}
+		plan[k.Kind] = n
+		left -= n
+	}
+	if left > 0 {
+		plan[KindFiltered] += left
+	}
+	return plan
+}
+
+// candidate is a question before it has an ID or an answer.
+type candidate struct {
+	kind    string
+	measure model.Measure
+	query   model.Query
+	period  period
+	filter  *filterPhrase
+	top     int
+	dimPl   string
+	from    string
+}
+
+type period struct {
+	long  string // "in 2025"
+	short string // "2025"
+}
+
+type filterPhrase struct {
+	value string
+	long  string // "for Bikes", "in Canada"
+}
+
+// ModelQuestions writes questions from a semantic model.
+// taken holds query keys already covered by other sources; they're skipped.
+func ModelQuestions(cat *model.Catalog, source string, opt model.GenOptions, taken map[string]bool) []model.Test {
+	plan := opt.Plan
+	if len(plan) == 0 {
+		plan = PlanFor(opt.Max, cat.Calendar.HasFiscal())
+	}
+	var out []model.Test
+	for _, kind := range []string{KindFiltered, KindFiscal, KindSingle, KindChange, KindTop, KindRelative} {
+		n := plan[kind]
+		if n <= 0 {
+			continue
+		}
+		cands := candidates(cat, kind, opt)
+		if kind != KindRelative {
+			r := rand.New(rand.NewPCG(uint64(opt.Seed), uint64(len(kind))*0x9e3779b97f4a7c15))
+			r.Shuffle(len(cands), func(i, j int) { cands[i], cands[j] = cands[j], cands[i] })
+		}
+		for _, c := range cands {
+			if n == 0 {
+				break
+			}
+			key := c.query.Key()
+			if taken[key] {
+				continue
+			}
+			taken[key] = true
+			out = append(out, c.test(source, opt.Phrasings))
+			n--
+		}
+	}
+	return out
+}
+
+func candidates(cat *model.Catalog, kind string, opt model.GenOptions) []candidate {
+	cal := cat.Calendar
+	if cal == nil {
+		return nil
+	}
+	yearRef := cal.Table + "[" + cal.Year + "]"
+	years := fullYears(cal)
+	var out []candidate
+	switch kind {
+	case KindSingle:
+		for _, m := range cat.Measures {
+			for _, y := range years {
+				out = append(out, candidate{kind: kind, measure: m, period: yearPeriod(y),
+					query: model.Query{Measure: m.Name, Filters: map[string]string{yearRef: y}}})
+			}
+		}
+	case KindFiltered:
+		for _, m := range cat.Measures {
+			for _, d := range cat.Dimensions {
+				for _, v := range opt.Values[d.Ref()] {
+					for _, y := range years {
+						out = append(out, candidate{kind: kind, measure: m, period: yearPeriod(y),
+							filter: &filterPhrase{value: v, long: prepFor(d) + " " + v},
+							query:  model.Query{Measure: m.Name, Filters: map[string]string{d.Ref(): v, yearRef: y}}})
+					}
+				}
+			}
+		}
+	case KindChange:
+		for _, m := range cat.Measures {
+			if m.Unit != model.UnitCurrency && m.Unit != model.UnitCount {
+				continue
+			}
+			for i := 1; i < len(years); i++ {
+				out = append(out, candidate{kind: kind, measure: m, period: yearPeriod(years[i]), from: years[i-1],
+					query: model.Query{Measure: m.Name, Change: &model.Change{On: yearRef, From: years[i-1], To: years[i]}}})
+			}
+		}
+	case KindTop:
+		for _, m := range cat.Measures {
+			for _, d := range cat.Dimensions {
+				if len(opt.Values[d.Ref()]) < 4 {
+					continue
+				}
+				for _, y := range years {
+					out = append(out, candidate{kind: kind, measure: m, period: yearPeriod(y), top: 3, dimPl: plural(d),
+						query: model.Query{Measure: m.Name, Filters: map[string]string{yearRef: y}, Top: &model.Top{By: d.Ref(), N: 3}}})
+				}
+			}
+		}
+	case KindFiscal:
+		if !cal.HasFiscal() {
+			return nil
+		}
+		fyRef := cal.Table + "[" + cal.FiscalYear + "]"
+		fqRef := cal.Table + "[" + cal.FiscalQtr + "]"
+		for _, m := range cat.Measures {
+			for _, fy := range fullFiscalYears(cal) {
+				for q := 1; q <= 4; q++ {
+					p := period{long: fmt.Sprintf("in Q%d of fiscal %d", q, fy), short: fmt.Sprintf("fiscal Q%d %d", q, fy)}
+					out = append(out, candidate{kind: kind, measure: m, period: p,
+						query: model.Query{Measure: m.Name, Filters: map[string]string{fyRef: "FY" + strconv.Itoa(fy), fqRef: "FQ" + strconv.Itoa(q)}}})
+				}
+			}
+		}
+	case KindRelative:
+		now := opt.Now
+		if now.IsZero() {
+			now = time.Now().UTC()
+		}
+		lm := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -1, 0)
+		cq := (int(now.Month())-1)/3 + 1
+		lqYear, lq := now.Year(), cq-1
+		if lq == 0 {
+			lqYear, lq = now.Year()-1, 4
+		}
+		for _, m := range cat.Measures {
+			if cal.Quarter != "" {
+				out = append(out, candidate{kind: kind, measure: m, period: period{long: "last quarter", short: "last quarter"},
+					query: model.Query{Measure: m.Name, Filters: map[string]string{
+						yearRef: strconv.Itoa(lqYear), cal.Table + "[" + cal.Quarter + "]": "Q" + strconv.Itoa(lq)}}})
+			}
+			if cal.Month != "" && !lm.Before(cal.First) {
+				out = append(out, candidate{kind: kind, measure: m, period: period{long: "last month", short: "last month"},
+					query: model.Query{Measure: m.Name, Filters: map[string]string{cal.Table + "[" + cal.Month + "]": lm.Format("2006-01")}}})
+			}
+		}
+	}
+	return out
+}
+
+func yearPeriod(y string) period { return period{long: "in " + y, short: y} }
+
+// fullYears lists calendar years with data for every month.
+func fullYears(c *model.Calendar) []string {
+	var out []string
+	for y := c.First.Year(); y <= c.Last.Year(); y++ {
+		start := time.Date(y, 1, 1, 0, 0, 0, 0, time.UTC)
+		end := time.Date(y, 12, 1, 0, 0, 0, 0, time.UTC)
+		if !start.Before(monthStart(c.First)) && !end.After(monthStart(c.Last)) {
+			out = append(out, strconv.Itoa(y))
+		}
+	}
+	return out
+}
+
+// fullFiscalYears lists fiscal years (named by the year they end in) with data for every month.
+func fullFiscalYears(c *model.Calendar) []int {
+	var out []int
+	for fy := c.First.Year(); fy <= c.Last.Year()+1; fy++ {
+		start := time.Date(fy-1, time.Month(c.FiscalStart), 1, 0, 0, 0, 0, time.UTC)
+		end := start.AddDate(0, 11, 0)
+		if !start.Before(monthStart(c.First)) && !end.After(monthStart(c.Last)) {
+			out = append(out, fy)
+		}
+	}
+	return out
+}
+
+func monthStart(t time.Time) time.Time {
+	return time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, time.UTC)
+}
+
+func prepFor(d model.Dimension) string {
+	n := strings.ToLower(d.Column + " " + d.Noun)
+	for _, w := range []string{"country", "region", "city", "state", "market", "territory", "store", "location"} {
+		if strings.Contains(n, w) {
+			return "in"
+		}
+	}
+	return "for"
+}
+
+func plural(d model.Dimension) string {
+	if d.Plural != "" {
+		return d.Plural
+	}
+	n := strings.ToLower(d.Column)
+	switch {
+	case strings.HasSuffix(n, "y"):
+		return n[:len(n)-1] + "ies"
+	case strings.HasSuffix(n, "s"):
+		return n
+	}
+	return n + "s"
+}
+
+// Spoken is how people say a measure in a question: "Avg Order Value" is "average order value".
+func Spoken(m model.Measure) string {
+	s := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(m.Name), "%"))
+	words := strings.Fields(s)
+	for i, w := range words {
+		lw := strings.ToLower(w)
+		switch lw {
+		case "avg":
+			lw = "average"
+		case "amt":
+			lw = "amount"
+		case "qty":
+			lw = "quantity"
+		}
+		if isAcronym(w) {
+			continue
+		}
+		words[i] = lw
+	}
+	return strings.Join(words, " ")
+}
+
+func isAcronym(w string) bool {
+	if len(w) < 2 {
+		return false
+	}
+	for _, r := range w {
+		if !unicode.IsUpper(r) && !unicode.IsDigit(r) {
+			return false
+		}
+	}
+	return true
+}
+
+func capFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	r := []rune(s)
+	r[0] = unicode.ToUpper(r[0])
+	return string(r)
+}
+
+// templates per kind: formal, short, casual. %[1]s measure, %[2]s period, %[3]s filter, %[4]s short period, %[5]s filter value.
+func (c candidate) phrasings() []string {
+	m := Spoken(c.measure)
+	isCount := c.measure.Unit == model.UnitCount
+	p, ps := c.period.long, c.period.short
+	switch c.kind {
+	case KindSingle, KindFiscal, KindRelative:
+		if isCount {
+			return []string{
+				fmt.Sprintf("How many %s did we have %s?", m, p),
+				fmt.Sprintf("%s %s?", capFirst(m), ps),
+				fmt.Sprintf("how many %s %s", m, p),
+			}
+		}
+		return []string{
+			fmt.Sprintf("What was %s %s?", m, p),
+			fmt.Sprintf("%s %s?", capFirst(m), ps),
+			fmt.Sprintf("what's our %s %s", m, p),
+		}
+	case KindFiltered:
+		f, v := c.filter.long, c.filter.value
+		if isCount {
+			return []string{
+				fmt.Sprintf("How many %s %s %s?", m, f, p),
+				fmt.Sprintf("%s %s %s?", ps, v, m),
+				fmt.Sprintf("number of %s %s %s", m, f, p),
+			}
+		}
+		return []string{
+			fmt.Sprintf("What was %s %s %s?", m, f, p),
+			fmt.Sprintf("%s %s %s?", ps, v, m),
+			fmt.Sprintf("what's %s %s %s", m, f, p),
+		}
+	case KindChange:
+		return []string{
+			fmt.Sprintf("How much did %s change %s compared with %s?", m, p, c.from),
+			fmt.Sprintf("%s change, %s to %s?", capFirst(m), c.from, ps),
+			fmt.Sprintf("is %s up or down %s vs %s, and by how much", m, p, c.from),
+		}
+	case KindTop:
+		return []string{
+			fmt.Sprintf("What were the top %d %s by %s %s?", c.top, c.dimPl, m, p),
+			fmt.Sprintf("Top %d %s by %s, %s?", c.top, c.dimPl, m, ps),
+			fmt.Sprintf("which %d %s had the highest %s %s", c.top, c.dimPl, m, p),
+		}
+	}
+	return nil
+}
+
+func (c candidate) test(source string, phrasings int) model.Test {
+	ph := c.phrasings()
+	t := model.Test{
+		Grade:    model.GradeA,
+		Source:   source,
+		Kind:     c.kind,
+		Question: ph[0],
+		Unit:     c.measure.Unit,
+	}
+	if phrasings < 1 {
+		phrasings = 1
+	}
+	if phrasings > len(ph) {
+		phrasings = len(ph)
+	}
+	t.Phrasings = append([]string(nil), ph[1:phrasings]...)
+	q := c.query
+	t.Query = &q
+	switch c.kind {
+	case KindChange:
+		t.Unit = model.UnitPercent
+	case KindTop:
+		t.Unit = model.UnitList
+	}
+	t.SourceHash = Hash(source, q.Key(), c.measure.Expression, ph[0])
+	return t
+}
+
+// Hash is a short stable fingerprint of what a test was built from.
+func Hash(parts ...string) string {
+	h := sha256.New()
+	for _, p := range parts {
+		h.Write([]byte(p))
+		h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil))[:12]
+}
+
+// ExampleTests turns example or verified queries into grade A tests.
+func ExampleTests(cat *model.Catalog, source string) []model.Test {
+	var out []model.Test
+	for _, ex := range cat.Examples {
+		out = append(out, model.Test{
+			Grade:      model.GradeA,
+			Source:     source,
+			Kind:       KindExample,
+			Question:   ex.Question,
+			QueryText:  ex.Text,
+			Unit:       ex.Unit,
+			Notes:      fmt.Sprintf("example query %d", ex.Number),
+			SourceHash: Hash(source, ex.Question, ex.Text),
+		})
+	}
+	return out
+}
+
+// TableTests writes simple counts, sums and distinct counts on plain tables (grade C).
+func TableTests(cat *model.Catalog, source string, max int) []model.Test {
+	var out []model.Test
+	add := func(q model.Query, question string, unit model.Unit) {
+		if max > 0 && len(out) >= max {
+			return
+		}
+		qq := q
+		out = append(out, model.Test{
+			Grade: model.GradeC, Source: source, Kind: KindTable, Question: question, Query: &qq, Unit: unit,
+			SourceHash: Hash(source, q.Key(), question),
+		})
+	}
+	for _, t := range cat.Tables {
+		add(model.Query{Table: t.Name, Agg: model.AggCount}, fmt.Sprintf("How many rows are in the %s table?", t.Name), model.UnitCount)
+		for _, c := range t.Columns {
+			if c.Key && !strings.EqualFold(c.Name, t.Name+"Key") {
+				add(model.Query{Table: t.Name, Agg: model.AggDistinct, Column: c.Name},
+					fmt.Sprintf("How many different %s values are in the %s table?", c.Name, t.Name), model.UnitCount)
+			}
+		}
+		for _, c := range t.Columns {
+			if c.Numeric {
+				add(model.Query{Table: t.Name, Agg: model.AggSum, Column: c.Name},
+					fmt.Sprintf("What is the total of %s in the %s table?", c.Name, t.Name), model.UnitNumber)
+			}
+		}
+	}
+	return out
+}
+
+// SortForFile orders tests for the test file: by ID.
+func SortForFile(tests []model.Test) {
+	sort.SliceStable(tests, func(i, j int) bool { return tests[i].ID < tests[j].ID })
+}

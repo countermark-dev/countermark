@@ -283,6 +283,8 @@ type GenOptions struct {
 	Values map[string][]string
 	// Plan sets how many tests of each kind to write. Empty means a default mix.
 	Plan map[string]int
+	// Taken holds query keys other sources already cover. Sources add to it.
+	Taken map[string]bool
 }
 
 // AgentInfo is what an agent says about itself.
