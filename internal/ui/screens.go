@@ -423,7 +423,9 @@ func ResultBlock(w io.Writer, m Mode, r Result) {
 }
 
 func resultPlain(p Printer, r Result) {
-	p.Raw("score=%d pass=%d fail=%d unclear=%d gate=%d", r.Score, r.Pass, r.Fail, r.Unclear, r.Gate)
+	for _, f := range r.Files {
+		p.Raw("wrote %s", f)
+	}
 	if r.Gate > 0 {
 		if r.Score >= r.Gate {
 			p.Raw("[ok] score %d is above gate %d", r.Score, r.Gate)
@@ -431,9 +433,8 @@ func resultPlain(p Printer, r Result) {
 			p.Raw("[fail] score %d is below gate %d", r.Score, r.Gate)
 		}
 	}
-	for _, f := range r.Files {
-		p.Raw("wrote %s", f)
-	}
+	// The last line is always key=value, for scripts.
+	p.Raw("score=%d pass=%d fail=%d unclear=%d gate=%d", r.Score, r.Pass, r.Fail, r.Unclear, r.Gate)
 }
 
 // DiffView is the diff screen.

@@ -1,0 +1,246 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"encoding/xml"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/countermark-dev/countermark/internal/ui"
+)
+
+type result struct {
+	code     int
+	out, err string
+}
+
+// cm runs the command line in the current folder, in plain mode.
+func cm(t *testing.T, args ...string) result {
+	t.Helper()
+	var out, errb bytes.Buffer
+	plain := ui.Plain
+	opened := ""
+	a := &App{Build: Build{Version: "0.1.0-test"}, Out: &out, Err: &errb, Mode: &plain, CacheDir: t.TempDir(),
+		Getenv: func(string) string { return "" }, OpenBrowser: func(p string) error { opened = p; return nil }}
+	code := a.Run(args)
+	if opened != "" {
+		t.Errorf("plain mode opened a browser: %s", opened)
+	}
+	return result{code, out.String(), errb.String()}
+}
+
+func lastLine(s string) string {
+	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
+	return lines[len(lines)-1]
+}
+
+func TestHelpAndVersion(t *testing.T) {
+	r := cm(t)
+	if r.code != 0 || !strings.Contains(r.out, "countermark demo") || !strings.Contains(r.out, "countermark run") {
+		t.Errorf("help: %d\n%s", r.code, r.out)
+	}
+	r = cm(t, "run", "--help")
+	if r.code != 0 || !strings.Contains(r.out, "--gate") {
+		t.Errorf("run --help:\n%s", r.out)
+	}
+	r = cm(t, "version", "--json")
+	var v map[string]string
+	if err := json.Unmarshal([]byte(r.out), &v); err != nil || v["version"] != "0.1.0-test" {
+		t.Errorf("version --json: %v %q", err, r.out)
+	}
+	if r := cm(t, "bogus"); r.code != ExitConfig || !strings.Contains(r.err, "countermark --help") {
+		t.Errorf("unknown command: %d %s", r.code, r.err)
+	}
+}
+
+func TestDemo(t *testing.T) {
+	t.Chdir(t.TempDir())
+	r := cm(t, "demo", "--no-open")
+	if r.code != 0 {
+		t.Fatalf("demo exit %d\n%s%s", r.code, r.out, r.err)
+	}
+	if got := lastLine(r.out); got != "score=77 pass=37 fail=8 unclear=3 gate=0" {
+		t.Errorf("last line %q", got)
+	}
+	if !strings.Contains(r.out, "Wrote 48 tests from 3 sources") {
+		t.Errorf("output:\n%s", r.out)
+	}
+	if _, err := os.Stat(DemoReport); err != nil {
+		t.Error(err)
+	}
+	if strings.Contains(r.out, "\x1b") {
+		t.Error("plain mode wrote escape codes")
+	}
+	r = cm(t, "demo", "--no-open", "--quiet")
+	if strings.TrimSpace(r.out) != "score=77 pass=37 fail=8 unclear=3 gate=0" {
+		t.Errorf("--quiet printed:\n%s", r.out)
+	}
+	r = cm(t, "demo", "--no-open", "--json", "--fix")
+	var j struct{ Score int }
+	if err := json.Unmarshal([]byte(r.out), &j); err != nil || j.Score != 100 {
+		t.Errorf("demo --fix --json: %v score %d\n%s", err, j.Score, r.out)
+	}
+}
+
+func TestFullDemo(t *testing.T) {
+	t.Chdir(t.TempDir())
+	r := cm(t, "demo", "--full", "--no-open", "--quiet")
+	if strings.TrimSpace(r.out) != "score=81 pass=133 fail=24 unclear=7 gate=0" {
+		t.Errorf("full demo: %d %q", r.code, r.out)
+	}
+}
+
+func TestNoConfig(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, c := range []string{"gen", "run", "doctor"} {
+		r := cm(t, c)
+		if r.code != ExitConfig || !strings.Contains(r.err, "countermark init") {
+			t.Errorf("%s with no config: %d\n%s", c, r.code, r.err)
+		}
+	}
+	if r := cm(t, "report"); r.code != ExitConfig || !strings.Contains(r.err, "No saved runs") {
+		t.Errorf("report with no runs: %d %s", r.code, r.err)
+	}
+}
+
+func TestBadConfig(t *testing.T) {
+	t.Chdir(t.TempDir())
+	os.WriteFile("countermark.yaml", []byte("version: 1\nagent:\n  kind: demo\nscore:\n  gate: 300\n"), 0o644)
+	r := cm(t, "doctor")
+	if r.code != ExitConfig || !strings.Contains(r.err, "score.gate is 300") {
+		t.Errorf("bad config: %d\n%s", r.code, r.err)
+	}
+	os.WriteFile("countermark.yaml", []byte("version: 1\nagent:\n  kind: fabric\n"), 0o644)
+	if r := cm(t, "doctor"); r.code != ExitConfig || !strings.Contains(r.err, "fabric") {
+		t.Errorf("unsupported kind: %d\n%s", r.code, r.err)
+	}
+}
+
+// TestLoop is the whole user journey on the sample platform.
+func TestLoop(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if r := cm(t, "init", "--yes", "--agent", "demo", "--name", "SalesAgent"); r.code != 0 {
+		t.Fatalf("init: %d %s", r.code, r.err)
+	}
+	if r := cm(t, "init", "--yes", "--agent", "demo"); r.code != ExitConfig || !strings.Contains(r.err, "already exists") {
+		t.Errorf("init over an existing file: %d %s", r.code, r.err)
+	}
+	if r := cm(t, "doctor"); r.code != 0 || !strings.Contains(r.out, "3 ready") {
+		t.Errorf("doctor: %d\n%s", r.code, r.out)
+	}
+	if r := cm(t, "doctor", "--json"); r.code != 0 || !strings.HasPrefix(strings.TrimSpace(r.out), "[") {
+		t.Errorf("doctor --json: %s", r.out)
+	}
+	r := cm(t, "gen")
+	if r.code != 0 || !strings.Contains(lastLine(r.out), "tests=48") {
+		t.Fatalf("gen: %d\n%s%s", r.code, r.out, r.err)
+	}
+	first, _ := os.ReadFile("tests/countermark.tests.yaml")
+	if r := cm(t, "gen"); r.code != 0 {
+		t.Fatal(r.err)
+	}
+	again, _ := os.ReadFile("tests/countermark.tests.yaml")
+	if !bytes.Equal(first, again) {
+		t.Error("a second gen changed the test file")
+	}
+	if r := cm(t, "gen", "--only", "examples"); r.code != 0 || !strings.Contains(lastLine(r.out), "tests=48") || !strings.Contains(lastLine(r.out), "removed=0") {
+		t.Errorf("gen --only examples: %s", lastLine(r.out))
+	}
+	if r := cm(t, "gen", "--only", "nothing"); r.code != ExitConfig {
+		t.Errorf("gen --only nothing: %d", r.code)
+	}
+
+	r = cm(t, "run", "--gate", "80", "--badge")
+	if r.code != ExitBelowGate || lastLine(r.out) != "score=77 pass=37 fail=8 unclear=3 gate=80" {
+		t.Fatalf("run below gate: %d\n%s%s", r.code, r.out, r.err)
+	}
+	if b, err := os.ReadFile("countermark-badge.svg"); err != nil || !bytes.Contains(b, []byte("77/100")) {
+		t.Errorf("badge: %v", err)
+	}
+	if r := cm(t, "diff"); r.code != ExitConfig || !strings.Contains(r.err, "Only one run") {
+		t.Errorf("diff with one run: %d %s", r.code, r.err)
+	}
+	if r := cm(t, "run", "--resume"); r.code != ExitConfig || !strings.Contains(r.err, "Nothing to resume") {
+		t.Errorf("resume a finished run: %d %s", r.code, r.err)
+	}
+
+	// Fix the agent and ask only what failed.
+	cfg, _ := os.ReadFile("countermark.yaml")
+	os.WriteFile("countermark.yaml", bytes.Replace(cfg, []byte("  name: SalesAgent\n"), []byte("  name: SalesAgent\n  fixed: true\n"), 1), 0o644)
+	time.Sleep(5 * time.Millisecond)
+	r = cm(t, "run", "--only", "failed", "--gate", "80")
+	if r.code != 0 || lastLine(r.out) != "score=100 pass=48 fail=0 unclear=0 gate=80" {
+		t.Fatalf("run --only failed: %d\n%s%s", r.code, r.out, r.err)
+	}
+	r = cm(t, "diff", "--format", "md")
+	if r.code != 0 || !strings.Contains(r.out, "77 → 100") || !strings.Contains(r.out, "11 fixed") {
+		t.Errorf("diff md: %d\n%s", r.code, r.out)
+	}
+	if r := cm(t, "diff"); r.code != 0 || !strings.Contains(r.out, "Fixed (11)") {
+		t.Errorf("diff:\n%s", r.out)
+	}
+
+	for _, f := range []string{"html", "md", "json", "junit"} {
+		if r := cm(t, "report", "--format", f); r.code != 0 {
+			t.Errorf("report --format %s: %d %s", f, r.code, r.err)
+		}
+	}
+	b, _ := os.ReadFile("countermark-junit.xml")
+	if xml.Unmarshal(b, new(struct{})) != nil {
+		t.Error("junit doesn't parse")
+	}
+	if r := cm(t, "report", "--format", "pdf"); r.code != ExitConfig {
+		t.Errorf("report --format pdf: %d", r.code)
+	}
+	runs, _ := filepath.Glob(filepath.Join(RunsDir, "*.json"))
+	if len(runs) != 2 {
+		t.Errorf("%d saved runs, want 2", len(runs))
+	}
+}
+
+func TestInitFlags(t *testing.T) {
+	t.Chdir(t.TempDir())
+	r := cm(t, "init", "--yes", "--agent", "fabric", "--name", "SalesAgent", "--workspace", "Northwind Sales", "--source", "model", "--source", "file=q.xlsx")
+	if r.code != 0 {
+		t.Fatalf("init: %d %s", r.code, r.err)
+	}
+	b, _ := os.ReadFile("countermark.yaml")
+	for _, want := range []string{"kind: fabric", "workspace: Northwind Sales", "file: q.xlsx", "model: true"} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("config is missing %q:\n%s", want, b)
+		}
+	}
+	if r := cm(t, "init", "--yes"); r.code != ExitConfig {
+		t.Errorf("init --yes with a file present: %d", r.code)
+	}
+	os.Remove("countermark.yaml")
+	if r := cm(t, "init", "--yes"); r.code != ExitConfig || !strings.Contains(r.err, "--agent") {
+		t.Errorf("init --yes without --agent: %d %s", r.code, r.err)
+	}
+	if r := cm(t, "init", "--yes", "--agent", "demo", "--source", "magic"); r.code != ExitConfig {
+		t.Errorf("init with a bad source: %d", r.code)
+	}
+}
+
+func TestWizard(t *testing.T) {
+	w := newWizard("", "", "")
+	keys := []string{"down", "enter"}
+	for _, k := range keys {
+		w.Update(keyMsg(k))
+	}
+	for _, r := range "Sales" {
+		w.Update(runeMsg(r))
+	}
+	w.Update(keyMsg("enter"))
+	w.Update(keyMsg("enter"))
+	if w.kind() != "genie" || w.name != "Sales" || w.cancelled {
+		t.Errorf("wizard: kind %s name %q", w.kind(), w.name)
+	}
+	if !strings.Contains(w.View(), "Agent name: Sales") {
+		t.Errorf("view:\n%s", w.View())
+	}
+}

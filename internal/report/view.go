@@ -156,7 +156,7 @@ func Build(in Input) View {
 	if p := in.Previous; p != nil {
 		d := r.Score - p.Score
 		v.Delta = &d
-		v.SinceDate = p.StartedAt.Format("Jan 2")
+		v.SinceDate = SinceLabel(p.StartedAt, r.StartedAt)
 		v.Since = compare(r, p)
 	}
 
@@ -483,4 +483,13 @@ func humanDuration(d time.Duration) string {
 		d = d.Round(time.Second)
 		return fmt.Sprintf("%dm %ds", int(d.Minutes()), int(d.Seconds())%60)
 	}
+}
+
+// SinceLabel is how the previous run is named: "Jan 27", or "last run" when
+// both ran the same day.
+func SinceLabel(prev, cur time.Time) string {
+	if prev.Format("2006-01-02") == cur.Format("2006-01-02") {
+		return "last run"
+	}
+	return prev.Format("Jan 2")
 }
