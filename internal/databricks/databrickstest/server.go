@@ -29,7 +29,9 @@ const (
 	Warehouse = "abcdef0123456789"
 	View      = "main.sales.orders_mv"
 	Tables    = "main.sales.returns"
-	Token     = "test-token"
+	// FinanceView is a second metric view that also has a Revenue measure.
+	FinanceView = "main.finance.revenue_mv"
+	Token       = "test-token"
 )
 
 // Reply is what the fake Genie says.
@@ -276,6 +278,21 @@ measures:
     expr: AVG(o_totalprice)
 `
 
+// FinanceYAML is the second view's definition: Revenue booked by finance.
+const FinanceYAML = `version: 1.1
+source: main.finance.ledger
+fields:
+  - name: Booked Date
+    expr: booked_on
+  - name: Region
+    expr: region
+measures:
+  - name: Revenue
+    expr: SUM(amount)
+    format:
+      type: currency
+`
+
 func (s *Server) describe(name string) (map[string]any, bool) {
 	col := func(n, t string, measure bool) map[string]any {
 		return map[string]any{"name": n, "type": map[string]any{"name": t}, "nullable": true, "is_measure": measure}
@@ -286,6 +303,9 @@ func (s *Server) describe(name string) (map[string]any, bool) {
 			"language": "YAML", "view_text": ViewYAML, "columns": []any{
 				col("Order Date", "date", false), col("Country", "string", false), col("Category", "string", false),
 				col("Customer Key", "bigint", false), col("Revenue", "decimal", true), col("Orders", "bigint", true), col("Average Order", "double", true)}}, true
+	case FinanceView:
+		return map[string]any{"table_name": "revenue_mv", "type": "METRIC_VIEW", "language": "YAML", "view_text": FinanceYAML,
+			"columns": []any{col("Booked Date", "date", false), col("Region", "string", false), col("Revenue", "decimal", true)}}, true
 	case Tables:
 		return map[string]any{"table_name": "returns", "type": "MANAGED", "columns": []any{
 			col("return_id", "bigint", false), col("order_id", "bigint", false), col("amount", "decimal", false), col("reason", "string", false)}}, true
@@ -304,6 +324,7 @@ var columnValues = map[string][]string{
 	"Country":  {"United States", "Germany", "United Kingdom", "France", "Canada"},
 	"Category": {"Bikes", "Accessories", "Clothing", "Components"},
 	"reason":   {"Damaged", "Late", "Wrong size"},
+	"Region":   {"EMEA", "Americas", "APAC", "LATAM"},
 }
 
 // Num is the fake's answer for a statement.

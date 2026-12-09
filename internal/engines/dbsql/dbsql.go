@@ -30,7 +30,12 @@ type View struct {
 
 // Options say where measures live and how values are written.
 type Options struct {
-	// MeasureView maps a measure name to its metric view.
+	// Views are the metric views read so far, by lower-case name. A query
+	// belongs to the view its fields name, so two views can share a measure
+	// name.
+	Views map[string]*View
+	// MeasureView maps a measure name to a view, for a query that names no
+	// field.
 	MeasureView map[string]*View
 	// Numeric marks Table[Column] refs that hold numbers, so their values
 	// aren't quoted.
@@ -75,8 +80,8 @@ func SplitName(name string) []string {
 	return append(parts, cur.String())
 }
 
-// Literal quotes text: 'it”s'. Backslashes are escaped too, since
-// Databricks SQL reads them in string literals.
+// Literal quotes text, with a backslash before a quote: 'it\'s'. Backslashes
+// are escaped too, since Databricks SQL reads them in string literals.
 func Literal(v string) string {
 	v = strings.ReplaceAll(v, `\`, `\\`)
 	return "'" + strings.ReplaceAll(v, "'", "\\'") + "'"
@@ -91,7 +96,7 @@ func Compile(q model.Query, opt Options) (string, error) {
 	if q.Measure == "" {
 		return "", fmt.Errorf("the query has no measure and no table")
 	}
-	v := opt.MeasureView[q.Measure]
+	v := viewOf(q, opt)
 	if v == nil {
 		return "", fmt.Errorf("measure %q isn't in any metric view Countermark has read", q.Measure)
 	}
@@ -130,6 +135,25 @@ func Compile(q model.Query, opt Options) (string, error) {
 		return "SELECT try_divide(t.v - f.v, f.v) AS v\nFROM (" + indent(to) + ") t\nCROSS JOIN (" + indent(fr) + ") f", nil
 	}
 	return "SELECT " + m + " AS v" + from + whereClause(where), nil
+}
+
+// viewOf finds the query's metric view from the fields it names.
+func viewOf(q model.Query, opt Options) *View {
+	refs := q.FilterKeys()
+	if q.Top != nil {
+		refs = append(refs, q.Top.By)
+	}
+	if q.Change != nil {
+		refs = append(refs, q.Change.On)
+	}
+	for _, r := range refs {
+		if t, _, ok := model.ParseRef(r); ok {
+			if v := opt.Views[strings.ToLower(t)]; v != nil {
+				return v
+			}
+		}
+	}
+	return opt.MeasureView[q.Measure]
 }
 
 func indent(s string) string { return "\n  " + strings.ReplaceAll(s, "\n", "\n  ") + "\n" }

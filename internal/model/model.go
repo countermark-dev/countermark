@@ -40,6 +40,9 @@ type Measure struct {
 	Expression  string `json:"expression,omitempty" yaml:"expression,omitempty"`
 	Unit        Unit   `json:"unit,omitempty" yaml:"unit,omitempty"`
 	Description string `json:"description,omitempty" yaml:"description,omitempty"`
+	// Spoken, when set, is how questions name the measure, for example
+	// "revenue (orders_mv)" when two metric views both have Revenue.
+	Spoken string `json:"spoken,omitempty" yaml:"spoken,omitempty"`
 }
 
 // Dimension is a column people filter or group by.

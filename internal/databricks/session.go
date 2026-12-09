@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/countermark-dev/countermark/internal/engines/dbsql"
+	"github.com/countermark-dev/countermark/internal/gen"
 	"github.com/countermark-dev/countermark/internal/model"
 	"github.com/countermark-dev/countermark/internal/score"
 	"github.com/countermark-dev/countermark/internal/sources"
@@ -50,6 +51,8 @@ type Session struct {
 	numeric  map[string]bool
 	tables   []string
 	scalars  map[string]bool
+	// spokenSet is true once shared measure names have been qualified.
+	spokenSet bool
 }
 
 type viewState struct {
@@ -204,8 +207,67 @@ func (s *Session) Build(ctx context.Context) ([]model.TruthSource, error) {
 func (s *Session) viewSource(ref ViewRef) model.TruthSource {
 	st := &viewState{ref: ref}
 	s.views[strings.ToLower(ref.Name)] = st
-	return &sources.Model{KindName: "metric-view", Label: "metric-view:" + ref.Name,
-		Read: func(ctx context.Context) (*model.Catalog, error) { return s.readView(ctx, st) }}
+	return &viewSource{Model: &sources.Model{KindName: "metric-view", Label: "metric-view:" + ref.Name,
+		Read: func(ctx context.Context) (*model.Catalog, error) {
+			s.readAllViews(ctx)
+			return st.cat, st.err
+		}}, view: ref.Name}
+}
+
+// viewSource is a metric view. Its tests say which view they're from.
+type viewSource struct {
+	*sources.Model
+	view string
+}
+
+// Tests writes the view's questions and notes the view on each.
+func (v *viewSource) Tests(ctx context.Context, cat *model.Catalog, opt model.GenOptions) ([]model.Test, error) {
+	tests, err := v.Model.Tests(ctx, cat, opt)
+	for i := range tests {
+		if tests[i].Notes == "" {
+			tests[i].Notes = "metric view " + v.view
+		}
+	}
+	return tests, err
+}
+
+// readAllViews reads every metric view, then names the view in questions
+// about a measure that more than one view has, so "Revenue" in two views
+// makes two different questions.
+func (s *Session) readAllViews(ctx context.Context) {
+	s.mu.Lock()
+	all := make([]*viewState, 0, len(s.views))
+	for _, st := range s.views {
+		all = append(all, st)
+	}
+	s.mu.Unlock()
+	for _, st := range all {
+		_, _ = s.readView(ctx, st)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.spokenSet {
+		return
+	}
+	s.spokenSet = true
+	count := map[string]int{}
+	for _, st := range all {
+		if st.cat != nil {
+			for _, m := range st.cat.Measures {
+				count[strings.ToLower(m.Name)]++
+			}
+		}
+	}
+	for _, st := range all {
+		if st.cat == nil {
+			continue
+		}
+		for i, m := range st.cat.Measures {
+			if count[strings.ToLower(m.Name)] > 1 {
+				st.cat.Measures[i].Spoken = gen.Spoken(model.Measure{Name: m.Name}) + " (" + lastPart(st.ref.Name) + ")"
+			}
+		}
+	}
 }
 
 // readView reads a metric view's definition and the range of its dates.
@@ -387,7 +449,13 @@ func (e *SQLEngine) Dialect() string { return "databricks-sql" }
 func (e *SQLEngine) Compile(q model.Query) (string, error) {
 	s := e.s
 	s.mu.Lock()
-	opt := dbsql.Options{MeasureView: s.byMeas, Numeric: s.numeric}
+	views := map[string]*dbsql.View{}
+	for k, st := range s.views {
+		if st.view != nil {
+			views[k] = st.view
+		}
+	}
+	opt := dbsql.Options{Views: views, MeasureView: s.byMeas, Numeric: s.numeric}
 	text, err := dbsql.Compile(q, opt)
 	if err == nil && dbsql.IsScalar(text) && s.scalars != nil {
 		s.scalars[text] = true
@@ -491,12 +559,19 @@ func (e *SQLEngine) SampleValues(ctx context.Context, dim model.Dimension, n int
 // query, looking inside measure definitions.
 func (s *Session) Explain(t model.Test, r model.Result) score.Cause {
 	exprs := map[string]string{}
+	own := strings.ToLower(strings.TrimPrefix(t.Source, "metric-view:"))
 	s.mu.Lock()
-	for _, st := range s.views {
-		if st.cat != nil {
+	// The test's own view first, so a shared measure name means its measure.
+	for k, st := range s.views {
+		if st.cat != nil && k != own {
 			for _, m := range st.cat.Measures {
 				exprs[m.Name] = m.Expression
 			}
+		}
+	}
+	if st := s.views[own]; st != nil && st.cat != nil {
+		for _, m := range st.cat.Measures {
+			exprs[m.Name] = m.Expression
 		}
 	}
 	s.mu.Unlock()
