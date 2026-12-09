@@ -50,6 +50,9 @@ type Conn struct {
 	Doctor func(ctx context.Context) []Check
 	// Options adds platform defaults to gen options, like a fixed seed or plan.
 	Options func(o *model.GenOptions)
+	// AskNote, when set, says the agent may bill for each question. run
+	// prints it with the number of questions, and asks to go on in a terminal.
+	AskNote string
 	// MinInterval is the smallest gap between questions the platform allows.
 	MinInterval time.Duration
 	Close       func() error

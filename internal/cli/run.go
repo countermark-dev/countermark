@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"bufio"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -13,9 +15,9 @@ import (
 )
 
 func (a *App) runCmd() *cobra.Command {
-	var gate, concurrency int
+	var gate, concurrency, sample int
 	var only string
-	var resume, badge, noOpen bool
+	var resume, badge, noOpen, yes bool
 	cmd := &cobra.Command{
 		Use:   "run",
 		Short: "Asks the agent, scores, writes the report",
@@ -104,6 +106,35 @@ func (a *App) runCmd() *cobra.Command {
 				asked = pick(func(id string) bool { return again[id] })
 			}
 
+			if sample > 0 && len(asked) > sample {
+				if resume || only != "" {
+					return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
+						What: "--sample works on a new run only", Why: []string{"It can't be used with --resume or --only."}}}
+				}
+				seed := int64(7)
+				if cfg.Gen.Seed != nil {
+					seed = *cfg.Gen.Seed
+				}
+				asked = gen.Sample(asked, sample, seed)
+				// The run and its score cover the sample only.
+				in := map[string]bool{}
+				for _, t := range asked {
+					in[t.ID] = true
+				}
+				var kept []model.Test
+				for _, t := range tests {
+					if in[t.ID] {
+						kept = append(kept, t)
+					}
+				}
+				tests = kept
+			}
+			if conn.AskNote != "" && len(asked) > 0 && !a.JSON {
+				if err := a.confirmAsk(len(asked), conn.Label, conn.AskNote, yes); err != nil {
+					return err
+				}
+			}
+
 			agent, err := conn.Agent(ctx, tests)
 			if err != nil {
 				return &ExitError{Code: ExitUnreachable, ErrCode: "unreachable", Err: err, Problem: &ui.Problem{
@@ -147,5 +178,35 @@ func (a *App) runCmd() *cobra.Command {
 	f.BoolVar(&resume, "resume", false, "pick up an interrupted run")
 	f.BoolVar(&badge, "badge", false, "also write countermark-badge.svg")
 	f.BoolVar(&noOpen, "no-open", false, "don't open the report in a browser")
+	f.IntVar(&sample, "sample", 0, "ask only N tests, picked across every source and kind, to try a small run first")
+	f.BoolVar(&yes, "yes", false, "don't ask before sending questions to an agent that may bill for them")
 	return cmd
+}
+
+// confirmAsk says how many questions are about to go to an agent that may
+// bill for them. In a terminal it asks to go on; in CI, plain mode or with
+// --yes it only says it.
+func (a *App) confirmAsk(n int, label, note string, yes bool) error {
+	p := ui.Printer{W: a.Err, M: a.mode()}
+	m := p.M
+	if !a.Quiet {
+		p.Line("%s This run sends %d %s to the %s. %s", m.Arrow(), n, plural(n, "question", "questions"), label, note)
+	}
+	if yes || !m.Animate || a.Stdin == nil {
+		return nil
+	}
+	fmt.Fprint(a.Err, "Go on? [y/N] ")
+	line, _ := bufio.NewReader(a.Stdin).ReadString('\n')
+	if v := strings.ToLower(strings.TrimSpace(line)); v == "y" || v == "yes" {
+		return nil
+	}
+	p.Line("%s Nothing was sent. Try a smaller run first: %s", m.Arrow(), m.Bold("countermark run --sample 20"))
+	return silent(ExitInterrupted)
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }
