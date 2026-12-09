@@ -261,7 +261,7 @@ func cortexDoctor(ctx context.Context, s *snowflake.Session, method string, toke
 		} else {
 			d := f
 			if s.S.ModelFile == "" {
-				d += ": its metrics can't be read from a stage, so only verified queries in agent.model_file, tables and files are tested"
+				d += ": Countermark can't read it from the stage. Set agent.model_file to your local copy to test its metrics and verified queries"
 			}
 			add(Check{Name: "Semantic model file", OK: true, Detail: d})
 		}
@@ -272,6 +272,9 @@ func cortexDoctor(ctx context.Context, s *snowflake.Session, method string, toke
 	}
 	for _, v := range s.Views() {
 		name := "Semantic view " + v.Name
+		if strings.HasPrefix(v.Name, "@") {
+			name = "Semantic model " + v.Name
+		}
 		m, info, err := s.ReadView(ctx, v.Name)
 		switch {
 		case err != nil:

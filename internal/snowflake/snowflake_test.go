@@ -245,6 +245,17 @@ func TestSemanticView(t *testing.T) {
 		t.Fatalf("derived ref %+v", r)
 	}
 
+	// The same YAML as a model file: derived metrics are left out, as they
+	// name other metrics.
+	plain, err := snowflake.SemanticModel("@DB.S.STAGE/orders.yaml", m, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plain.Catalog.Measures) != 2 || plain.Catalog.Name != "orders" || plain.View.Plain == nil ||
+		strings.Join(plain.Skipped, ",") != "average_order,customer_count" {
+		t.Fatalf("%+v %v", plain.Catalog, plain.Skipped)
+	}
+
 	ex := m.Examples()
 	if len(ex) != 2 {
 		t.Fatalf("examples %+v", ex)
@@ -255,5 +266,51 @@ func TestSemanticView(t *testing.T) {
 	}
 	if !strings.Contains(ex[1].Text, "o_totalprice AS order_total") || strings.Contains(ex[1].Text, "__customers") {
 		t.Fatalf("example SQL:\n%s", ex[1].Text)
+	}
+}
+
+// An older semantic model file: measures with default_aggregation, and
+// join columns on the relationship.
+const legacyYAML = `name: sales
+tables:
+  - name: sales_data
+    base_table: {database: DB, schema: S, table: SALES}
+    time_dimensions:
+      - name: sale_date
+        expr: sold_on
+        data_type: date
+    dimensions:
+      - name: store
+        expr: store_name
+        data_type: varchar
+    measures:
+      - name: amount
+        expr: amount_usd
+        data_type: number
+        default_aggregation: sum
+      - name: buyers
+        expr: buyer_id
+        data_type: number
+        default_aggregation: count_distinct
+`
+
+func TestLegacyModel(t *testing.T) {
+	m, err := snowflake.ParseModel(legacyYAML)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := snowflake.SemanticModel("@DB.S.STAGE/sales.yaml", m, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(info.Catalog.Measures) != 2 || info.Catalog.Calendar == nil || len(info.Catalog.Dimensions) != 1 {
+		t.Fatalf("%+v", info.Catalog)
+	}
+	if e := info.View.Plain.Exprs["buyers"]; e != "COUNT(DISTINCT sales_data.buyers)" {
+		t.Fatal(e)
+	}
+	// A semantic view has no measures, so they aren't read from one.
+	if _, err := snowflake.SemanticView("DB.S.V", m, 0); err == nil {
+		t.Fatal("measures read from a semantic view")
 	}
 }

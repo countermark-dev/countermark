@@ -2,6 +2,7 @@ package snowflake
 
 import (
 	"fmt"
+	"path"
 	"regexp"
 	"sort"
 	"strings"
@@ -56,9 +57,13 @@ func (f Field) private() bool { return strings.EqualFold(f.AccessModifier, "priv
 // Relationship joins two logical tables: rows of the left table point to
 // one row of the right one.
 type Relationship struct {
-	Name       string `yaml:"name"`
-	LeftTable  string `yaml:"left_table"`
-	RightTable string `yaml:"right_table"`
+	Name                string `yaml:"name"`
+	LeftTable           string `yaml:"left_table"`
+	RightTable          string `yaml:"right_table"`
+	RelationshipColumns []struct {
+		LeftColumn  string `yaml:"left_column"`
+		RightColumn string `yaml:"right_column"`
+	} `yaml:"relationship_columns"`
 }
 
 // VerifiedQuery is a question with SQL someone checked.
@@ -96,7 +101,21 @@ type ViewInfo struct {
 // metrics that can be split by the date, and the dimensions that every one
 // of those metrics can be split by.
 func SemanticView(name string, m *Model, fiscalStart int) (*ViewInfo, error) {
+	return readModel(name, m, fiscalStart, false)
+}
+
+// SemanticModel reads a semantic model file, which has no object to query:
+// its logical tables become WITH clauses over the base tables, joined along
+// its relationships. Derived metrics name other metrics, so they're left
+// out. Older files' measures are aggregated with their
+// default_aggregation.
+func SemanticModel(name string, m *Model, fiscalStart int) (*ViewInfo, error) {
+	return readModel(name, m, fiscalStart, true)
+}
+
+func readModel(name string, m *Model, fiscalStart int, plain bool) (*ViewInfo, error) {
 	view := &sfsql.View{Name: name, FiscalStart: fiscalStart, Refs: map[string]sfsql.Ref{}}
+	exprs := map[string]string{}
 	info := &ViewInfo{View: view}
 	tables := map[string]bool{}
 	for _, t := range m.Tables {
@@ -113,6 +132,11 @@ func SemanticView(name string, m *Model, fiscalStart int) (*ViewInfo, error) {
 		}
 		for _, f := range t.Metrics {
 			count["m:"+strings.ToLower(f.Name)]++
+		}
+		if plain {
+			for _, f := range t.Measures {
+				count["m:"+strings.ToLower(f.Name)]++
+			}
 		}
 	}
 	for _, f := range m.Metrics {
@@ -168,12 +192,25 @@ func SemanticView(name string, m *Model, fiscalStart int) (*ViewInfo, error) {
 			return
 		}
 		n := unique("m:", table, f.Name)
+		if plain && table == "" {
+			info.Skipped = append(info.Skipped, n)
+			return
+		}
 		view.Refs[n] = sfsql.Ref{Table: table, Name: f.Name}
+		exprs[n] = f.Expr
 		metrics = append(metrics, metric{model.Measure{Name: n, Table: name, Expression: f.Expr, Unit: unitOf(f), Description: f.Description}, r})
 	}
 	for _, t := range m.Tables {
 		for _, f := range t.Metrics {
 			addMetric(t.Name, f, reach(t.Name))
+		}
+		if plain {
+			for _, f := range t.Measures {
+				if e := aggregate(t.Name, f); e != "" {
+					f.Expr = e
+					addMetric(t.Name, f, reach(t.Name))
+				}
+			}
 		}
 	}
 	for _, f := range m.Metrics {
@@ -189,6 +226,9 @@ func SemanticView(name string, m *Model, fiscalStart int) (*ViewInfo, error) {
 	}
 
 	cat := &model.Catalog{Name: lastPart(name)}
+	if strings.HasPrefix(name, "@") {
+		cat.Name = strings.TrimSuffix(strings.TrimSuffix(path.Base(name), ".yaml"), ".yml")
+	}
 	var allowed map[string]bool
 	for _, mt := range metrics {
 		if date != nil && !mt.reach[strings.ToLower(date.table)] {
@@ -225,7 +265,50 @@ func SemanticView(name string, m *Model, fiscalStart int) (*ViewInfo, error) {
 		cat.Calendar = cal
 	}
 	info.Catalog = cat
+	if plain {
+		p := &sfsql.Plain{Names: map[string]string{}, CTEs: map[string]string{}, Edges: map[string][]sfsql.Join{}, Exprs: exprs}
+		for _, t := range m.Tables {
+			k := strings.ToLower(t.Name)
+			p.Names[k] = t.Name
+			p.CTEs[k] = tableCTE(sfsql.Ident("__"+t.Name), t)
+		}
+		for _, r := range m.Relationships {
+			var on []string
+			for _, c := range r.RelationshipColumns {
+				on = append(on, sfsql.Ref{Table: r.LeftTable, Name: c.LeftColumn}.String()+" = "+sfsql.Ref{Table: r.RightTable, Name: c.RightColumn}.String())
+			}
+			if len(on) == 0 {
+				continue
+			}
+			l := strings.ToLower(r.LeftTable)
+			p.Edges[l] = append(p.Edges[l], sfsql.Join{Left: r.LeftTable, Right: r.RightTable, On: strings.Join(on, " AND ")})
+		}
+		view.Plain = p
+	}
 	return info, nil
+}
+
+// aggregate writes an older semantic model's measure as an aggregate of its
+// logical column, by its default_aggregation (sum when it has none).
+func aggregate(table string, f Field) string {
+	col := sfsql.Ref{Table: table, Name: f.Name}.String()
+	switch strings.ToLower(strings.TrimSpace(f.DefaultAggregation)) {
+	case "", "sum":
+		return "SUM(" + col + ")"
+	case "avg":
+		return "AVG(" + col + ")"
+	case "min":
+		return "MIN(" + col + ")"
+	case "max":
+		return "MAX(" + col + ")"
+	case "median":
+		return "MEDIAN(" + col + ")"
+	case "count":
+		return "COUNT(" + col + ")"
+	case "count_distinct":
+		return "COUNT(DISTINCT " + col + ")"
+	}
+	return ""
 }
 
 // reachFunc returns the tables each table can be split by: itself and

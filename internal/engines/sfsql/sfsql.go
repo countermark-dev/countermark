@@ -48,6 +48,153 @@ type View struct {
 	// Refs maps a measure or dimension name, as the catalog has it, to its
 	// place in the view.
 	Refs map[string]Ref
+	// Plain is set for a semantic model file, which has no object to query.
+	Plain *Plain
+}
+
+// Plain says how to query a semantic model file: each logical table is a
+// WITH clause over its base table, and tables are joined along the model's
+// relationships.
+type Plain struct {
+	Names map[string]string // logical table, lower case, to its name
+	CTEs  map[string]string // logical table, lower case, to its WITH clause
+	Edges map[string][]Join // left table, lower case, to the tables it points to
+	Exprs map[string]string // measure to its aggregate expression
+}
+
+// Join is one relationship: Left's rows point to one row of Right.
+type Join struct {
+	Left, Right string
+	On          string
+}
+
+// from writes the FROM clause for a metric on root that names columns of
+// the tables in need, and lists the tables it uses.
+func (p *Plain) from(root string, need []string) (string, []string, error) {
+	root = strings.ToLower(root)
+	parent := map[string]Join{}
+	order := []string{root}
+	seen := map[string]bool{root: true}
+	for i := 0; i < len(order); i++ {
+		for _, j := range p.Edges[order[i]] {
+			r := strings.ToLower(j.Right)
+			if !seen[r] {
+				seen[r] = true
+				parent[r] = j
+				order = append(order, r)
+			}
+		}
+	}
+	use := map[string]bool{root: true}
+	for _, n := range need {
+		n = strings.ToLower(n)
+		if !seen[n] {
+			return "", nil, fmt.Errorf("%s can't be split by columns of %s: no relationship leads there", p.Names[root], p.Names[n])
+		}
+		for n != root && !use[n] {
+			use[n] = true
+			n = strings.ToLower(parent[n].Left)
+		}
+	}
+	alias := func(t string) string { return Ident("__"+p.Names[t]) + " AS " + Ident(p.Names[t]) }
+	b := "FROM " + alias(root)
+	tables := []string{root}
+	for _, t := range order[1:] {
+		if use[t] {
+			b += "\nLEFT JOIN " + alias(t) + " ON " + parent[t].On
+			tables = append(tables, t)
+		}
+	}
+	return b, tables, nil
+}
+
+// Select writes "SELECT what FROM one logical table", with its WITH clause
+// in front and rest after.
+func (p *Plain) Select(table, what, rest string) string {
+	t := strings.ToLower(table)
+	q := p.with([]string{t}) + "SELECT " + what + "\nFROM " + Ident("__"+p.Names[t]) + " AS " + Ident(p.Names[t])
+	if rest != "" {
+		q += "\n" + rest
+	}
+	return q
+}
+
+func (p *Plain) with(tables []string) string {
+	ctes := make([]string, 0, len(tables))
+	for _, t := range tables {
+		ctes = append(ctes, p.CTEs[t])
+	}
+	return "WITH " + strings.Join(ctes, ",\n") + "\n"
+}
+
+// compilePlain writes a query on a semantic model file's tables.
+func compilePlain(q model.Query, v *View, m Ref, where []string) (string, error) {
+	p := v.Plain
+	expr, ok := p.Exprs[q.Measure]
+	if !ok {
+		return "", fmt.Errorf("measure %q has no expression", q.Measure)
+	}
+	var need []string
+	add := func(ref string) {
+		if _, col, ok := model.ParseRef(ref); ok {
+			if strings.HasPrefix(col, "__") {
+				col = v.DateField
+			}
+			if r, ok := v.Refs[col]; ok && r.Table != "" {
+				need = append(need, r.Table)
+			}
+		}
+	}
+	for _, k := range q.FilterKeys() {
+		add(k)
+	}
+	if q.Top != nil {
+		add(q.Top.By)
+	}
+	if q.Change != nil {
+		add(q.Change.On)
+	}
+	from, tables, err := p.from(m.Table, need)
+	if err != nil {
+		return "", err
+	}
+	w := func(conds []string) string {
+		if len(conds) == 0 {
+			return ""
+		}
+		return "\nWHERE " + strings.Join(conds, "\n  AND ")
+	}
+	with := p.with(tables)
+	switch {
+	case q.Top != nil:
+		if q.Top.N <= 0 {
+			return "", fmt.Errorf("top needs a positive N")
+		}
+		_, col, _ := model.ParseRef(q.Top.By)
+		d, ok := v.Refs[col]
+		if !ok {
+			return "", fmt.Errorf("%s isn't a dimension of %s", col, v.Name)
+		}
+		return fmt.Sprintf("%sSELECT %s AS name, %s AS v\n%s%s\nGROUP BY 1\nORDER BY v DESC NULLS LAST\nLIMIT %d", with, d, expr, from, w(where), q.Top.N), nil
+	case q.Change != nil:
+		period := func(val string) (string, error) {
+			f, err := filter(q.Change.On, val, v, Options{})
+			if err != nil {
+				return "", err
+			}
+			return "SELECT " + expr + " AS v\n" + from + w(append(append([]string{}, where...), f)), nil
+		}
+		to, err := period(q.Change.To)
+		if err != nil {
+			return "", err
+		}
+		fr, err := period(q.Change.From)
+		if err != nil {
+			return "", err
+		}
+		return with + "SELECT (t.v - f.v) / NULLIF(f.v, 0) AS v\nFROM (" + indent(to) + ") t\nCROSS JOIN (" + indent(fr) + ") f", nil
+	}
+	return with + "SELECT " + expr + " AS v\n" + from + w(where), nil
 }
 
 // Options say where measures live and how values are written.
@@ -162,6 +309,9 @@ func Compile(q model.Query, opt Options) (string, error) {
 	where, err := filters(q, v, opt)
 	if err != nil {
 		return "", err
+	}
+	if v.Plain != nil {
+		return compilePlain(q, v, m, where)
 	}
 	switch {
 	case q.Top != nil:
