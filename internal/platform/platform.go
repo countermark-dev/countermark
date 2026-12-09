@@ -1,0 +1,112 @@
+// Package platform connects a config to the agent, engine and sources of one platform.
+package platform
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/countermark-dev/countermark/internal/config"
+	"github.com/countermark-dev/countermark/internal/model"
+	"github.com/countermark-dev/countermark/internal/score"
+)
+
+// Check is one doctor line.
+type Check struct {
+	Name    string
+	OK      bool
+	Warn    bool
+	Detail  string
+	Why     string
+	Fix     string
+	Command string
+	Note    string
+	// Code is set on a failed check: "auth", "permission", "unreachable", "config".
+	Code string
+}
+
+// Conn is a connected platform.
+type Conn struct {
+	Kind       string
+	Label      string // "Fabric data agent"
+	Engine     model.QueryEngine
+	ComputedBy string
+	Sources    []model.TruthSource
+	// Now is the clock for relative questions like "last quarter". Zero means time.Now.
+	Now      time.Time
+	Currency string
+	Sampler  func(ctx context.Context, cat *model.Catalog) (map[string][]string, error)
+	// Agent returns the client for the agent. tests is what will be asked.
+	Agent func(ctx context.Context, tests []model.Test) (model.AgentClient, error)
+	// Explain labels failure causes; nil leaves them unknown.
+	Explain func(t model.Test, r model.Result) score.Cause
+	// Doctor checks every connection and permission.
+	Doctor func(ctx context.Context) []Check
+	// Options adds platform defaults to gen options, like a fixed seed or plan.
+	Options func(o *model.GenOptions)
+	// MinInterval is the smallest gap between questions the platform allows.
+	MinInterval time.Duration
+	Close       func() error
+}
+
+// Opener connects to a platform.
+type Opener func(ctx context.Context, cfg *config.Config) (*Conn, error)
+
+type entry struct {
+	label string
+	open  Opener
+}
+
+var registry = map[string]entry{}
+
+// Register adds a platform. Each platform file calls it from init.
+func Register(kind, label string, open Opener) { registry[kind] = entry{label, open} }
+
+// Kinds lists the registered platform kinds, sorted.
+func Kinds() []string {
+	var out []string
+	for k := range registry {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// Label is the name people know a kind by.
+func Label(kind string) string {
+	if e, ok := registry[kind]; ok {
+		return e.label
+	}
+	return kind
+}
+
+// NotSupported is returned for an agent kind this build can't connect to.
+type NotSupported struct{ Kind string }
+
+func (e *NotSupported) Error() string {
+	return fmt.Sprintf("this build can't connect to %q agents yet. It supports: %s", e.Kind, strings.Join(Kinds(), ", "))
+}
+
+// Open connects to the platform in the config.
+func Open(ctx context.Context, cfg *config.Config) (*Conn, error) {
+	e, ok := registry[cfg.Agent.Kind]
+	if !ok {
+		return nil, &NotSupported{cfg.Agent.Kind}
+	}
+	c, err := e.open(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	if c.Kind == "" {
+		c.Kind = cfg.Agent.Kind
+	}
+	if c.Label == "" {
+		c.Label = e.label
+	}
+	if c.Close == nil {
+		c.Close = func() error { return nil }
+	}
+	return c, nil
+}

@@ -1,0 +1,9 @@
+
+  [1mWriting tests for SalesAgent[0m
+
+  ◆ Reading the model       41 measures, 4 date columns
+  ◆ Sampling real values    Bikes, Canada, 2025, Q3 ...
+  ◆ Writing questions       176 questions, 3 ways each
+  ◆ Getting right answers   ▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱ 131/176
+    [90mrunning DAX on Power BI · about 14s left[0m
+[2A[J  ◆ Getting right answers   176 right answers

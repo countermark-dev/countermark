@@ -1,0 +1,275 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/spf13/cobra"
+
+	"github.com/countermark-dev/countermark/internal/config"
+	"github.com/countermark-dev/countermark/internal/gen"
+	"github.com/countermark-dev/countermark/internal/ui"
+)
+
+// agentChoices are the kinds init offers, in the order people see them.
+var agentChoices = []struct{ Kind, Label, Location string }{
+	{config.KindFabric, "Fabric data agent", "Workspace"},
+	{config.KindGenie, "Databricks Genie space", "Workspace URL"},
+	{config.KindCortex, "Snowflake Cortex Analyst", "Account"},
+	{config.KindHTTP, "Your own agent (HTTP)", "URL"},
+	{config.KindMCP, "MCP agent", "Command or URL"},
+	{config.KindDemo, "Sample agent (no account needed)", ""},
+}
+
+func (a *App) initCmd() *cobra.Command {
+	var kind, name, location, auth string
+	var sources []string
+	var yes, force bool
+	cmd := &cobra.Command{
+		Use:   "init",
+		Short: "Connects your agent and finds sources of truth",
+		Long:  "Asks which agent to test, then writes countermark.yaml. With --yes it asks\nnothing and uses the flags, for scripts and CI.",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			path := a.ConfigPath
+			if path == "" {
+				path = "countermark.yaml"
+			}
+			if _, err := os.Stat(path); err == nil && !force {
+				return &ExitError{Code: ExitConfig, ErrCode: "config", Problem: &ui.Problem{
+					What: path + " already exists", Why: []string{"init won't overwrite it."},
+					Fixes: []ui.Fix{{Label: "Fix", Text: "check it:", Command: "countermark doctor"}, {Label: "Or", Text: "start over:", Command: "countermark init --force"}}}}
+			}
+			interactive := !yes && a.mode().Animate && a.Stdin != nil
+			if interactive && (kind == "" || (name == "" && kind != config.KindDemo)) {
+				w := newWizard(kind, name, location)
+				final, err := tea.NewProgram(w, tea.WithInput(a.Stdin), tea.WithOutput(a.Out)).Run()
+				if err != nil {
+					return err
+				}
+				fw := final.(*wizard)
+				if fw.cancelled {
+					return silent(ExitInterrupted)
+				}
+				kind, name, location = fw.kind(), fw.name, fw.location
+			}
+			if kind == "" {
+				return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
+					What: "Which agent?", Why: []string{"With --yes, init needs --agent."},
+					Fixes: []ui.Fix{{Label: "Fix", Text: "for example:", Command: "countermark init --yes --agent fabric --name SalesAgent --workspace \"Northwind Sales\""}}}}
+			}
+			cfg := &config.Config{Agent: config.Agent{Kind: kind, Name: name, Workspace: location}, Auth: config.Auth{Method: auth}}
+			for _, s := range sources {
+				src, err := parseSourceFlag(s)
+				if err != nil {
+					return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{What: capital(err.Error())}}
+				}
+				cfg.Sources = append(cfg.Sources, src)
+			}
+			cfg.Defaults()
+			if err := cfg.Validate(); err != nil {
+				var ce *config.Error
+				if errors.As(err, &ce) {
+					return &ExitError{Code: ExitConfig, ErrCode: "config", Problem: &ui.Problem{What: capital(ce.What), Fixes: []ui.Fix{{Label: "Fix", Text: ce.Fix}}}}
+				}
+				return &ExitError{Code: ExitConfig, ErrCode: "config", Err: err}
+			}
+			if err := config.Write(path, cfg); err != nil {
+				return &ExitError{Code: ExitConfig, ErrCode: "write", Err: err, Problem: &ui.Problem{What: "Can't write " + path, Why: []string{err.Error()}}}
+			}
+			a.event.Platform = kind
+			a.afterInit(cmd, cfg, path)
+			return nil
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&kind, "agent", "", "fabric, genie, cortex, http, mcp or demo")
+	f.StringVar(&name, "name", "", "the agent's name")
+	f.StringVar(&location, "workspace", "", "workspace, space, account or URL, depending on the agent")
+	f.StringSliceVar(&sources, "source", nil, "a source of truth: auto, model, examples, tables or file=PATH (repeat it)")
+	f.StringVar(&auth, "auth", "user", "user, service-principal, keypair, token, oauth or env")
+	f.BoolVar(&yes, "yes", false, "ask nothing; use the flags")
+	f.BoolVar(&force, "force", false, "overwrite an existing countermark.yaml")
+	return cmd
+}
+
+func parseSourceFlag(s string) (config.Source, error) {
+	k, v, _ := strings.Cut(strings.TrimSpace(s), "=")
+	switch k {
+	case "auto":
+		return config.Source{Auto: true}, nil
+	case "file":
+		if v == "" {
+			return config.Source{}, errors.New("--source file needs a path: --source file=tests/questions.xlsx")
+		}
+		return config.Source{Kind: "file", Value: v}, nil
+	case "model", "examples", "tables", "metric_view", "semantic_view", "space":
+		if v == "" {
+			return config.Source{Kind: k, Value: true}, nil
+		}
+		return config.Source{Kind: k, Value: v}, nil
+	}
+	return config.Source{}, fmt.Errorf("--source %q isn't known. Use auto, model, examples, tables or file=PATH", s)
+}
+
+// afterInit tries the connection and shows what it found.
+func (a *App) afterInit(cmd *cobra.Command, cfg *config.Config, path string) {
+	if a.Quiet {
+		return
+	}
+	p := a.printer()
+	m := p.M
+	if a.JSON {
+		fmt.Fprintf(a.Out, "{\"wrote\":%q}\n", path)
+		return
+	}
+	conn, err := a.connect(cmd.Context(), cfg)
+	if err != nil {
+		p.Blank()
+		p.Line("%s Wrote %s", m.Ok(), m.Blue(path))
+		p.Line("%s Next: %s", m.Arrow(), m.Bold("countermark doctor"))
+		p.Blank()
+		return
+	}
+	defer func() { _ = conn.Close() }()
+	var found []ui.FoundSource
+	for _, s := range conn.Sources {
+		kind := labelKind(s)
+		detail := ""
+		if cat, err := s.Discover(cmd.Context()); err == nil {
+			switch {
+			case strings.Contains(kind, "queries") && len(cat.Examples) > 0:
+				detail = fmt.Sprintf("%d queries", len(cat.Examples))
+			case kind == "table":
+				detail = "table mode (not scored)"
+			case len(cat.Measures) > 0:
+				detail = fmt.Sprintf("%d measures", len(cat.Measures))
+			}
+		}
+		name := kind
+		if n, ok := s.(interface{ Name() string }); ok {
+			name = gen.Describe(n.Name())
+		}
+		found = append(found, ui.FoundSource{Grade: string(s.Grade()), Name: name, Detail: detail})
+	}
+	ui.InitFound(a.Out, m, "", "Found "+displayName(cfg.Agent.Name, conn.Label), found)
+	p.Line("%s Wrote %s", m.Ok(), m.Blue(path))
+	p.Line("%s Next: %s", m.Arrow(), m.Bold("countermark gen"))
+	p.Blank()
+}
+
+// wizard is the interactive init: pick an agent, then name it.
+type wizard struct {
+	step      int // 0 pick kind, 1 name, 2 location
+	cursor    int
+	name      string
+	location  string
+	cancelled bool
+}
+
+func newWizard(kind, name, location string) *wizard {
+	w := &wizard{name: name, location: location}
+	for i, c := range agentChoices {
+		if c.Kind == kind {
+			w.cursor, w.step = i, 1
+		}
+	}
+	return w
+}
+
+func (w *wizard) kind() string { return agentChoices[w.cursor].Kind }
+
+func (w *wizard) Init() tea.Cmd { return nil }
+
+func (w *wizard) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	k, ok := msg.(tea.KeyMsg)
+	if !ok {
+		return w, nil
+	}
+	switch k.Type {
+	case tea.KeyCtrlC, tea.KeyEsc:
+		w.cancelled = true
+		return w, tea.Quit
+	}
+	switch w.step {
+	case 0:
+		switch k.String() {
+		case "up", "k":
+			if w.cursor > 0 {
+				w.cursor--
+			}
+		case "down", "j":
+			if w.cursor < len(agentChoices)-1 {
+				w.cursor++
+			}
+		case "enter":
+			if w.kind() == config.KindDemo {
+				return w, tea.Quit
+			}
+			w.step = 1
+		}
+	default:
+		field := &w.name
+		if w.step == 2 {
+			field = &w.location
+		}
+		switch k.Type {
+		case tea.KeyEnter:
+			if w.step == 1 && strings.TrimSpace(w.name) != "" {
+				w.step = 2
+			} else if w.step == 2 {
+				return w, tea.Quit
+			}
+		case tea.KeyBackspace:
+			if r := []rune(*field); len(r) > 0 {
+				*field = string(r[:len(r)-1])
+			}
+		case tea.KeyRunes, tea.KeySpace:
+			*field += string(k.Runes)
+			if k.Type == tea.KeySpace {
+				*field += " "
+			}
+		}
+	}
+	return w, nil
+}
+
+var (
+	wzGreen = lipgloss.NewStyle().Foreground(lipgloss.Color("2"))
+	wzGrey  = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
+	wzBold  = lipgloss.NewStyle().Bold(true)
+)
+
+func (w *wizard) View() string {
+	var b strings.Builder
+	b.WriteString("\n  " + wzBold.Render("Which agent do you want to test?") + "\n\n")
+	if w.step == 0 {
+		for i, c := range agentChoices {
+			if i == w.cursor {
+				b.WriteString("  " + wzGreen.Render("› "+c.Label) + "\n")
+			} else {
+				b.WriteString("    " + c.Label + "\n")
+			}
+		}
+		b.WriteString("\n  " + wzGrey.Render("↑/↓ to move · enter to pick · esc to stop") + "\n")
+		return b.String()
+	}
+	c := agentChoices[w.cursor]
+	b.WriteString("  " + wzGreen.Render("✓ "+c.Label) + "\n\n")
+	cursor := func(on bool) string {
+		if on {
+			return wzGreen.Render("▏")
+		}
+		return ""
+	}
+	b.WriteString("  Agent name: " + w.name + cursor(w.step == 1) + "\n")
+	if w.step == 2 && c.Location != "" {
+		b.WriteString("  " + c.Location + " " + wzGrey.Render("(optional)") + ": " + w.location + cursor(true) + "\n")
+	}
+	b.WriteString("\n  " + wzGrey.Render("enter to go on · esc to stop") + "\n")
+	return b.String()
+}

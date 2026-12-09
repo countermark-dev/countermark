@@ -1,0 +1,281 @@
+package gen
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/countermark-dev/countermark/internal/model"
+	"github.com/countermark-dev/countermark/internal/score"
+)
+
+// Progress is called after each answer.
+type Progress func(done, total int)
+
+// Failed is a test whose answer couldn't be worked out.
+type Failed struct {
+	Test model.Test
+	Err  error
+}
+
+// Answer compiles each test's query, runs it on the engine and stores the result.
+// Tests that already have an expected answer (from a question file) are left alone.
+// Tests whose query fails or returns nothing are dropped and reported.
+func Answer(ctx context.Context, eng model.QueryEngine, computedBy string, now time.Time, tests []model.Test, progress Progress) ([]model.Test, []Failed, error) {
+	var out []model.Test
+	var failed []Failed
+	need := 0
+	for _, t := range tests {
+		if t.Expected.IsZero() {
+			need++
+		}
+	}
+	done := 0
+	for _, t := range tests {
+		if !t.Expected.IsZero() {
+			out = append(out, t)
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+		text := t.QueryText
+		if text == "" && t.Query != nil {
+			var err error
+			text, err = eng.Compile(*t.Query)
+			if err != nil {
+				failed = append(failed, Failed{t, err})
+				done++
+				continue
+			}
+			t.QueryText = text
+		}
+		res, err := eng.Execute(ctx, text)
+		done++
+		if progress != nil {
+			progress(done, need)
+		}
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, nil, ctx.Err()
+			}
+			failed = append(failed, Failed{t, err})
+			continue
+		}
+		ans, ok := fromTable(res, t.Unit)
+		if !ok {
+			failed = append(failed, Failed{t, fmt.Errorf("the query returned nothing")})
+			continue
+		}
+		if ans.List != nil && t.Unit == "" {
+			t.Unit = model.UnitList
+		}
+		t.Expected = ans
+		t.ComputedBy = computedBy
+		t.ComputedAt = now.UTC().Truncate(time.Second)
+		out = append(out, t)
+	}
+	return out, failed, nil
+}
+
+// fromTable reads a one-value result or a one-column list.
+func fromTable(t *model.ResultTable, unit model.Unit) (model.Answer, bool) {
+	if t == nil || len(t.Rows) == 0 {
+		return model.Answer{}, false
+	}
+	if unit != model.UnitList && len(t.Rows) == 1 {
+		row := t.Rows[0]
+		v := row[len(row)-1]
+		if v.Num != nil {
+			if math.IsNaN(*v.Num) || math.IsInf(*v.Num, 0) {
+				return model.Answer{}, false
+			}
+			return model.NumAnswer(*v.Num), true
+		}
+		if f, err := strconv.ParseFloat(v.Text, 64); err == nil {
+			return model.NumAnswer(f), true
+		}
+	}
+	var list []string
+	for _, row := range t.Rows {
+		if len(row) == 0 {
+			continue
+		}
+		v := row[0]
+		if v.Text != "" {
+			list = append(list, v.Text)
+		} else if v.Num != nil {
+			list = append(list, model.FormatPlain(*v.Num))
+		}
+	}
+	if len(list) == 0 {
+		return model.Answer{}, false
+	}
+	return model.Answer{List: list}, true
+}
+
+var nonWord = regexp.MustCompile(`[^a-z0-9%]+`)
+
+// NormQuestion makes two ways of writing the same question compare equal.
+func NormQuestion(q string) string {
+	return strings.TrimSpace(nonWord.ReplaceAllString(strings.ToLower(q), " "))
+}
+
+// Reconcile drops duplicates and marks source conflicts.
+// Tests earlier in the list win a tie, so pass higher-trust sources first.
+// Two tests are the same question when their question text or query matches.
+// Same answer: the later one is a duplicate and is dropped.
+// Different answers: both are marked as a conflict and kept out of the score.
+func Reconcile(tests []model.Test, tol score.Tolerance) (kept []model.Test, dropped int) {
+	byQ := map[string]int{}
+	byKey := map[string]int{}
+	drop := map[int]bool{}
+	for i := range tests {
+		t := &tests[i]
+		j, found := -1, false
+		if k, ok := byQ[NormQuestion(t.Question)]; ok {
+			j, found = k, true
+		} else if t.Query != nil {
+			if k, ok := byKey[t.Query.Key()]; ok {
+				j, found = k, true
+			}
+		}
+		if !found {
+			byQ[NormQuestion(t.Question)] = i
+			if t.Query != nil {
+				byKey[t.Query.Key()] = i
+			}
+			continue
+		}
+		o := &tests[j]
+		if o.Source == t.Source && o.Kind == t.Kind && o.Query != nil && t.Query != nil && o.Query.Key() == t.Query.Key() {
+			drop[i] = true // the same question twice from one source
+			continue
+		}
+		if sameAnswer(o.Expected, t.Expected, t.Unit, tol) {
+			drop[i] = true
+			continue
+		}
+		o.Status, t.Status = model.StatusConflict, model.StatusConflict
+		o.ConflictOf, t.ConflictOf = "#"+strconv.Itoa(i), "#"+strconv.Itoa(j)
+	}
+	idx := map[int]int{}
+	for i, t := range tests {
+		if drop[i] {
+			dropped++
+			continue
+		}
+		idx[i] = len(kept)
+		kept = append(kept, t)
+	}
+	// Conflict links point at list positions until IDs are assigned.
+	for i := range kept {
+		if kept[i].ConflictOf != "" && strings.HasPrefix(kept[i].ConflictOf, "#") {
+			n, _ := strconv.Atoi(kept[i].ConflictOf[1:])
+			kept[i].ConflictOf = "#" + strconv.Itoa(idx[n])
+		}
+	}
+	return kept, dropped
+}
+
+func sameAnswer(a, b model.Answer, unit model.Unit, tol score.Tolerance) bool {
+	if a.Num != nil && b.Num != nil {
+		return math.Abs(*a.Num-*b.Num) <= tol.Allowed(*a.Num, unit)
+	}
+	if len(a.List) > 0 && len(a.List) == len(b.List) {
+		for i := range a.List {
+			if !strings.EqualFold(a.List[i], b.List[i]) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// Change is one difference between the old and new test file.
+type Change struct {
+	ID       string
+	Question string
+	What     string // "added", "changed", "removed"
+}
+
+// Merge keeps IDs stable across runs. A new test that matches an old one keeps
+// its ID; if what it was built from is unchanged, the old test is kept as it
+// was (including hand edits). New tests get the next free ID.
+func Merge(old, fresh []model.Test) ([]model.Test, []Change) {
+	match := func(t model.Test) string {
+		if t.Query != nil {
+			return t.Source + "|q|" + t.Query.Key()
+		}
+		return t.Source + "|t|" + NormQuestion(t.Question)
+	}
+	oldBy := map[string]model.Test{}
+	maxID := 0
+	for _, t := range old {
+		oldBy[match(t)] = t
+		if n, ok := idNumber(t.ID); ok && n > maxID {
+			maxID = n
+		}
+	}
+	var out []model.Test
+	var changes []Change
+	seen := map[string]bool{}
+	posToID := map[int]string{}
+	for i, t := range fresh {
+		k := match(t)
+		seen[k] = true
+		if o, ok := oldBy[k]; ok {
+			if o.SourceHash == t.SourceHash && o.Status == t.Status {
+				posToID[i] = o.ID
+				out = append(out, o)
+				continue
+			}
+			t.ID = o.ID
+			changes = append(changes, Change{ID: t.ID, Question: t.Question, What: "changed"})
+		} else {
+			maxID++
+			t.ID = FormatID(maxID)
+			changes = append(changes, Change{ID: t.ID, Question: t.Question, What: "added"})
+		}
+		posToID[i] = t.ID
+		out = append(out, t)
+	}
+	// Resolve conflict links from list positions to IDs.
+	for i := range out {
+		if strings.HasPrefix(out[i].ConflictOf, "#") {
+			n, _ := strconv.Atoi(out[i].ConflictOf[1:])
+			out[i].ConflictOf = posToID[n]
+		}
+	}
+	for _, t := range old {
+		if seen[match(t)] {
+			continue
+		}
+		if IsHandWritten(t) {
+			out = append(out, t) // hand-written tests always stay
+			continue
+		}
+		changes = append(changes, Change{ID: t.ID, Question: t.Question, What: "removed"})
+	}
+	SortForFile(out)
+	return out, changes
+}
+
+// IsHandWritten reports whether someone added the test to the file by hand.
+func IsHandWritten(t model.Test) bool { return t.Source == "" || strings.HasPrefix(t.Source, "manual") }
+
+// FormatID writes test IDs as t-0001.
+func FormatID(n int) string { return fmt.Sprintf("t-%04d", n) }
+
+func idNumber(id string) (int, bool) {
+	if !strings.HasPrefix(id, "t-") {
+		return 0, false
+	}
+	n, err := strconv.Atoi(id[2:])
+	return n, err == nil
+}

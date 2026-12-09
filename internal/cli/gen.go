@@ -1,0 +1,247 @@
+package cli
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/countermark-dev/countermark/internal/gen"
+	"github.com/countermark-dev/countermark/internal/model"
+	"github.com/countermark-dev/countermark/internal/ui"
+)
+
+func (a *App) genCmd() *cobra.Command {
+	var max, phrasings int
+	var seed int64
+	var only []string
+	var refresh bool
+	cmd := &cobra.Command{
+		Use:   "gen",
+		Short: "Writes tests and gets right answers",
+		Long:  "Reads your sources of truth, writes questions with real values, and gets each\nright answer from your platform. Test IDs stay the same between runs.",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx := cmd.Context()
+			cfg, err := a.loadConfig()
+			if err != nil {
+				return err
+			}
+			conn, err := a.connect(ctx, cfg)
+			if err != nil {
+				return err
+			}
+			defer func() { _ = conn.Close() }()
+
+			opt := model.GenOptions{Max: cfg.Gen.Max, Phrasings: cfg.Gen.Phrasings, Seed: *cfg.Gen.Seed, Now: conn.Now}
+			if conn.Options != nil {
+				conn.Options(&opt)
+			}
+			if cmd.Flags().Changed("max") {
+				opt.Max = max
+			}
+			if cmd.Flags().Changed("phrasings") {
+				opt.Phrasings = phrasings
+			}
+			if cmd.Flags().Changed("seed") {
+				opt.Seed = seed
+			}
+			sources, err := pickSources(conn.Sources, only)
+			if err != nil {
+				return err
+			}
+			path := cfg.Gen.Tests
+			var existing []model.Test
+			if !refresh {
+				existing, err = gen.ReadTests(path)
+				if err != nil {
+					return &ExitError{Code: ExitConfig, ErrCode: "tests", Err: err, Problem: &ui.Problem{
+						What: "Can't read " + path, Why: []string{err.Error()},
+						Fixes: []ui.Fix{{Label: "Fix", Text: "write it again from scratch:", Command: "countermark gen --refresh"}}}}
+				}
+			}
+
+			var steps gen.Steps
+			if !a.Quiet && !a.JSON {
+				steps = ui.NewSteps(a.Out, a.mode(), "Writing tests for "+displayName(cfg.Agent.Name, conn.Label), "using "+conn.Label)
+			}
+			out, err := gen.Generate(ctx, gen.Input{
+				Sources: sources, Engine: conn.Engine, ComputedBy: conn.ComputedBy, Options: opt, Tolerance: cfg.Tolerance(),
+				Existing: existing, Now: conn.Now, ValueSampler: conn.Sampler,
+			}, steps)
+			if err != nil {
+				if ctx.Err() != nil {
+					return &ExitError{Code: ExitInterrupted, ErrCode: "interrupted", Problem: &ui.Problem{
+						What: "Stopped", Why: []string{"Nothing was written. " + path + " is as it was."}, Warn: true}}
+				}
+				return &ExitError{Code: ExitUnreachable, ErrCode: "gen", Err: err, Problem: &ui.Problem{
+					What: "Can't write the tests", Why: []string{capital(err.Error()) + "."},
+					Fixes: []ui.Fix{{Label: "Fix", Text: "check every connection and permission:", Command: "countermark doctor"}}}}
+			}
+			if len(only) > 0 {
+				keepOthers(out, existing, sources)
+			}
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				return &ExitError{Code: ExitConfig, ErrCode: "write", Err: err}
+			}
+			if err := gen.WriteTests(path, out.Tests); err != nil {
+				return &ExitError{Code: ExitConfig, ErrCode: "write", Err: err, Problem: &ui.Problem{What: "Can't write " + path, Why: []string{err.Error()}}}
+			}
+			a.event.Tests = out.Count()
+			a.genSummary(out, path)
+			return nil
+		},
+	}
+	f := cmd.Flags()
+	f.IntVar(&max, "max", 200, "most tests to write from the model")
+	f.IntVar(&phrasings, "phrasings", 3, "ways to ask each question")
+	f.Int64Var(&seed, "seed", 7, "seed for picking questions; the same seed writes the same tests")
+	f.StringSliceVar(&only, "only", nil, "only these sources: model, examples, file, tables")
+	f.BoolVar(&refresh, "refresh", false, "ignore the existing test file and write it again")
+	return cmd
+}
+
+func displayName(name, label string) string {
+	if name != "" {
+		return name
+	}
+	return label
+}
+
+// pickSources keeps the sources named in --only.
+func pickSources(all []model.TruthSource, only []string) ([]model.TruthSource, error) {
+	if len(only) == 0 {
+		return all, nil
+	}
+	alias := map[string]string{"model": "semantic-model", "examples": "example-queries", "file": "file", "tables": "table",
+		"metric_view": "metric-view", "semantic_view": "semantic-view", "verified": "verified-queries"}
+	want := map[string]bool{}
+	for _, o := range only {
+		k := strings.ToLower(strings.TrimSpace(o))
+		if v, ok := alias[k]; ok {
+			k = v
+		}
+		want[k] = true
+	}
+	var out []model.TruthSource
+	for _, s := range all {
+		if want[labelKind(s)] {
+			out = append(out, s)
+		}
+	}
+	if len(out) == 0 {
+		var kinds []string
+		for _, s := range all {
+			kinds = append(kinds, labelKind(s))
+		}
+		return nil, &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
+			What: fmt.Sprintf("No source matches --only %s", strings.Join(only, ",")),
+			Why:  []string{"The sources here are: " + strings.Join(kinds, ", ") + "."}}}
+	}
+	return out, nil
+}
+
+func (a *App) genSummary(out *gen.Output, path string) {
+	added, changed, removed := 0, 0, 0
+	for _, c := range out.Changes {
+		switch c.What {
+		case "added":
+			added++
+		case "changed":
+			changed++
+		case "removed":
+			removed++
+		}
+	}
+	m := a.mode()
+	if a.JSON {
+		fmt.Fprintf(a.Out, `{"tests":%d,"added":%d,"changed":%d,"removed":%d,"failed":%d,"conflicts":%d,"file":%q}`+"\n",
+			out.Count(), added, changed, removed, len(out.Failed), out.Conflicts, path)
+		return
+	}
+	if a.Quiet || !m.Animate {
+		ui.Printer{W: a.Out, M: ui.Plain}.Raw("tests=%d added=%d changed=%d removed=%d failed=%d conflicts=%d file=%s",
+			out.Count(), added, changed, removed, len(out.Failed), out.Conflicts, path)
+		return
+	}
+	p := a.printer()
+	p.Blank()
+	p.Line("%s Wrote %s tests to %s", m.Ok(), m.Number(fmt.Sprint(out.Count())), m.Blue(path))
+	if added+changed+removed > 0 && len(out.Changes) != out.Count() {
+		p.Line("  %s", m.Grey(fmt.Sprintf("%d new · %d changed · %d removed", added, changed, removed)))
+	}
+	if out.Conflicts > 0 {
+		p.Line("%s %d source %s, kept out of the score. The report shows %s.", m.Warn(), out.Conflicts,
+			pluralWord(out.Conflicts, "conflict", "conflicts"), pluralWord(out.Conflicts, "it", "them"))
+	}
+	if n := len(out.Failed); n > 0 {
+		p.Line("%s %d %s couldn't get a right answer and %s left out. First: %s", m.Warn(), n,
+			pluralWord(n, "question", "questions"), pluralWord(n, "was", "were"), out.Failed[0].Err)
+	}
+	p.Line("%s Next: %s", m.Arrow(), m.Bold("countermark run"))
+	p.Blank()
+}
+
+func pluralWord(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
+// labelKind is the kind part of a source's label: semantic-model, example-queries, file, table.
+func labelKind(s model.TruthSource) string {
+	if n, ok := s.(interface{ Name() string }); ok {
+		k, _, _ := strings.Cut(n.Name(), ":")
+		return k
+	}
+	return s.Kind()
+}
+
+// keepOthers puts back tests from sources --only left out, which Merge
+// would otherwise count as removed.
+func keepOthers(out *gen.Output, existing []model.Test, picked []model.TruthSource) {
+	in := map[string]bool{}
+	for _, s := range picked {
+		in[labelKind(s)] = true
+	}
+	have := map[string]bool{}
+	for _, t := range out.Tests {
+		have[t.ID] = true
+	}
+	kept := map[string]bool{}
+	for _, t := range existing {
+		k, _, _ := strings.Cut(t.Source, ":")
+		if !in[k] && !have[t.ID] {
+			out.Tests = append(out.Tests, t)
+			kept[t.ID] = true
+		}
+	}
+	// A conflict with a source left out can't be re-checked here, so keep the mark.
+	old := map[string]model.Test{}
+	for _, t := range existing {
+		old[t.ID] = t
+	}
+	ids := map[string]bool{}
+	for _, t := range out.Tests {
+		ids[t.ID] = true
+	}
+	for i := range out.Tests {
+		t := &out.Tests[i]
+		if o, ok := old[t.ID]; ok && o.Status == model.StatusConflict && ids[o.ConflictOf] && t.Status != model.StatusConflict {
+			t.Status, t.ConflictOf = o.Status, o.ConflictOf
+			out.Conflicts++
+		}
+	}
+	changes := out.Changes[:0]
+	for _, c := range out.Changes {
+		if !(c.What == "removed" && kept[c.ID]) {
+			changes = append(changes, c)
+		}
+	}
+	out.Changes = changes
+	sort.SliceStable(out.Tests, func(i, j int) bool { return out.Tests[i].ID < out.Tests[j].ID })
+}

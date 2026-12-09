@@ -1,0 +1,251 @@
+// Package run asks an agent every question with a pool of workers, a rate
+// limit, retries with back-off, a timeout per question and clean stopping.
+package run
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math/rand/v2"
+	"sync"
+	"time"
+
+	"github.com/countermark-dev/countermark/internal/model"
+	"github.com/countermark-dev/countermark/internal/score"
+)
+
+// RetryableError marks an error worth retrying, such as HTTP 429 or a 5xx.
+type RetryableError struct {
+	Err        error
+	RetryAfter time.Duration // from a Retry-After header, if any
+	Status     int
+}
+
+func (e *RetryableError) Error() string { return e.Err.Error() }
+func (e *RetryableError) Unwrap() error { return e.Err }
+
+// ErrGaveUp is returned when retries ran out.
+var ErrGaveUp = errors.New("gave up after retries")
+
+// Options control asking.
+type Options struct {
+	Concurrency int
+	Timeout     time.Duration // per question
+	Retries     int
+	// MinInterval is the shortest gap between two questions to the same agent (a rate limit).
+	MinInterval time.Duration
+	BaseBackoff time.Duration
+	MaxBackoff  time.Duration
+	Tolerance   score.Tolerance
+	// Explain labels the cause of a failure. Nil leaves causes as unknown.
+	Explain func(t model.Test, r model.Result) score.Cause
+	// OnResult is called once per finished question, from the worker goroutines.
+	OnResult func(r model.Result)
+	// Sleep is replaced in tests.
+	Sleep func(ctx context.Context, d time.Duration) error
+}
+
+// Defaults fills in zero values.
+func (o *Options) Defaults() {
+	if o.Concurrency <= 0 {
+		o.Concurrency = 4
+	}
+	if o.Timeout <= 0 {
+		o.Timeout = 60 * time.Second
+	}
+	if o.Retries == 0 {
+		o.Retries = 5
+	}
+	if o.BaseBackoff <= 0 {
+		o.BaseBackoff = 2 * time.Second
+	}
+	if o.MaxBackoff <= 0 {
+		o.MaxBackoff = 60 * time.Second
+	}
+	if o.Tolerance == (score.Tolerance{}) {
+		o.Tolerance = score.DefaultTolerance
+	}
+	if o.Sleep == nil {
+		o.Sleep = sleepCtx
+	}
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// Outcome is how a batch of questions ended.
+type Outcome struct {
+	Results     []model.Result
+	Interrupted bool
+	// Unreachable is set when the agent kept failing past retries; the run stops early.
+	Unreachable error
+	Retried     int
+}
+
+// Ask asks every test's question. Results come back in test order, without the ones not asked.
+// When ctx is cancelled (Ctrl+C) the finished answers are kept and Interrupted is set.
+func Ask(ctx context.Context, agent model.AgentClient, tests []model.Test, opt Options) Outcome {
+	opt.Defaults()
+	results := make([]*model.Result, len(tests))
+	jobs := make(chan int)
+	var (
+		mu          sync.Mutex
+		unreachable error
+		retried     int
+	)
+	// stop ends the run early when the agent can't be reached.
+	runCtx, stop := context.WithCancel(ctx)
+	defer stop()
+
+	limiter := newLimiter(opt.MinInterval)
+	var wg sync.WaitGroup
+	for w := 0; w < opt.Concurrency; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range jobs {
+				t := tests[i]
+				res, n, err := askOne(runCtx, agent, t, opt, limiter)
+				mu.Lock()
+				retried += n
+				mu.Unlock()
+				if err != nil {
+					if runCtx.Err() != nil {
+						continue // stopped: this one isn't finished
+					}
+					mu.Lock()
+					if unreachable == nil {
+						unreachable = err
+					}
+					mu.Unlock()
+					stop()
+					continue
+				}
+				results[i] = &res
+				if opt.OnResult != nil {
+					opt.OnResult(res)
+				}
+			}
+		}()
+	}
+feed:
+	for i := range tests {
+		select {
+		case jobs <- i:
+		case <-runCtx.Done():
+			break feed
+		}
+	}
+	close(jobs)
+	wg.Wait()
+
+	out := Outcome{Unreachable: unreachable, Retried: retried, Interrupted: ctx.Err() != nil}
+	for _, r := range results {
+		if r != nil {
+			out.Results = append(out.Results, *r)
+		}
+	}
+	return out
+}
+
+func askOne(ctx context.Context, agent model.AgentClient, t model.Test, opt Options, lim *limiter) (model.Result, int, error) {
+	var lastErr error
+	retries := 0
+	for attempt := 0; attempt <= opt.Retries; attempt++ {
+		if err := lim.wait(ctx, opt.Sleep); err != nil {
+			return model.Result{}, retries, err
+		}
+		qctx, cancel := context.WithTimeout(ctx, opt.Timeout)
+		start := time.Now()
+		reply, err := agent.Ask(qctx, t.Question)
+		took := time.Since(start)
+		cancel()
+		if err == nil {
+			res := score.Judge(t, reply, tolFor(t, opt.Tolerance))
+			res.Duration = took
+			if res.Verdict == model.Fail && opt.Explain != nil {
+				c := opt.Explain(t, res)
+				res.Cause, res.CauseAgent, res.CauseRight, res.Diff = c.Key, c.Agent, c.Right, c.Spans
+			}
+			return res, retries, nil
+		}
+		if ctx.Err() != nil {
+			return model.Result{}, retries, ctx.Err()
+		}
+		var re *RetryableError
+		timedOut := errors.Is(err, context.DeadlineExceeded)
+		if !errors.As(err, &re) && !timedOut {
+			// Not worth retrying: record it against this test and move on.
+			return model.Result{TestID: t.ID, Question: t.Question, Verdict: model.Errored, Error: err.Error(), Duration: took}, retries, nil
+		}
+		lastErr = err
+		if attempt == opt.Retries {
+			break
+		}
+		retries++
+		wait := backoff(attempt, opt.BaseBackoff, opt.MaxBackoff)
+		if re != nil && re.RetryAfter > wait {
+			wait = re.RetryAfter
+		}
+		if err := opt.Sleep(ctx, wait); err != nil {
+			return model.Result{}, retries, err
+		}
+	}
+	return model.Result{}, retries, fmt.Errorf("%w: %w", ErrGaveUp, lastErr)
+}
+
+func tolFor(t model.Test, def score.Tolerance) score.Tolerance {
+	if t.Tolerance == "" {
+		return def
+	}
+	tol, err := score.ParseTolerance(t.Tolerance)
+	if err != nil {
+		return def
+	}
+	return tol
+}
+
+// backoff doubles each time, with jitter, capped at max.
+func backoff(attempt int, base, max time.Duration) time.Duration {
+	d := base << attempt
+	if d > max || d <= 0 {
+		d = max
+	}
+	jitter := time.Duration(rand.Int64N(int64(d)/4 + 1))
+	return d - d/8 + jitter
+}
+
+// limiter spaces out requests by a minimum interval, shared by all workers.
+type limiter struct {
+	mu   sync.Mutex
+	gap  time.Duration
+	next time.Time
+}
+
+func newLimiter(gap time.Duration) *limiter { return &limiter{gap: gap} }
+
+func (l *limiter) wait(ctx context.Context, sleep func(context.Context, time.Duration) error) error {
+	if l.gap <= 0 {
+		return ctx.Err()
+	}
+	l.mu.Lock()
+	now := time.Now()
+	at := l.next
+	if at.Before(now) {
+		at = now
+	}
+	l.next = at.Add(l.gap)
+	l.mu.Unlock()
+	if d := time.Until(at); d > 0 {
+		return sleep(ctx, d)
+	}
+	return ctx.Err()
+}

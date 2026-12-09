@@ -1,0 +1,355 @@
+package report
+
+import (
+	"encoding/json"
+	"encoding/xml"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+
+	"github.com/countermark-dev/countermark/internal/model"
+)
+
+// Format is a report format name.
+type Format string
+
+const (
+	HTML     Format = "html"
+	Markdown Format = "md"
+	JSON     Format = "json"
+	JUnit    Format = "junit"
+)
+
+// ParseFormat checks a --format value.
+func ParseFormat(s string) (Format, error) {
+	switch f := Format(strings.ToLower(s)); f {
+	case HTML, Markdown, JSON, JUnit:
+		return f, nil
+	case "markdown":
+		return Markdown, nil
+	}
+	return "", fmt.Errorf("%q isn't a report format. Use html, md, json or junit", s)
+}
+
+// Write writes a report in the given format.
+func Write(w io.Writer, f Format, in Input) error {
+	v := Build(in)
+	switch f {
+	case HTML:
+		return WriteHTML(w, v)
+	case Markdown:
+		_, err := io.WriteString(w, MarkdownText(v))
+		return err
+	case JSON:
+		return WriteJSON(w, v)
+	case JUnit:
+		return WriteJUnit(w, v)
+	}
+	return fmt.Errorf("unknown format %q", f)
+}
+
+// FileName is the default output name for a format.
+func FileName(f Format) string {
+	switch f {
+	case Markdown:
+		return "countermark-report.md"
+	case JSON:
+		return "countermark-results.json"
+	case JUnit:
+		return "countermark-junit.xml"
+	}
+	return "countermark-report.html"
+}
+
+// JSONReport is the --format json output. Format 1; fields are only ever added.
+type JSONReport struct {
+	Format    int          `json:"format"`
+	Version   string       `json:"countermark_version"`
+	Agent     string       `json:"agent"`
+	Platform  string       `json:"platform,omitempty"`
+	StartedAt time.Time    `json:"started_at"`
+	Seconds   float64      `json:"duration_seconds"`
+	Sample    bool         `json:"sample_data,omitempty"`
+	Score     int          `json:"score"`
+	Gate      int          `json:"gate,omitempty"`
+	GatePass  bool         `json:"gate_passed"`
+	Tolerance string       `json:"tolerance"`
+	Counts    model.Counts `json:"counts"`
+	Since     *JSONSince   `json:"since_last_run,omitempty"`
+	Causes    []JSONCause  `json:"causes"`
+	Conflicts []string     `json:"conflicts"`
+	Tests     []JSONTest   `json:"tests"`
+}
+
+// JSONSince is the change from the previous run.
+type JSONSince struct {
+	ScoreDelta int      `json:"score_delta"`
+	Fixed      []string `json:"fixed"`
+	Broken     []string `json:"newly_broken"`
+	Unchanged  int      `json:"unchanged"`
+}
+
+// JSONCause is one cause and how many failures it explains.
+type JSONCause struct {
+	Cause string `json:"cause"`
+	Text  string `json:"text"`
+	Count int    `json:"count"`
+}
+
+// JSONTest is one test and its result.
+type JSONTest struct {
+	ID            string `json:"id"`
+	Grade         string `json:"grade"`
+	Source        string `json:"source"`
+	Question      string `json:"question"`
+	Verdict       string `json:"verdict"`
+	InScore       bool   `json:"in_score"`
+	Expected      string `json:"expected"`
+	Got           string `json:"got,omitempty"`
+	Note          string `json:"note,omitempty"`
+	Reply         string `json:"reply,omitempty"`
+	ExpectedQuery string `json:"expected_query,omitempty"`
+	AgentQuery    string `json:"agent_query,omitempty"`
+	Why           string `json:"why,omitempty"`
+	Fix           string `json:"fix,omitempty"`
+}
+
+// JSONOf builds the JSON report.
+func JSONOf(v View) JSONReport {
+	j := JSONReport{Format: 1, Version: v.Version, Agent: v.Agent, StartedAt: v.StartedAt, Seconds: v.Duration.Seconds(),
+		Sample: v.Sample, Score: v.Score, Gate: v.Gate, GatePass: v.GatePass, Tolerance: v.Tolerance, Counts: v.Counts,
+		Causes: []JSONCause{}, Conflicts: v.Conflicts, Tests: []JSONTest{}}
+	if j.Conflicts == nil {
+		j.Conflicts = []string{}
+	}
+	if v.Since != nil && v.Delta != nil {
+		j.Since = &JSONSince{ScoreDelta: *v.Delta, Fixed: nonNil(v.Since.FixedIDs), Broken: nonNil(v.Since.BrokenIDs), Unchanged: v.Since.Unchanged}
+	}
+	for _, c := range v.Causes {
+		j.Causes = append(j.Causes, JSONCause{Cause: c.Key, Text: c.Text, Count: c.Count})
+	}
+	fails := map[string]Failure{}
+	for _, f := range v.Failures {
+		fails[f.ID] = f
+	}
+	for _, t := range v.Tests {
+		jt := JSONTest{ID: t.ID, Grade: t.Grade, Source: t.Source, Question: t.Question, Verdict: t.Verdict, InScore: t.InScore,
+			Expected: t.Right, Note: t.Note}
+		if t.Said != "-" {
+			jt.Got = t.Said
+		}
+		if f, ok := fails[t.ID]; ok {
+			jt.Reply, jt.ExpectedQuery, jt.Why, jt.Fix = f.Reply, f.ExpectedQuery, f.Why, f.Fix
+			jt.AgentQuery = joinSegs(f.AgentQuery)
+		}
+		j.Tests = append(j.Tests, jt)
+	}
+	return j
+}
+
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}
+
+func joinSegs(s []Seg) string {
+	var b strings.Builder
+	for _, x := range s {
+		b.WriteString(x.Text)
+	}
+	return b.String()
+}
+
+// WriteJSON writes the JSON report.
+func WriteJSON(w io.Writer, v View) error {
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	return enc.Encode(JSONOf(v))
+}
+
+// MarkdownText is the --format md output, also used by "Copy as Markdown".
+func MarkdownText(v View) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "## Countermark: %s\n\n", v.Agent)
+	if v.Sample {
+		b.WriteString("_Sample data from `countermark demo`._\n\n")
+	}
+	fmt.Fprintf(&b, "**Score %d / 100**", v.Score)
+	if v.Delta != nil {
+		fmt.Fprintf(&b, " (%s since %s)", signed(*v.Delta), v.SinceDate)
+	}
+	fmt.Fprintf(&b, ". %d pass, %d fail, %d unclear", v.Counts.Pass, v.Counts.Fail, v.Counts.Unclear)
+	if v.Gate > 0 {
+		if v.GatePass {
+			fmt.Fprintf(&b, ". Gate %d: passed", v.Gate)
+		} else {
+			fmt.Fprintf(&b, ". Gate %d: failed", v.Gate)
+		}
+	}
+	b.WriteString(".\n\n")
+	if v.Since != nil {
+		fmt.Fprintf(&b, "Since last run: %d fixed, %d newly broken, %d unchanged.\n\n", v.Since.Fixed, v.Since.Broken, v.Since.Unchanged)
+	}
+	if len(v.Causes) > 0 {
+		b.WriteString("| Why it failed | Tests |\n|---|---:|\n")
+		for _, c := range v.Causes {
+			fmt.Fprintf(&b, "| %s | %d |\n", mdCell(c.Text), c.Count)
+		}
+		b.WriteString("\n")
+	}
+	if len(v.Failures) > 0 {
+		b.WriteString("| Test | Question | Agent said | Right answer | Cause |\n|---|---|---:|---:|---|\n")
+		for _, f := range v.Failures {
+			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s |\n", f.ID, mdCell(f.Question), mdCell(f.Said), mdCell(f.Right), f.Cause)
+		}
+		b.WriteString("\n")
+	}
+	var kept []string
+	if v.Counts.GradeC > 0 {
+		kept = append(kept, plural(v.Counts.GradeC, "grade C test"))
+	}
+	if v.Counts.Conflicts > 0 {
+		kept = append(kept, plural(v.Counts.Conflicts, "source conflict"))
+	}
+	if v.Counts.Skipped > 0 {
+		kept = append(kept, fmt.Sprintf("%d skipped", v.Counts.Skipped))
+	}
+	if len(kept) > 0 {
+		fmt.Fprintf(&b, "Kept out of the score: %s.\n", strings.Join(kept, ", "))
+	}
+	return b.String()
+}
+
+func mdCell(s string) string {
+	s = strings.ReplaceAll(s, "|", `\|`)
+	return strings.ReplaceAll(s, "\n", " ")
+}
+
+func signed(d int) string {
+	if d > 0 {
+		return fmt.Sprintf("+%d", d)
+	}
+	return fmt.Sprint(d)
+}
+
+func plural(n int, s string) string {
+	if n == 1 {
+		return "1 " + s
+	}
+	return fmt.Sprintf("%d %ss", n, s)
+}
+
+type junitSuites struct {
+	XMLName  xml.Name   `xml:"testsuites"`
+	Name     string     `xml:"name,attr"`
+	Tests    int        `xml:"tests,attr"`
+	Failures int        `xml:"failures,attr"`
+	Errors   int        `xml:"errors,attr"`
+	Skipped  int        `xml:"skipped,attr"`
+	Time     string     `xml:"time,attr"`
+	Suites   []junitSet `xml:"testsuite"`
+}
+
+type junitSet struct {
+	Name      string      `xml:"name,attr"`
+	Tests     int         `xml:"tests,attr"`
+	Failures  int         `xml:"failures,attr"`
+	Errors    int         `xml:"errors,attr"`
+	Skipped   int         `xml:"skipped,attr"`
+	Timestamp string      `xml:"timestamp,attr,omitempty"`
+	Cases     []junitCase `xml:"testcase"`
+}
+
+type junitCase struct {
+	Name      string     `xml:"name,attr"`
+	ClassName string     `xml:"classname,attr"`
+	Failure   *junitText `xml:"failure"`
+	Error     *junitText `xml:"error"`
+	Skipped   *junitText `xml:"skipped"`
+}
+
+type junitText struct {
+	Message string `xml:"message,attr"`
+	Type    string `xml:"type,attr,omitempty"`
+	Body    string `xml:",chardata"`
+}
+
+// WriteJUnit writes JUnit XML. Unclear answers count as failures, since they
+// count against the score; tests kept out of the score are skipped.
+func WriteJUnit(w io.Writer, v View) error {
+	fails := map[string]Failure{}
+	for _, f := range v.Failures {
+		fails[f.ID] = f
+	}
+	set := junitSet{Name: "countermark: " + v.Agent}
+	if !v.StartedAt.IsZero() {
+		set.Timestamp = v.StartedAt.UTC().Format("2006-01-02T15:04:05")
+	}
+	for _, t := range v.Tests {
+		c := junitCase{Name: t.ID + " " + t.Question, ClassName: t.Source}
+		switch {
+		case !t.InScore || t.Verdict == "conflict" || t.Verdict == "not-run":
+			why := "kept out of the score"
+			if t.Note != "" {
+				why = t.Note
+			}
+			c.Skipped = &junitText{Message: why}
+			set.Skipped++
+		case t.Verdict == "fail":
+			f := fails[t.ID]
+			c.Failure = &junitText{Message: fmt.Sprintf("agent said %s, right answer %s", t.Said, t.Right), Type: t.Note,
+				Body: strings.TrimSpace(f.Why + " Fix: " + f.Fix)}
+			set.Failures++
+		case t.Verdict == "unclear":
+			c.Failure = &junitText{Message: t.Note, Type: "unclear", Body: "Right answer: " + t.Right}
+			set.Failures++
+		case t.Verdict == "error":
+			c.Error = &junitText{Message: t.Note}
+			set.Errors++
+		}
+		set.Tests++
+		set.Cases = append(set.Cases, c)
+	}
+	doc := junitSuites{Name: "countermark", Tests: set.Tests, Failures: set.Failures, Errors: set.Errors, Skipped: set.Skipped,
+		Time: fmt.Sprintf("%.3f", v.Duration.Seconds()), Suites: []junitSet{set}}
+	if _, err := io.WriteString(w, xml.Header); err != nil {
+		return err
+	}
+	enc := xml.NewEncoder(w)
+	enc.Indent("", "  ")
+	if err := enc.Encode(doc); err != nil {
+		return err
+	}
+	_, err := io.WriteString(w, "\n")
+	return err
+}
+
+// BadgeColor is green at 85 and up, amber from 70 to 84, red below 70.
+func BadgeColor(s int) string {
+	switch {
+	case s >= 85:
+		return "#0B6E4F"
+	case s >= 70:
+		return "#B54708"
+	default:
+		return "#B42318"
+	}
+}
+
+// Badge is an SVG badge: "countermark | 81/100".
+func Badge(s int) []byte {
+	value := fmt.Sprintf("%d/100", s)
+	left, right := 86, 8+7*len(value)
+	total := left + right
+	return []byte(fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" width="%[1]d" height="20" role="img" aria-label="countermark: %[2]s">
+<title>countermark: %[2]s</title>
+<clipPath id="r"><rect width="%[1]d" height="20" rx="3" fill="#fff"/></clipPath>
+<g clip-path="url(#r)"><rect width="%[3]d" height="20" fill="#16181D"/><rect x="%[3]d" width="%[4]d" height="20" fill="%[5]s"/></g>
+<g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" font-size="11">
+<text x="%[6]d" y="14">countermark</text><text x="%[7]d" y="14">%[2]s</text></g>
+</svg>
+`, total, value, left, right, BadgeColor(s), left/2, left+right/2))
+}

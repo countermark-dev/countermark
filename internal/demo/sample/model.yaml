@@ -1,0 +1,83 @@
+# The built-in sample: a sales semantic model for a company that sells bikes
+# and cycling gear. Its fiscal year starts in April. All names are made up.
+name: Sales
+measures:
+  - {name: Revenue, table: Sales, unit: currency, expression: "SUMX(Sales, Sales[SalesAmount] - Sales[DiscountAmount])", description: Sales after discounts}
+  - {name: Sales Amount, table: Sales, unit: currency, expression: "SUM(Sales[SalesAmount])", description: Sales before discounts}
+  - {name: Orders, table: Sales, unit: count, expression: "DISTINCTCOUNT(Sales[OrderID])"}
+  - {name: Gross Margin %, table: Sales, unit: percent, expression: "DIVIDE([Revenue] - SUM(Sales[TotalCost]), [Revenue])"}
+  - {name: Avg Order Value, table: Sales, unit: currency, expression: "DIVIDE([Revenue], [Orders])"}
+  - {name: Units Sold, table: Sales, unit: count, expression: "SUM(Sales[Quantity])"}
+  - {name: Returns Rate, table: Sales, unit: percent, expression: "DIVIDE(SUM(Sales[ReturnQuantity]), SUM(Sales[Quantity]))"}
+  - {name: Customers, table: Sales, unit: count, expression: "DISTINCTCOUNT(Sales[CustomerKey])"}
+dimensions:
+  - {table: Product, column: Category, noun: product category, plural: product categories}
+  - {table: Customer, column: Country, noun: country, plural: countries}
+calendar:
+  table: Date
+  date_column: Date
+  year: Year
+  quarter: Quarter
+  month: Month
+  fiscal_year: Fiscal Year
+  fiscal_quarter: Fiscal Quarter
+  fiscal_start_month: 4
+tables:
+  - name: Sales
+    columns:
+      - {name: OrderID, key: true}
+      - {name: CustomerKey, key: true}
+      - {name: ProductKey, key: true}
+      - {name: Quantity, numeric: true}
+      - {name: SalesAmount, numeric: true}
+      - {name: DiscountAmount, numeric: true}
+      - {name: TotalCost, numeric: true}
+      - {name: ReturnQuantity, numeric: true}
+  - name: Customer
+    columns:
+      - {name: CustomerKey, key: true}
+      - {name: Country, key: true}
+  - name: Product
+    columns:
+      - {name: ProductKey, key: true}
+
+# Example queries saved on the sample agent. Number 4 sums Sales[SalesAmount],
+# so it disagrees with the [Revenue] measure: the demo shows that as a source conflict.
+examples:
+  - number: 1
+    question: Which country had the most orders in 2025?
+    query: {measure: Orders, filters: {"Date[Year]": "2025"}, top: {by: "Customer[Country]", n: 1}}
+  - number: 2
+    question: How many units of helmets did we sell in 2026?
+    query: {measure: Units Sold, filters: {"Product[Category]": Helmets, "Date[Year]": "2026"}}
+  - number: 3
+    question: What was the average order value for Germany in 2024?
+    query: {measure: Avg Order Value, filters: {"Customer[Country]": Germany, "Date[Year]": "2024"}}
+  - number: 4
+    question: What was revenue last quarter?
+    inline: {Sales Amount: "SUM(Sales[SalesAmount])"}
+    query: {measure: Sales Amount, filters: {"Date[Year]": "2026", "Date[Quarter]": Q4}}
+  - number: 5
+    question: How many customers bought gloves in 2025?
+    query: {measure: Customers, filters: {"Product[Category]": Gloves, "Date[Year]": "2025"}}
+  - number: 6
+    question: What was the returns rate for clothing in 2026?
+    query: {measure: Returns Rate, filters: {"Product[Category]": Clothing, "Date[Year]": "2026"}}
+  - number: 7
+    question: What was gross margin in fiscal 2026?
+    query: {measure: Gross Margin %, filters: {"Date[Fiscal Year]": FY2026}}
+  - number: 8
+    question: How many orders came from Australia in 2026?
+    query: {measure: Orders, filters: {"Customer[Country]": Australia, "Date[Year]": "2026"}}
+  - number: 9
+    question: What was revenue from locks in fiscal 2025?
+    query: {measure: Revenue, filters: {"Product[Category]": Locks, "Date[Fiscal Year]": FY2025}}
+  - number: 10
+    question: Which product category sold the most units in 2024?
+    query: {measure: Units Sold, filters: {"Date[Year]": "2024"}, top: {by: "Product[Category]", n: 1}}
+  - number: 11
+    question: What was the sales amount for France in 2025 before discounts?
+    query: {measure: Sales Amount, filters: {"Customer[Country]": France, "Date[Year]": "2025"}}
+  - number: 12
+    question: How many orders did we get in January 2027?
+    query: {measure: Orders, filters: {"Date[Month]": "2027-01"}}

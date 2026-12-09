@@ -1,0 +1,9 @@
+
+  [ok] Signed in as analyst@example.com
+  [ok] Found workspace Northwind Sales, agent SalesAgent
+
+  Sources of truth I found
+    A Sales semantic model          41 measures - 18 columns
+    A Example queries on agent      12 queries
+    C SalesLakehouse.orders         table mode (not scored)
+

@@ -1,0 +1,399 @@
+// Package model holds the types shared by every part of Countermark.
+// It imports nothing from the rest of the module.
+package model
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+)
+
+// Grade says how far a test can be trusted.
+type Grade string
+
+const (
+	GradeA Grade = "A" // semantic layers and verified or example queries
+	GradeB Grade = "B" // question files written by people
+	GradeC Grade = "C" // simple counts and sums on plain tables
+)
+
+// Valid reports whether g is one of A, B or C.
+func (g Grade) Valid() bool { return g == GradeA || g == GradeB || g == GradeC }
+
+// Unit says how a number should be read and shown.
+type Unit string
+
+const (
+	UnitNumber   Unit = "number"
+	UnitCount    Unit = "count"
+	UnitCurrency Unit = "currency"
+	UnitPercent  Unit = "percent" // stored as a fraction: 0.389 means 38.9%
+	UnitList     Unit = "list"
+)
+
+// Measure is a named calculation in a semantic model.
+type Measure struct {
+	Name        string `json:"name" yaml:"name"`
+	Table       string `json:"table,omitempty" yaml:"table,omitempty"`
+	Expression  string `json:"expression,omitempty" yaml:"expression,omitempty"`
+	Unit        Unit   `json:"unit,omitempty" yaml:"unit,omitempty"`
+	Description string `json:"description,omitempty" yaml:"description,omitempty"`
+}
+
+// Dimension is a column people filter or group by.
+type Dimension struct {
+	Table  string `json:"table" yaml:"table"`
+	Column string `json:"column" yaml:"column"`
+	// Noun is how people name one member, for example "product category".
+	Noun string `json:"noun,omitempty" yaml:"noun,omitempty"`
+	// Plural is how people name several, for example "product categories".
+	Plural string `json:"plural,omitempty" yaml:"plural,omitempty"`
+}
+
+// Ref returns the Table[Column] form used in queries and test files.
+func (d Dimension) Ref() string { return d.Table + "[" + d.Column + "]" }
+
+// ParseRef splits "Table[Column]" into its parts.
+func ParseRef(ref string) (table, column string, ok bool) {
+	i := strings.Index(ref, "[")
+	if i <= 0 || !strings.HasSuffix(ref, "]") {
+		return "", "", false
+	}
+	return strings.Trim(ref[:i], "'"), ref[i+1 : len(ref)-1], true
+}
+
+// Calendar describes the date table of a model.
+type Calendar struct {
+	Table       string `json:"table" yaml:"table"`
+	DateColumn  string `json:"date_column" yaml:"date_column"`
+	Year        string `json:"year,omitempty" yaml:"year,omitempty"`
+	Quarter     string `json:"quarter,omitempty" yaml:"quarter,omitempty"`
+	Month       string `json:"month,omitempty" yaml:"month,omitempty"`
+	FiscalYear  string `json:"fiscal_year,omitempty" yaml:"fiscal_year,omitempty"`
+	FiscalQtr   string `json:"fiscal_quarter,omitempty" yaml:"fiscal_quarter,omitempty"`
+	FiscalStart int    `json:"fiscal_start_month,omitempty" yaml:"fiscal_start_month,omitempty"` // 1 to 12, 0 when there's no fiscal calendar
+	// First and Last bound the dates that have data.
+	First time.Time `json:"first" yaml:"first"`
+	Last  time.Time `json:"last" yaml:"last"`
+}
+
+// HasFiscal reports whether the model has a fiscal calendar that differs from the calendar year.
+func (c *Calendar) HasFiscal() bool {
+	return c != nil && c.FiscalStart > 1 && c.FiscalYear != "" && c.FiscalQtr != ""
+}
+
+// ExampleQuery is a question with a query someone already checked, such as a
+// Fabric data agent example query, Genie example SQL or a Cortex verified query.
+type ExampleQuery struct {
+	Number   int    `json:"number" yaml:"number"`
+	Question string `json:"question" yaml:"question"`
+	Dialect  string `json:"dialect" yaml:"dialect"`
+	Text     string `json:"text" yaml:"text"`
+	// Unit of the answer, when known.
+	Unit Unit `json:"unit,omitempty" yaml:"unit,omitempty"`
+}
+
+// Table is a plain table used in table mode.
+type Table struct {
+	Name    string   `json:"name" yaml:"name"`
+	Columns []Column `json:"columns" yaml:"columns"`
+}
+
+// Column is one column of a plain table.
+type Column struct {
+	Name    string `json:"name" yaml:"name"`
+	Numeric bool   `json:"numeric" yaml:"numeric"`
+	// Key marks identifiers worth a distinct count.
+	Key bool `json:"key" yaml:"key"`
+}
+
+// Catalog is everything a source knows: measures, dimensions, dates, example queries.
+type Catalog struct {
+	Name       string         `json:"name" yaml:"name"`
+	Measures   []Measure      `json:"measures" yaml:"measures"`
+	Dimensions []Dimension    `json:"dimensions" yaml:"dimensions"`
+	Calendar   *Calendar      `json:"calendar,omitempty" yaml:"calendar,omitempty"`
+	Examples   []ExampleQuery `json:"examples,omitempty" yaml:"examples,omitempty"`
+	Tables     []Table        `json:"tables,omitempty" yaml:"tables,omitempty"`
+}
+
+// Measure finds a measure by name.
+func (c *Catalog) Measure(name string) (Measure, bool) {
+	for _, m := range c.Measures {
+		if strings.EqualFold(m.Name, name) {
+			return m, true
+		}
+	}
+	return Measure{}, false
+}
+
+// Agg is an aggregation used by table-mode queries.
+type Agg string
+
+const (
+	AggCount    Agg = "count"
+	AggSum      Agg = "sum"
+	AggDistinct Agg = "distinct"
+)
+
+// Query is a structured query that every engine can compile.
+// Exactly one of Measure or Table is set.
+type Query struct {
+	Measure string `json:"measure,omitempty" yaml:"measure,omitempty"`
+	// Filters maps Table[Column] to a value. Keys are kept sorted when written.
+	Filters map[string]string `json:"filters,omitempty" yaml:"filters,omitempty"`
+	// Top asks for the N members of By with the highest value of Measure.
+	Top *Top `json:"top,omitempty" yaml:"top,omitempty"`
+	// Change asks for the relative change of Measure from one period to another.
+	Change *Change `json:"change,omitempty" yaml:"change,omitempty"`
+	// Table mode.
+	Table  string `json:"table,omitempty" yaml:"table,omitempty"`
+	Agg    Agg    `json:"agg,omitempty" yaml:"agg,omitempty"`
+	Column string `json:"column,omitempty" yaml:"column,omitempty"`
+}
+
+// Top is a ranked list.
+type Top struct {
+	By string `json:"by" yaml:"by"` // Table[Column]
+	N  int    `json:"n" yaml:"n"`
+}
+
+// Change compares a measure across two values of one column, usually years.
+type Change struct {
+	On   string `json:"on" yaml:"on"` // Table[Column]
+	From string `json:"from" yaml:"from"`
+	To   string `json:"to" yaml:"to"`
+}
+
+// FilterKeys returns the filter columns in a stable order: other columns first,
+// then date columns, the way people write queries.
+func (q Query) FilterKeys() []string {
+	keys := make([]string, 0, len(q.Filters))
+	for k := range q.Filters {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		di, dj := isDateRef(keys[i]), isDateRef(keys[j])
+		if di != dj {
+			return !di
+		}
+		return keys[i] < keys[j]
+	})
+	return keys
+}
+
+func isDateRef(ref string) bool {
+	t, _, _ := ParseRef(ref)
+	t = strings.ToLower(t)
+	return strings.Contains(t, "date") || strings.Contains(t, "calendar")
+}
+
+// Key is a stable text form of the query, used to spot two sources asking the same thing.
+func (q Query) Key() string {
+	var b strings.Builder
+	if q.Table != "" {
+		fmt.Fprintf(&b, "table:%s:%s:%s", q.Table, q.Agg, q.Column)
+	} else {
+		b.WriteString("measure:" + strings.ToLower(q.Measure))
+	}
+	for _, k := range q.FilterKeys() {
+		fmt.Fprintf(&b, "|%s=%s", strings.ToLower(k), strings.ToLower(q.Filters[k]))
+	}
+	if q.Top != nil {
+		fmt.Fprintf(&b, "|top:%s:%d", strings.ToLower(q.Top.By), q.Top.N)
+	}
+	if q.Change != nil {
+		fmt.Fprintf(&b, "|change:%s:%s:%s", strings.ToLower(q.Change.On), q.Change.From, q.Change.To)
+	}
+	return b.String()
+}
+
+// Value is one cell of a result table.
+type Value struct {
+	Num  *float64 `json:"num,omitempty"`
+	Text string   `json:"text,omitempty"`
+}
+
+// ResultTable is what an engine returns.
+type ResultTable struct {
+	Columns []string  `json:"columns"`
+	Rows    [][]Value `json:"rows"`
+}
+
+// Answer is an expected answer: one number or an ordered list of names.
+type Answer struct {
+	Num  *float64 `json:"num,omitempty"`
+	List []string `json:"list,omitempty"`
+}
+
+// IsZero reports whether the answer is empty.
+func (a Answer) IsZero() bool { return a.Num == nil && len(a.List) == 0 }
+
+// NumAnswer is a helper for a numeric answer.
+func NumAnswer(v float64) Answer { return Answer{Num: &v} }
+
+// Status marks tests that are kept out of a run.
+type Status string
+
+const (
+	StatusActive   Status = ""
+	StatusConflict Status = "conflict"
+)
+
+// Test is one entry in tests/countermark.tests.yaml.
+type Test struct {
+	ID         string    `json:"id" yaml:"id"`
+	Grade      Grade     `json:"grade" yaml:"grade"`
+	Source     string    `json:"source" yaml:"source"`
+	Kind       string    `json:"kind,omitempty" yaml:"kind,omitempty"` // single, filtered, change, top, fiscal, relative, example, file, table
+	Question   string    `json:"question" yaml:"question"`
+	Phrasings  []string  `json:"phrasings,omitempty" yaml:"phrasings,omitempty"`
+	Query      *Query    `json:"query,omitempty" yaml:"query,omitempty"`
+	QueryText  string    `json:"query_text,omitempty" yaml:"query_text,omitempty"`
+	Unit       Unit      `json:"unit,omitempty" yaml:"unit,omitempty"`
+	Expected   Answer    `json:"expected" yaml:"expected"`
+	Tolerance  string    `json:"tolerance,omitempty" yaml:"tolerance,omitempty"`
+	ComputedBy string    `json:"computed_by,omitempty" yaml:"computed_by,omitempty"`
+	ComputedAt time.Time `json:"computed_at,omitempty" yaml:"computed_at,omitempty"`
+	Status     Status    `json:"status,omitempty" yaml:"status,omitempty"`
+	ConflictOf string    `json:"conflict_with,omitempty" yaml:"conflict_with,omitempty"`
+	Notes      string    `json:"notes,omitempty" yaml:"notes,omitempty"`
+	// Hash of what the test was built from, so gen can tell what changed.
+	SourceHash string `json:"source_hash,omitempty" yaml:"source_hash,omitempty"`
+}
+
+// MeasureName returns the measure the test is about, if any.
+func (t Test) MeasureName() string {
+	if t.Query != nil {
+		return t.Query.Measure
+	}
+	return ""
+}
+
+// GenOptions control question writing.
+type GenOptions struct {
+	Max       int
+	Phrasings int
+	Seed      int64
+	// Now is used for relative periods such as "last month".
+	Now time.Time
+	// Values maps Table[Column] to sampled real values.
+	Values map[string][]string
+	// Plan sets how many tests of each kind to write. Empty means a default mix.
+	Plan map[string]int
+	// Taken holds query keys other sources already cover. Sources add to it.
+	Taken map[string]bool
+}
+
+// AgentInfo is what an agent says about itself.
+type AgentInfo struct {
+	Kind     string         `json:"kind"`
+	Name     string         `json:"name"`
+	Platform string         `json:"platform"`
+	Location string         `json:"location,omitempty"` // workspace, space or account
+	Sources  []string       `json:"sources,omitempty"`
+	Examples []ExampleQuery `json:"examples,omitempty"`
+}
+
+// Reply is what an agent said.
+type Reply struct {
+	Text string `json:"text"`
+	// Numbers is set when the agent returned structured results.
+	Numbers []float64 `json:"numbers,omitempty"`
+	// Rows is set when the agent returned a result table.
+	Rows *ResultTable `json:"rows,omitempty"`
+	// Query is the agent's own query, when the platform shares it.
+	Query   string `json:"query,omitempty"`
+	Dialect string `json:"dialect,omitempty"`
+}
+
+// Verdict is the result of one test.
+type Verdict string
+
+const (
+	Pass    Verdict = "pass"
+	Fail    Verdict = "fail"
+	Unclear Verdict = "unclear"
+	Errored Verdict = "error"
+)
+
+// Result is one asked question.
+type Result struct {
+	TestID     string        `json:"test_id"`
+	Question   string        `json:"question"`
+	Verdict    Verdict       `json:"verdict"`
+	Got        Answer        `json:"got"`
+	GotText    string        `json:"got_text,omitempty"` // the number as the agent wrote it
+	Reply      string        `json:"reply"`
+	AgentQuery string        `json:"agent_query,omitempty"`
+	Cause      string        `json:"cause,omitempty"`
+	CauseAgent string        `json:"cause_agent,omitempty"` // what the agent used
+	CauseRight string        `json:"cause_right,omitempty"` // what it should have used
+	CauseText  string        `json:"cause_detail,omitempty"`
+	Diff       []Span        `json:"diff,omitempty"` // parts of the agent's query that differ
+	OffBy      float64       `json:"off_by,omitempty"`
+	Error      string        `json:"error,omitempty"`
+	Duration   time.Duration `json:"duration_ns"`
+}
+
+// Span marks a byte range in a query.
+type Span struct {
+	Start int `json:"start"`
+	End   int `json:"end"`
+}
+
+// Counts are the totals of a run.
+type Counts struct {
+	Pass      int `json:"pass"`
+	Fail      int `json:"fail"`
+	Unclear   int `json:"unclear"`
+	Errors    int `json:"errors"`
+	GradeC    int `json:"grade_c"`
+	Conflicts int `json:"conflicts"`
+	Skipped   int `json:"skipped"`
+}
+
+// Scored is the number of tests in the score.
+func (c Counts) Scored() int { return c.Pass + c.Fail + c.Unclear }
+
+// Run is one `countermark run`, saved in .countermark/runs.
+type Run struct {
+	ID         string            `json:"id"`
+	Version    string            `json:"version"`
+	Agent      AgentInfo         `json:"agent"`
+	StartedAt  time.Time         `json:"started_at"`
+	Duration   time.Duration     `json:"duration_ns"`
+	Headline   []Grade           `json:"headline_grades"`
+	Tolerance  string            `json:"tolerance"`
+	Gate       int               `json:"gate"`
+	Score      int               `json:"score"`
+	Counts     Counts            `json:"counts"`
+	Tests      []Test            `json:"tests"`
+	Results    []Result          `json:"results"`
+	Finished   bool              `json:"finished"`
+	SourceInfo map[string]string `json:"sources,omitempty"`
+}
+
+// TruthSource reads one source of truth.
+type TruthSource interface {
+	Kind() string
+	Grade() Grade
+	Discover(ctx context.Context) (*Catalog, error)
+	Tests(ctx context.Context, cat *Catalog, opt GenOptions) ([]Test, error)
+}
+
+// QueryEngine runs queries on a platform.
+type QueryEngine interface {
+	Dialect() string
+	Compile(q Query) (string, error)
+	Execute(ctx context.Context, text string) (*ResultTable, error)
+	SampleValues(ctx context.Context, dim Dimension, n int) ([]string, error)
+}
+
+// AgentClient talks to the agent under test.
+type AgentClient interface {
+	Describe(ctx context.Context) (*AgentInfo, error)
+	Ask(ctx context.Context, question string) (*Reply, error)
+}

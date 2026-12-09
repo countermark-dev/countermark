@@ -1,0 +1,8 @@
+
+[fail] Can't reach Genie
+  Databricks said: 429 Too Many Requests
+  Genie allows a limited number of questions per minute
+  per workspace. I retried 5 times over 2 minutes.
+  -> Fix: run slower: countermark run --concurrency 1
+  -> Or: pick up later: countermark run --resume
+  88 of 140 answers saved. Nothing was lost.

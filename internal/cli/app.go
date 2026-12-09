@@ -1,0 +1,236 @@
+// Package cli is the countermark command line.
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"strings"
+	"time"
+
+	"github.com/countermark-dev/countermark/internal/config"
+	"github.com/countermark-dev/countermark/internal/platform"
+	"github.com/countermark-dev/countermark/internal/telemetry"
+	"github.com/countermark-dev/countermark/internal/ui"
+)
+
+// Exit codes, as documented at countermark.sh/docs/exit-codes.
+const (
+	ExitOK          = 0 // ran fine, score at or above the gate
+	ExitBelowGate   = 1 // score below the gate
+	ExitConfig      = 2 // config or permission problem
+	ExitUnreachable = 3 // platform or agent unreachable, or rate limited past retries
+	ExitInterrupted = 4 // interrupted; finished answers are saved
+)
+
+// Build is set by the linker for release builds.
+type Build struct {
+	Version string
+	Commit  string
+	Date    string
+}
+
+// App holds what every command shares.
+type App struct {
+	Build  Build
+	Out    io.Writer
+	Err    io.Writer
+	Stdout *os.File // for terminal detection; nil in tests
+	Stdin  *os.File // for the init wizard; nil means no prompts
+	Getenv func(string) string
+	Now    func() time.Time
+
+	// Global flags.
+	ConfigPath string
+	JSON       bool
+	NoColor    bool
+	Debug      bool
+	Quiet      bool
+
+	// Mode overrides terminal detection, for tests.
+	Mode *ui.Mode
+	// OpenBrowser opens a file in the browser; replaced in tests.
+	OpenBrowser func(path string) error
+	// CacheDir holds demo runs; empty means the user cache folder.
+	CacheDir string
+	// Telemetry is nil in tests.
+	Telemetry *telemetry.Client
+
+	event telemetry.Event
+}
+
+// ExitError carries an exit code and, usually, a three-line problem to print.
+type ExitError struct {
+	Code    int
+	Problem *ui.Problem
+	Err     error
+	// ErrCode is the short code sent with usage data: "config", "auth", "unreachable".
+	ErrCode string
+}
+
+func (e *ExitError) Error() string {
+	if e.Problem != nil {
+		return e.Problem.What
+	}
+	if e.Err != nil {
+		return e.Err.Error()
+	}
+	return fmt.Sprintf("exit %d", e.Code)
+}
+
+func (e *ExitError) Unwrap() error { return e.Err }
+
+// silent is an exit code with nothing more to print.
+func silent(code int) error { return &ExitError{Code: code} }
+
+func (a *App) mode() ui.Mode {
+	if a.Mode != nil {
+		m := *a.Mode
+		if a.NoColor {
+			m.Color = false
+		}
+		return m
+	}
+	return ui.Detect(a.Stdout, a.NoColor)
+}
+
+func (a *App) printer() ui.Printer { return ui.Printer{W: a.Out, M: a.mode()} }
+
+// say prints a line unless --quiet or --json.
+func (a *App) say(format string, args ...any) {
+	if a.Quiet || a.JSON {
+		return
+	}
+	p := a.printer()
+	if !p.M.Animate {
+		p.Raw(format, args...)
+		return
+	}
+	p.Line(format, args...)
+}
+
+// Run runs the command line and returns the exit code.
+func (a *App) Run(args []string) int {
+	if a.Getenv == nil {
+		a.Getenv = os.Getenv
+	}
+	if a.Now == nil {
+		a.Now = time.Now
+	}
+	if a.OpenBrowser == nil {
+		a.OpenBrowser = openBrowser
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+
+	start := time.Now()
+	root := a.root()
+	root.SetArgs(args)
+	root.SetOut(a.Out)
+	root.SetErr(a.Err)
+	err := root.ExecuteContext(ctx)
+
+	code := ExitOK
+	var ee *ExitError
+	switch {
+	case err == nil:
+	case errors.As(err, &ee):
+		code = ee.Code
+		a.event.ErrorCode = ee.ErrCode
+		a.printError(ee)
+	default:
+		// Flag and argument errors from cobra.
+		code = ExitConfig
+		a.event.ErrorCode = "usage"
+		a.printError(&ExitError{Code: ExitConfig, Problem: &ui.Problem{What: strings.TrimSuffix(err.Error(), "."),
+			Fixes: []ui.Fix{{Label: "Help", Text: "see the commands and flags:", Command: "countermark --help"}}}})
+	}
+
+	if a.Telemetry != nil && a.event.Command != "" {
+		a.event.RunTime = time.Since(start)
+		telemetry.Wait(a.Telemetry.Send(a.event))
+	}
+	return code
+}
+
+func (a *App) printError(e *ExitError) {
+	if e.Problem == nil && e.Err == nil {
+		return
+	}
+	p := ui.Printer{W: a.Err, M: a.mode()}
+	pr := e.Problem
+	if pr == nil {
+		pr = &ui.Problem{What: capital(e.Err.Error())}
+	}
+	if a.Debug && e.Err != nil {
+		pr.Why = append(pr.Why, "Debug: "+fmt.Sprintf("%+v", e.Err))
+	}
+	p.Blank()
+	p.Problem(*pr)
+	p.Blank()
+}
+
+func capital(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+// loadConfig reads countermark.yaml (or --config) and turns errors into problems.
+func (a *App) loadConfig() (*config.Config, error) {
+	path := a.ConfigPath
+	if path == "" {
+		path = "countermark.yaml"
+	}
+	cfg, err := config.Load(path)
+	if err == nil {
+		return cfg, nil
+	}
+	var ce *config.Error
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return nil, &ExitError{Code: ExitConfig, ErrCode: "config", Err: err, Problem: &ui.Problem{
+			What:  "No " + path + " here",
+			Why:   []string{"Countermark needs to know which agent to test."},
+			Fixes: []ui.Fix{{Label: "Fix", Text: "connect your agent:", Command: "countermark init"}, {Label: "Or", Text: "try it on sample data:", Command: "countermark demo"}},
+		}}
+	case errors.As(err, &ce):
+		where := path
+		if ce.Line > 0 {
+			where = fmt.Sprintf("%s line %d", path, ce.Line)
+		}
+		pr := &ui.Problem{What: "Problem in " + where, Why: []string{ce.What}}
+		if ce.Fix != "" {
+			pr.Fixes = []ui.Fix{{Label: "Fix", Text: ce.Fix}}
+		}
+		return nil, &ExitError{Code: ExitConfig, ErrCode: "config", Err: err, Problem: pr}
+	}
+	return nil, &ExitError{Code: ExitConfig, ErrCode: "config", Err: err}
+}
+
+// connect opens the platform in the config.
+func (a *App) connect(ctx context.Context, cfg *config.Config) (*platform.Conn, error) {
+	a.event.Platform = cfg.Agent.Kind
+	c, err := platform.Open(ctx, cfg)
+	if err == nil {
+		return c, nil
+	}
+	var ns *platform.NotSupported
+	if errors.As(err, &ns) {
+		return nil, &ExitError{Code: ExitConfig, ErrCode: "config", Err: err, Problem: &ui.Problem{
+			What: fmt.Sprintf("This build can't connect to %q agents", ns.Kind),
+			Why:  []string{"It supports: " + strings.Join(platform.Kinds(), ", ") + "."},
+			Fixes: []ui.Fix{{Label: "Fix", Text: "update countermark:", Command: "countermark self-update"},
+				{Label: "Or", Text: "check agent.kind in", Command: cfg.Path()}},
+		}}
+	}
+	return nil, &ExitError{Code: ExitUnreachable, ErrCode: "unreachable", Err: err, Problem: &ui.Problem{
+		What:  "Can't connect to the " + platform.Label(cfg.Agent.Kind),
+		Why:   []string{capital(err.Error())},
+		Fixes: []ui.Fix{{Label: "Fix", Text: "check every connection and permission:", Command: "countermark doctor"}},
+	}}
+}
