@@ -29,9 +29,36 @@ const (
 	ScopePowerBI = "https://analysis.windows.net/powerbi/api/.default"
 )
 
-// DefaultClientID is the public client azidentity uses by default for
-// device code sign-in. auth.client_id changes it.
-const DefaultClientID = "04b07795-8ddb-461a-bbee-02f9e1bf7b46"
+// DefaultClientID is Countermark's own multi-tenant public client app, used
+// for device code sign-in. auth.client_id changes it.
+const DefaultClientID = "442b8782-aad0-464a-85e5-f3ec62769dd1"
+
+// FallbackClientID is the Azure CLI's public client. doctor suggests it when
+// a tenant blocks Countermark's app or needs an admin to consent to it.
+const FallbackClientID = "04b07795-8ddb-461a-bbee-02f9e1bf7b46"
+
+// AppBlocked reports whether a sign-in failed because the tenant doesn't
+// allow the app: it needs admin consent, is blocked, or isn't known there.
+func AppBlocked(err error) bool {
+	if err == nil {
+		return false
+	}
+	s := err.Error()
+	for _, code := range []string{"AADSTS65001", "AADSTS90094", "AADSTS90099", "AADSTS50105", "AADSTS700016", "AADSTS7000112", "AADSTS65004"} {
+		if strings.Contains(s, code) {
+			return true
+		}
+	}
+	return false
+}
+
+// ClientID is the app the credential signs in with, for user sign-in.
+func (c *Credential) ClientID() string {
+	if c.user == nil {
+		return ""
+	}
+	return c.user.clientID
+}
 
 // Methods are the values of auth.method this package understands.
 var Methods = []string{"user", "service-principal", "env", "azure-cli"}
@@ -196,10 +223,11 @@ func (s Static) Token(context.Context, string) (string, error) { return string(s
 
 // userCred signs a person in with a device code, then reuses the cached account.
 type userCred struct {
-	client public.Client
-	cache  *tokenCache
-	prompt func(string)
-	tenant string
+	client   public.Client
+	cache    *tokenCache
+	prompt   func(string)
+	tenant   string
+	clientID string
 
 	mu sync.Mutex
 }
@@ -233,7 +261,7 @@ func newUser(o Options) (*userCred, error) {
 	if prompt == nil {
 		prompt = func(msg string) { fmt.Fprintln(os.Stderr, msg) }
 	}
-	return &userCred{client: c, cache: tc, prompt: prompt, tenant: tenant}, nil
+	return &userCred{client: c, cache: tc, prompt: prompt, tenant: tenant, clientID: id}, nil
 }
 
 // GetToken tries the cached account first and falls back to a device code.

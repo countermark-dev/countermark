@@ -235,3 +235,20 @@ func TestNewChecksSettings(t *testing.T) {
 		t.Fatal("static token")
 	}
 }
+
+func TestAppBlocked(t *testing.T) {
+	if !AppBlocked(errors.New("AADSTS65001: The user or administrator has not consented to use the application")) {
+		t.Fatal("consent error not seen")
+	}
+	if AppBlocked(errors.New("AADSTS50126: Error validating credentials")) || AppBlocked(nil) {
+		t.Fatal("wrong error seen as blocked")
+	}
+	c, _ := New(Options{Method: "user"})
+	if c.ClientID() != DefaultClientID {
+		t.Fatal(c.ClientID())
+	}
+	c, _ = New(Options{Method: "user", ClientID: FallbackClientID})
+	if c.ClientID() != FallbackClientID {
+		t.Fatal(c.ClientID())
+	}
+}

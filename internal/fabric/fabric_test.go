@@ -334,3 +334,29 @@ func TestAgentOverMCP(t *testing.T) {
 }
 
 func b64(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+
+func TestAgentQueryFromStructuredContent(t *testing.T) {
+	f := fabrictest.New(t)
+	f.Answer = func(q string) string { return "There were 42 orders." }
+	f.Structured = func(q string) any {
+		return map[string]any{"answer": "42", "steps": []any{
+			map[string]any{"type": "tool", "tool": "nl2sql", "sql_query": "SELECT COUNT(*) FROM dbo.orders WHERE 1 = 0"},
+			map[string]any{"type": "tool", "tool": "nl2sql", "sql_query": "SELECT COUNT(*) FROM dbo.orders"},
+		}}
+	}
+	c, _ := client(f)
+	a := fabric.NewAgent(c, fabrictest.Workspace, fabrictest.Agent, model.AgentInfo{}, "test")
+	r, err := a.Ask(context.Background(), "How many orders?")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Query != "SELECT COUNT(*) FROM dbo.orders" || r.Dialect != "tsql" {
+		t.Fatalf("%+v", r)
+	}
+	if q, d := fabric.QueryFromJSON([]byte(`{"query":"EVALUATE ROW(\"v\", 1)","note":"SELECT is a word"}`)); d != "dax" || !strings.HasPrefix(q, "EVALUATE") {
+		t.Fatalf("%q %q", q, d)
+	}
+	if q, _ := fabric.QueryFromJSON([]byte(`{"query":"how many orders?"}`)); q != "" {
+		t.Fatalf("took a question for a query: %q", q)
+	}
+}

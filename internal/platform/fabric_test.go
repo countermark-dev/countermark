@@ -287,3 +287,29 @@ func TestFabricLive(t *testing.T) {
 	}
 	t.Logf("asked %q, got %q", out.Tests[0].Question, r.Text)
 }
+
+func TestFabricViewerOnly(t *testing.T) {
+	f, _ := fakeFabric(t)
+	f.Deny["/v1/workspaces/"+fabrictest.Workspace+"/items/"+fabrictest.Agent+"/getDefinition"] = true
+	ctx := context.Background()
+	// Only auto: nothing to write questions from, and the error says why.
+	conn, _ := Open(ctx, fabricConfig(t, ""))
+	if _, err := conn.TruthSources(ctx); err == nil || !strings.Contains(err.Error(), "Contributor") {
+		t.Fatalf("got %v", err)
+	}
+	// Sources listed by hand: the definition check is a warning, the rest passes.
+	conn, _ = Open(ctx, fabricConfig(t, "sources:\n  - auto\n  - model: Sales Model\n"))
+	srcs, err := conn.TruthSources(ctx)
+	if err != nil || len(srcs) != 1 {
+		t.Fatalf("%d sources, %v", len(srcs), err)
+	}
+	for _, c := range conn.Doctor(ctx) {
+		if c.Name == "Agent definition readable" {
+			if !c.Warn || !strings.Contains(c.Why, "Contributor") || !strings.Contains(c.Fix, "- model:") {
+				t.Fatalf("%+v", c)
+			}
+		} else if !c.OK {
+			t.Errorf("%s failed: %s", c.Name, c.Detail)
+		}
+	}
+}
