@@ -1,0 +1,184 @@
+package ui
+
+import (
+	"bytes"
+	"flag"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+var update = flag.Bool("update", false, "rewrite golden files")
+
+var modes = map[string]Mode{"color": {Color: true, Animate: true, Width: 80}, "plain": Plain}
+
+// golden compares output with testdata/golden/ui/<name>.<mode>.txt.
+func golden(t *testing.T, name, mode string, got []byte) {
+	t.Helper()
+	path := filepath.Join("..", "..", "testdata", "golden", "ui", name+"."+mode+".txt")
+	if *update {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, got, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("%v (run go test ./internal/ui -update)", err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Errorf("%s.%s differs from the golden file (run with -update if this is intended)\ngot:\n%s\nwant:\n%s", name, mode, got, want)
+	}
+}
+
+func forModes(t *testing.T, name string, draw func(w *bytes.Buffer, m Mode)) {
+	for mode, m := range modes {
+		var b bytes.Buffer
+		draw(&b, m)
+		golden(t, name, mode, b.Bytes())
+	}
+}
+
+func TestHelp(t *testing.T) {
+	forModes(t, "01-help", func(w *bytes.Buffer, m Mode) { Help(w, m, "0.1.0") })
+}
+
+func TestInitFound(t *testing.T) {
+	forModes(t, "03-init-found", func(w *bytes.Buffer, m Mode) {
+		InitFound(w, m, "analyst@example.com", "Found workspace Northwind Sales, agent SalesAgent", []FoundSource{
+			{"A", "Sales semantic model", "41 measures · 18 columns"},
+			{"A", "Example queries on agent", "12 queries"},
+			{"C", "SalesLakehouse.orders", "table mode (not scored)"},
+		})
+	})
+}
+
+func TestDoctor(t *testing.T) {
+	forModes(t, "04-doctor", func(w *bytes.Buffer, m Mode) {
+		Doctor(w, m, "SalesAgent", []Check{
+			{Name: "Agent reachable", OK: true, Detail: "320 ms"},
+			{Name: "Semantic model: Read + Build", OK: true},
+			{Name: "Tenant allows executeQueries API", OK: true},
+			{Name: "Lakehouse SQL endpoint reachable", OK: true},
+			{Name: "Signed in as a service principal", Warn: true, Why: "Models with row-level security can't be queried this way.", Fix: "sign in as a user:", Command: "countermark init --auth user"},
+			{Name: "Example queries: can't read agent definition", Why: "You need Contributor on the workspace to read them.", Fix: "ask an admin, or skip them:", Command: "--skip-source examples",
+				Note: "You can still run. 12 tests from example queries will be skipped."},
+		})
+	})
+}
+
+func TestGenSteps(t *testing.T) {
+	forModes(t, "05-gen", func(w *bytes.Buffer, m Mode) {
+		clock := time.Date(2027, 1, 12, 9, 14, 0, 0, time.UTC)
+		s := NewSteps(w, m, "Writing tests for SalesAgent", "running DAX on Power BI")
+		s.now = func() time.Time { return clock }
+		s.Start("Reading the model")
+		s.Done("Reading the model", "41 measures, 4 date columns")
+		s.Start("Sampling real values")
+		s.Done("Sampling real values", "Bikes, Canada, 2025, Q3 ...")
+		s.Start("Writing questions")
+		s.Done("Writing questions", "176 questions, 3 ways each")
+		s.Start("Getting right answers")
+		clock = clock.Add(40 * time.Second)
+		s.Progress(131, 176)
+		s.Done("Getting right answers", "176 right answers")
+	})
+}
+
+func TestRunLive(t *testing.T) {
+	forModes(t, "06-run-live", func(w *bytes.Buffer, m Mode) {
+		v := NewRunView(w, m, "SalesAgent", 6, 4)
+		start := time.Date(2027, 1, 12, 9, 14, 0, 0, time.UTC)
+		v.start = start
+		v.now = func() time.Time { return start.Add(3 * time.Second) }
+		v.Add(Latest{Verdict: "pass", Question: "Orders from Canada last month", Got: "1,204"})
+		v.Add(Latest{Verdict: "fail", Question: "Gross margin for Q3", Got: "41.2%", Expected: "38.9%"})
+		v.Add(Latest{Verdict: "pass", Question: "Average order value in 2025", Got: "$198.40"})
+		v.Add(Latest{Verdict: "unclear", Question: "Top 3 products by returns", Note: "no number in reply"})
+		v.now = func() time.Time { return start.Add(6*time.Minute + 41*time.Second) }
+		v.Finish()
+	})
+}
+
+func TestResult(t *testing.T) {
+	four := 4
+	forModes(t, "07-result", func(w *bytes.Buffer, m Mode) {
+		ResultBlock(w, m, Result{
+			Agent: "SalesAgent", Score: 81, Delta: &four, Since: "Jan 27", Pass: 133, Fail: 24, Unclear: 7,
+			Causes: []Cause{
+				{11, `wrong measure (Sales Amount ≠ Revenue)`},
+				{6, "fiscal year read as calendar year"},
+				{4, `filter value ("UK" ≠ "United Kingdom")`},
+				{1, "units"},
+			},
+			GradeC: 12, Conflicts: 1, ReportPath: "./countermark-report.html", Opened: true, Gate: 75,
+			Files: []string{"countermark-report.html", "countermark-results.json", "countermark-junit.xml"},
+		})
+	})
+}
+
+func TestDiff(t *testing.T) {
+	forModes(t, "08-diff", func(w *bytes.Buffer, m Mode) {
+		fixed := []string{"Revenue for Bikes in 2025", "Revenue by country, Q4"}
+		for i := 0; i < 10; i++ {
+			fixed = append(fixed, "another fixed question")
+		}
+		Diff(w, m, DiffView{From: "Jan 27", To: "today", ScoreFrom: 81, ScoreTo: 88, Fixed: fixed,
+			Broken: []DiffBroken{{"Returns rate for Helmets this year", "2.1%", "2,100 units"}}, Unchanged: 163})
+	})
+}
+
+func TestError(t *testing.T) {
+	forModes(t, "09-error", func(w *bytes.Buffer, m Mode) {
+		p := Printer{w, m}
+		p.Blank()
+		p.Problem(Problem{
+			What: "Can't reach Genie",
+			Why: []string{"Databricks said: 429 Too Many Requests", "Genie allows a limited number of questions per minute",
+				"per workspace. I retried 5 times over 2 minutes."},
+			Fixes: []Fix{{"Fix", "run slower:", "countermark run --concurrency 1"}, {"Or", "pick up later:", "countermark run --resume"}},
+			Note:  "88 of 140 answers saved. Nothing was lost.",
+		})
+	})
+}
+
+func TestPlainHasNoEscapes(t *testing.T) {
+	var b bytes.Buffer
+	Help(&b, Plain, "0.1.0")
+	ResultBlock(&b, Plain, Result{Agent: "x", Score: 50})
+	Doctor(&b, Plain, "x", []Check{{Name: "a", OK: true}, {Name: "b", Warn: true}})
+	if strings.Contains(b.String(), "\x1b") {
+		t.Error("plain mode wrote escape codes")
+	}
+	for _, r := range b.String() {
+		if r > 127 {
+			t.Errorf("plain mode wrote %q", r)
+		}
+	}
+}
+
+func TestHelpers(t *testing.T) {
+	if got := Duration(372 * time.Second); got != "6m 12s" {
+		t.Errorf("Duration = %q", got)
+	}
+	if got := Duration(320 * time.Millisecond); got != "320 ms" {
+		t.Errorf("Duration = %q", got)
+	}
+	if got := DurationCompact(401 * time.Second); got != "6m41s" {
+		t.Errorf("DurationCompact = %q", got)
+	}
+	if got := Plain.Bar(5, 10, 10); got != "[#####-----]" {
+		t.Errorf("Bar = %q", got)
+	}
+	if got := Rich.Bar(15, 20, 20); got != "▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱" {
+		t.Errorf("Bar = %q", got)
+	}
+	if VisibleLen(Rich.Green("abc")) != 3 || Truncate("abcdef", 4) != "abc…" {
+		t.Error("VisibleLen or Truncate")
+	}
+}

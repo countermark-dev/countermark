@@ -1,0 +1,14 @@
+
+  [32m┃[0m [1mSalesAgent[0m
+  [32m┃[0m
+  [32m┃[0m Score [1m[97m81[0m / 100   [32m▲ 4 since Jan 27[0m
+  [32m┃[0m [32m✓[0m 133 pass   [31m✗[0m 24 fail   [33m?[0m 7 unclear
+
+  [1mWhy it failed[0m
+  [31m███████████[0m  11  wrong measure (Sales Amount ≠ Revenue)
+  [31m██████[0m       6   fiscal year read as calendar year
+  [31m████[0m         4   filter value ("UK" ≠ "United Kingdom")
+
+  [90mKept out of the score: 12 grade C · 1 source conflict[0m
+  → Report [34m./countermark-report.html[0m (opened)
+

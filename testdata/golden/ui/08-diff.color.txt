@@ -1,0 +1,14 @@
+
+  Jan 27 → today     81 → [1m[97m88[0m   [32m▲ 7[0m
+
+  [32m✓[0m [1mFixed (12)[0m
+    Revenue for Bikes in 2025
+    Revenue by country, Q4
+    [90m... 10 more (--all)[0m
+
+  [31m✗[0m [1mNewly broken (1)[0m
+    Returns rate for Helmets this year
+    [90mwas 2.1%   now 2,100 units[0m
+
+  [90m163 unchanged[0m
+

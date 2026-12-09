@@ -1,0 +1,499 @@
+package ui
+
+import (
+	"fmt"
+	"io"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Help is the screen for `countermark` with no arguments.
+func Help(w io.Writer, m Mode, version string) {
+	p := Printer{w, m}
+	p.Blank()
+	head := "countermark " + version + " · tests for data agents"
+	if m.Color {
+		p.Line("%s %s", m.Logo(), m.Bold(head))
+	} else {
+		p.Line("%s", head)
+	}
+	p.Blank()
+	section := func(title string, rows [][2]string) {
+		p.Line("%s", m.Bold(title))
+		for _, r := range rows {
+			p.Line("  %s%s", Pad(r[0], 22), m.Grey(r[1]))
+		}
+		p.Blank()
+	}
+	section("Start here", [][2]string{
+		{"countermark demo", "Try it on sample data (1 min)"},
+		{"countermark init", "Connect your agent and sources"},
+	})
+	section("Testing", [][2]string{
+		{"countermark doctor", "Check access and permissions"},
+		{"countermark gen", "Write the tests"},
+		{"countermark run", "Ask the agent and score it"},
+		{"countermark report", "Open or export the report"},
+		{"countermark diff", "Compare two runs"},
+	})
+	p.Line("%s", m.Bold("Other"))
+	p.Line("  %s", "telemetry · self-update · version")
+	p.Blank()
+	p.Line("%s Docs %s   %s", m.Arrow(), m.Blue("countermark.sh/docs"), m.Grey("Help on one command: countermark run --help"))
+	p.Blank()
+}
+
+// FoundSource is one source of truth init found.
+type FoundSource struct {
+	Grade  string
+	Name   string
+	Detail string
+}
+
+// InitFound is the screen after init signs in and looks around.
+func InitFound(w io.Writer, m Mode, signedInAs, found string, sources []FoundSource) {
+	p := Printer{w, m}
+	p.Blank()
+	if signedInAs != "" {
+		p.Line("%s Signed in as %s", m.Ok(), signedInAs)
+	}
+	p.Line("%s %s", m.Ok(), found)
+	p.Blank()
+	p.Line("%s", m.Bold("Sources of truth I found"))
+	for _, s := range sources {
+		p.Line("  %s %s%s", m.Grade(s.Grade), Pad(s.Name, 30), m.Grey(s.Detail))
+	}
+	p.Blank()
+}
+
+// Check is one doctor check.
+type Check struct {
+	Name    string
+	OK      bool
+	Warn    bool
+	Detail  string // "320 ms"
+	Why     string
+	Fix     string // text before the command
+	Command string
+	Note    string // what still works
+}
+
+// Doctor is the doctor screen.
+func Doctor(w io.Writer, m Mode, agent string, checks []Check) (ready, warnings, problems int) {
+	p := Printer{w, m}
+	p.Blank()
+	p.Line("Checking %s", m.Bold(agent))
+	p.Blank()
+	var notes []string
+	for _, c := range checks {
+		switch {
+		case c.OK:
+			ready++
+			p.Line("%s %s%s", m.Ok(), Pad(c.Name, 40), m.Grey(c.Detail))
+		default:
+			sym := m.FailSym()
+			if c.Warn {
+				sym = m.Warn()
+				warnings++
+			} else {
+				problems++
+			}
+			p.Line("%s %s", sym, c.Name)
+			if c.Why != "" {
+				p.Line("  %s", c.Why)
+			}
+			if c.Command != "" {
+				p.Line("  %s Fix: %s", m.Arrow(), strings.TrimSpace(c.Fix+" "+m.Blue(c.Command)))
+			}
+			if c.Note != "" {
+				notes = append(notes, c.Note)
+			}
+		}
+	}
+	p.Blank()
+	summary := fmt.Sprintf("%d ready", ready)
+	if warnings > 0 {
+		summary += fmt.Sprintf(" · %s", m.Amber(plural(warnings, "warning")))
+	}
+	if problems > 0 {
+		summary += fmt.Sprintf(" · %s", m.Red(plural(problems, "problem")))
+	}
+	p.Line("%s", summary)
+	for _, n := range notes {
+		p.Line("%s", n)
+	}
+	p.Blank()
+	return
+}
+
+func plural(n int, word string) string {
+	if n == 1 {
+		return fmt.Sprintf("%d %s", n, word)
+	}
+	return fmt.Sprintf("%d %ss", n, word)
+}
+
+// Steps draws gen's steps: one line per step, a progress bar on the current one.
+type Steps struct {
+	p       Printer
+	mu      sync.Mutex
+	current string
+	start   time.Time
+	drawn   bool
+	label   string // "running DAX on Power BI"
+	now     func() time.Time
+}
+
+// NewSteps starts the steps view with a heading.
+func NewSteps(w io.Writer, m Mode, heading, running string) *Steps {
+	s := &Steps{p: Printer{w, m}, label: running, now: time.Now}
+	if m.Color || m.Animate {
+		s.p.Blank()
+		s.p.Line("%s", m.Bold(heading))
+		s.p.Blank()
+	} else {
+		s.p.Raw("%s", strings.ToLower(heading[:1])+heading[1:])
+	}
+	return s
+}
+
+// Start begins a step.
+func (s *Steps) Start(step string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.current, s.start = step, s.now()
+}
+
+// Done finishes a step with a short summary.
+func (s *Steps) Done(step, summary string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m := s.p.M
+	s.clear()
+	if m.Color || m.Animate {
+		s.p.Line("%s %s%s", m.StepSym(), Pad(step, 24), summary)
+	} else {
+		s.p.Raw("[ok] %s: %s", strings.ToLower(step), summary)
+	}
+}
+
+// Progress redraws the current step's bar.
+func (s *Steps) Progress(done, total int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m := s.p.M
+	if !m.Animate || total == 0 {
+		return
+	}
+	s.clear()
+	left := ""
+	if done > 0 {
+		el := s.now().Sub(s.start)
+		rem := time.Duration(float64(el) / float64(done) * float64(total-done))
+		left = " · about " + Duration(rem.Round(time.Second)) + " left"
+	}
+	s.p.Line("%s %s%s %d/%d", m.StepSym(), Pad(s.current, 24), m.Bar(done, total, 20), done, total)
+	s.p.Line("  %s", m.Grey(s.label+left))
+	s.drawn = true
+}
+
+func (s *Steps) clear() {
+	if s.drawn {
+		fmt.Fprint(s.p.W, "\x1b[2A\x1b[J")
+		s.drawn = false
+	}
+}
+
+// Latest is one recent answer shown under the live run.
+type Latest struct {
+	Verdict  string // pass, fail, unclear
+	Question string
+	Got      string
+	Expected string
+	Note     string
+}
+
+// RunView draws the live run.
+type RunView struct {
+	p                   Printer
+	mu                  sync.Mutex
+	total, conc         int
+	pass, fail, unclear int
+	start               time.Time
+	latest              []Latest
+	lines               int
+	now                 func() time.Time
+	agent               string
+}
+
+// NewRunView starts the live view of a run.
+func NewRunView(w io.Writer, m Mode, agent string, total, concurrency int) *RunView {
+	v := &RunView{p: Printer{w, m}, total: total, conc: concurrency, start: time.Now(), now: time.Now, agent: agent}
+	if m.Animate {
+		v.p.Blank()
+		v.p.Line("Asking %s %d questions · %d at a time", m.Bold(agent), total, concurrency)
+		v.p.Blank()
+	} else {
+		v.p.Raw("[....] asking %d questions", total)
+	}
+	return v
+}
+
+// Add records one answer and redraws.
+func (v *RunView) Add(l Latest) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	switch l.Verdict {
+	case "pass":
+		v.pass++
+	case "fail":
+		v.fail++
+	default:
+		v.unclear++
+	}
+	v.latest = append(v.latest, l)
+	if len(v.latest) > 4 {
+		v.latest = v.latest[len(v.latest)-4:]
+	}
+	if v.p.M.Animate {
+		v.draw()
+	}
+}
+
+func (v *RunView) draw() {
+	m := v.p.M
+	if v.lines > 0 {
+		fmt.Fprintf(v.p.W, "\x1b[%dA\x1b[J", v.lines)
+	}
+	done := v.pass + v.fail + v.unclear
+	el := v.now().Sub(v.start)
+	left := ""
+	if done > 0 && done < v.total {
+		rem := time.Duration(float64(el) / float64(done) * float64(v.total-done))
+		left = " · about " + Duration(rem.Round(time.Second)) + " left"
+	}
+	n := 0
+	line := func(format string, a ...any) { v.p.Line(format, a...); n++ }
+	line("%s %d/%d   %s%s", m.Bar(done, v.total, 20), done, v.total, Duration(el.Round(time.Second)), m.Grey(left))
+	waiting := v.total - done
+	line("%s %d  %s %d  %s %d%s", m.Ok(), v.pass, m.FailSym(), v.fail, m.Unclear(), v.unclear, m.Grey(fmt.Sprintf(" · %d waiting", waiting)))
+	v.p.Blank()
+	n++
+	line("%s", m.Grey("latest"))
+	for _, l := range v.latest {
+		line("%s", latestLine(m, l))
+	}
+	v.lines = n
+}
+
+func latestLine(m Mode, l Latest) string {
+	sym := m.Ok()
+	switch l.Verdict {
+	case "fail":
+		sym = m.FailSym()
+	case "unclear":
+		sym = m.Unclear()
+	}
+	q := Pad(Truncate(l.Question, 36), 37)
+	switch l.Verdict {
+	case "fail":
+		return fmt.Sprintf("%s %s%s  %s", sym, q, l.Got, m.Grey("expected "+l.Expected))
+	case "unclear":
+		return fmt.Sprintf("%s %s%s", sym, q, m.Grey(l.Note))
+	}
+	return fmt.Sprintf("%s %s%s", sym, q, l.Got)
+}
+
+// Finish clears the live lines and prints how long it took.
+func (v *RunView) Finish() time.Duration {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	el := v.now().Sub(v.start)
+	if v.p.M.Animate {
+		if v.lines > 0 {
+			fmt.Fprintf(v.p.W, "\x1b[%dA\x1b[J", v.lines)
+			v.lines = 0
+		}
+	} else {
+		v.p.Raw("[ok] done in %s", DurationCompact(el))
+	}
+	return el
+}
+
+// Cause is one row of "Why it failed".
+type Cause struct {
+	Count int
+	Text  string
+}
+
+// Result is the result block at the end of a run.
+type Result struct {
+	Agent      string
+	Score      int
+	Delta      *int // change since the last run
+	Since      string
+	Pass       int
+	Fail       int
+	Unclear    int
+	Causes     []Cause
+	GradeC     int
+	Conflicts  int
+	Skipped    int
+	ReportPath string
+	Opened     bool
+	Gate       int
+	Files      []string // plain mode: every file written
+}
+
+// ResultBlock draws the result. The green bar on the left marks it, and it's
+// the only block like it in the whole CLI.
+func ResultBlock(w io.Writer, m Mode, r Result) {
+	p := Printer{w, m}
+	if !m.Color && !m.Animate {
+		resultPlain(p, r)
+		return
+	}
+	bar := m.Green("┃")
+	if !m.Color {
+		bar = "|"
+	}
+	p.Blank()
+	p.Line("%s %s", bar, m.Bold(r.Agent))
+	p.Line("%s", bar)
+	delta := ""
+	if r.Delta != nil {
+		d := *r.Delta
+		switch {
+		case d > 0:
+			delta = "   " + m.Green(fmt.Sprintf("▲ %d since %s", d, r.Since))
+		case d < 0:
+			delta = "   " + m.Red(fmt.Sprintf("▼ %d since %s", -d, r.Since))
+		default:
+			delta = "   " + m.Grey("no change since "+r.Since)
+		}
+		if !m.Color {
+			delta = strings.NewReplacer("▲", "up", "▼", "down").Replace(delta)
+		}
+	}
+	p.Line("%s Score %s / 100%s", bar, m.Number(fmt.Sprint(r.Score)), delta)
+	p.Line("%s %s %d pass   %s %d fail   %s %d unclear", bar, m.Ok(), r.Pass, m.FailSym(), r.Fail, m.Unclear(), r.Unclear)
+	if len(r.Causes) > 0 {
+		p.Blank()
+		p.Line("%s", m.Bold("Why it failed"))
+		top := r.Causes
+		if len(top) > 3 {
+			top = top[:3]
+		}
+		maxC := top[0].Count
+		for _, c := range top {
+			n := c.Count * 11 / max(maxC, 1)
+			if n < 1 {
+				n = 1
+			}
+			block := strings.Repeat("█", n)
+			if !m.Color {
+				block = strings.Repeat("#", n)
+			}
+			p.Line("%s %s %s", Pad(m.Red(block), 12), Pad(fmt.Sprint(c.Count), 3), c.Text)
+		}
+	}
+	p.Blank()
+	var kept []string
+	if r.GradeC > 0 {
+		kept = append(kept, fmt.Sprintf("%d grade C", r.GradeC))
+	}
+	if r.Conflicts > 0 {
+		kept = append(kept, plural(r.Conflicts, "source conflict"))
+	}
+	if r.Skipped > 0 {
+		kept = append(kept, fmt.Sprintf("%d skipped", r.Skipped))
+	}
+	if len(kept) > 0 {
+		p.Line("%s", m.Grey("Kept out of the score: "+strings.Join(kept, " · ")))
+	}
+	if r.ReportPath != "" {
+		opened := ""
+		if r.Opened {
+			opened = " (opened)"
+		}
+		p.Line("%s Report %s%s", m.Arrow(), m.Blue(r.ReportPath), opened)
+	}
+	p.Blank()
+}
+
+func resultPlain(p Printer, r Result) {
+	p.Raw("score=%d pass=%d fail=%d unclear=%d gate=%d", r.Score, r.Pass, r.Fail, r.Unclear, r.Gate)
+	if r.Gate > 0 {
+		if r.Score >= r.Gate {
+			p.Raw("[ok] score %d is above gate %d", r.Score, r.Gate)
+		} else {
+			p.Raw("[fail] score %d is below gate %d", r.Score, r.Gate)
+		}
+	}
+	for _, f := range r.Files {
+		p.Raw("wrote %s", f)
+	}
+}
+
+// DiffView is the diff screen.
+type DiffView struct {
+	From, To  string // "Jan 27", "today"
+	ScoreFrom int
+	ScoreTo   int
+	Fixed     []string
+	Broken    []DiffBroken
+	Unchanged int
+	All       bool
+}
+
+// DiffBroken is a test that passed before and fails now.
+type DiffBroken struct {
+	Question string
+	Was, Now string
+}
+
+// Diff draws the diff screen.
+func Diff(w io.Writer, m Mode, d DiffView) {
+	p := Printer{w, m}
+	p.Blank()
+	delta := d.ScoreTo - d.ScoreFrom
+	arrow := ""
+	switch {
+	case delta > 0:
+		arrow = m.Green(fmt.Sprintf("▲ %d", delta))
+	case delta < 0:
+		arrow = m.Red(fmt.Sprintf("▼ %d", -delta))
+	default:
+		arrow = m.Grey("no change")
+	}
+	if !m.Color {
+		arrow = strings.NewReplacer("▲", "up", "▼", "down").Replace(arrow)
+	}
+	p.Line("%s %s %s     %d %s %s   %s", d.From, m.Arrow(), d.To, d.ScoreFrom, m.Arrow(), m.Number(fmt.Sprint(d.ScoreTo)), arrow)
+	p.Blank()
+	if len(d.Fixed) > 0 {
+		p.Line("%s %s", m.Ok(), m.Bold(fmt.Sprintf("Fixed (%d)", len(d.Fixed))))
+		show := d.Fixed
+		if !d.All && len(show) > 2 {
+			show = show[:2]
+		}
+		for _, q := range show {
+			p.Line("  %s", q)
+		}
+		if len(show) < len(d.Fixed) {
+			p.Line("  %s", m.Grey(fmt.Sprintf("... %d more (--all)", len(d.Fixed)-len(show))))
+		}
+		p.Blank()
+	}
+	if len(d.Broken) > 0 {
+		p.Line("%s %s", m.FailSym(), m.Bold(fmt.Sprintf("Newly broken (%d)", len(d.Broken))))
+		for _, b := range d.Broken {
+			p.Line("  %s", b.Question)
+			p.Line("  %s", m.Grey(fmt.Sprintf("was %s   now %s", b.Was, b.Now)))
+		}
+		p.Blank()
+	}
+	p.Line("%s", m.Grey(fmt.Sprintf("%d unchanged", d.Unchanged)))
+	p.Blank()
+}

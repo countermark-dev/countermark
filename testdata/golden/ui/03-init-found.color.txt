@@ -1,0 +1,9 @@
+
+  [32m✓[0m Signed in as analyst@example.com
+  [32m✓[0m Found workspace Northwind Sales, agent SalesAgent
+
+  [1mSources of truth I found[0m
+    [42;30m A [0m Sales semantic model          [90m41 measures · 18 columns[0m
+    [42;30m A [0m Example queries on agent      [90m12 queries[0m
+    [43;30m C [0m SalesLakehouse.orders         [90mtable mode (not scored)[0m
+
