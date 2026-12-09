@@ -299,3 +299,51 @@ func TestGenieSpaceKey(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestGenieSharedMeasureNames: two metric views both have Revenue. Each
+// gets its own questions, which name the view, run on the right view, and
+// aren't taken for conflicts.
+func TestGenieSharedMeasureNames(t *testing.T) {
+	f := fakeGenie(t)
+	ctx := context.Background()
+	conn, err := Open(ctx, genieConfig(t, f, "sources:\n  - metric_view: main.sales.orders_mv\n  - metric_view: main.finance.revenue_mv\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srcs, err := conn.TruthSources(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := genTests(t, conn, srcs, 200)
+	perView := map[string]int{}
+	for _, tt := range out.Tests {
+		if tt.MeasureName() != "Revenue" {
+			continue
+		}
+		if tt.Status == model.StatusConflict {
+			t.Errorf("taken for a conflict: %q", tt.Question)
+		}
+		view := strings.TrimPrefix(tt.Source, "metric-view:")
+		perView[view]++
+		short := view[strings.LastIndex(view, ".")+1:]
+		if !strings.Contains(tt.Question, "("+short+")") {
+			t.Errorf("question doesn't name its view: %q", tt.Question)
+		}
+		if tt.Notes != "metric view "+view {
+			t.Errorf("notes %q", tt.Notes)
+		}
+		want := "FROM `main`.`" + strings.Split(view, ".")[1] + "`.`" + short + "`"
+		if !strings.Contains(tt.QueryText, want) {
+			t.Errorf("%q ran on the wrong view:\n%s", tt.Question, tt.QueryText)
+		}
+	}
+	if perView["main.sales.orders_mv"] == 0 || perView["main.finance.revenue_mv"] == 0 {
+		t.Fatalf("Revenue questions per view: %v", perView)
+	}
+	// A measure only one view has keeps its plain name.
+	for _, tt := range out.Tests {
+		if tt.MeasureName() == "Orders" && strings.Contains(tt.Question, "(orders_mv)") {
+			t.Fatalf("qualified a measure no other view has: %q", tt.Question)
+		}
+	}
+}
