@@ -199,7 +199,7 @@ func askOne(ctx context.Context, agent model.AgentClient, t model.Test, opt Opti
 			return model.Result{}, retries, err
 		}
 	}
-	return model.Result{}, retries, fmt.Errorf("%w: %v", ErrGaveUp, lastErr)
+	return model.Result{}, retries, fmt.Errorf("%w: %w", ErrGaveUp, lastErr)
 }
 
 func tolFor(t model.Test, def score.Tolerance) score.Tolerance {

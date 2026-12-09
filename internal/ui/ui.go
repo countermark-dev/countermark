@@ -92,7 +92,7 @@ func (m Mode) Bold(s string) string { return m.paint(bold, s) }
 // Number is bold white: the one number that matters.
 func (m Mode) Number(s string) string { return m.paint(bold+white, s) }
 
-// Symbols, with their plain fallbacks.
+// Ok is the pass symbol. Each symbol below has a plain fallback.
 func (m Mode) Ok() string {
 	if m.Color {
 		return m.Green("✓")

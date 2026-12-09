@@ -230,7 +230,7 @@ func (a *App) doctorCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			defer conn.Close()
+			defer func() { _ = conn.Close() }()
 			var checks []platform.Check
 			if conn.Doctor != nil {
 				checks = conn.Doctor(ctx)

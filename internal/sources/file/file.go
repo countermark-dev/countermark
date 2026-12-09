@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -89,7 +90,7 @@ func (s *Source) Read() ([]Row, error) {
 		return readXLSX(f)
 	case ".yaml", ".yml":
 		var rows []Row
-		if err := yaml.NewDecoder(f).Decode(&rows); err != nil && err != io.EOF {
+		if err := yaml.NewDecoder(f).Decode(&rows); err != nil && !errors.Is(err, io.EOF) {
 			return nil, fmt.Errorf("%s doesn't parse as YAML: %w", s.Path, err)
 		}
 		return number(rows), nil

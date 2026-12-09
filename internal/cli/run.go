@@ -50,7 +50,7 @@ func (a *App) runCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			defer conn.Close()
+			defer func() { _ = conn.Close() }()
 
 			st := store{dir: RunsDir}
 			var prior []model.Result

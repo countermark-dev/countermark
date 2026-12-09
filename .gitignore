@@ -1,0 +1,15 @@
+# Build output
+/bin/
+/dist/
+/cm
+/cm-demo
+*.exe
+coverage.out
+
+# What countermark writes when you run it here
+/countermark-*.html
+/countermark-*.svg
+/countermark-*.json
+/countermark-*.xml
+/countermark-*.md
+.countermark/

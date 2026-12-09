@@ -34,7 +34,7 @@ func (a *App) genCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			defer conn.Close()
+			defer func() { _ = conn.Close() }()
 
 			opt := model.GenOptions{Max: cfg.Gen.Max, Phrasings: cfg.Gen.Phrasings, Seed: *cfg.Gen.Seed, Now: conn.Now}
 			if conn.Options != nil {

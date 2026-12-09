@@ -174,7 +174,7 @@ func (d *Duration) UnmarshalYAML(n *yaml.Node) error {
 }
 
 // MarshalYAML writes "60s".
-func (d Duration) MarshalYAML() (any, error) { return d.Duration.String(), nil }
+func (d Duration) MarshalYAML() (any, error) { return d.String(), nil }
 
 // IsZero lets omitempty drop it.
 func (d Duration) IsZero() bool { return d.Duration == 0 }

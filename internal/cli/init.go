@@ -25,8 +25,6 @@ var agentChoices = []struct{ Kind, Label, Location string }{
 	{config.KindDemo, "Sample agent (no account needed)", ""},
 }
 
-var authChoices = []string{"user", "service-principal", "keypair", "token", "oauth", "env"}
-
 func (a *App) initCmd() *cobra.Command {
 	var kind, name, location, auth string
 	var sources []string
@@ -137,7 +135,7 @@ func (a *App) afterInit(cmd *cobra.Command, cfg *config.Config, path string) {
 		p.Blank()
 		return
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	var found []ui.FoundSource
 	for _, s := range conn.Sources {
 		kind := labelKind(s)

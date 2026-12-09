@@ -54,7 +54,7 @@ var magnitudes = []magnitude{
 // locales: 1,234.5  1.234,5  1 234,5  1'234.5  1234.5  .48
 // Plain spaces aren't accepted as separators: "top 3 100 orders" must not read as 3100.
 // Indian grouping (1,20,000) is tried first.
-var numCore = regexp.MustCompile("^(?:\\d{1,2}(?:,\\d{2})+,\\d{3}(?:\\.\\d+)?|\\d{1,3}(?:(?:,|\\.|'|’| | | )\\d{3})+(?:[.,]\\d+)?|\\d+(?:[.,]\\d+)?|[.,]\\d+)")
+var numCore = regexp.MustCompile(`^(?:\d{1,2}(?:,\d{2})+,\d{3}(?:\.\d+)?|\d{1,3}(?:(?:,|\.|'|’| | | )\d{3})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?|[.,]\d+)`)
 
 // Extract finds every number in text, in order.
 func Extract(text string) []Number {

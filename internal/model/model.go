@@ -264,7 +264,7 @@ type Test struct {
 	SourceHash string `json:"source_hash,omitempty" yaml:"source_hash,omitempty"`
 }
 
-// Measure returns the measure the test is about, if any.
+// MeasureName returns the measure the test is about, if any.
 func (t Test) MeasureName() string {
 	if t.Query != nil {
 		return t.Query.Measure

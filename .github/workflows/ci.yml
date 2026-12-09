@@ -1,0 +1,94 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      DO_NOT_TRACK: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Build
+        run: go build ./...
+
+      - name: Test
+        run: go test -race -count=1 -coverprofile=coverage.out ./...
+
+      - name: Coverage of the core packages
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          fail=0
+          for p in score gen config report; do
+            pct=$(go test -count=1 -coverpkg=./internal/$p -cover ./internal/$p ./internal/demo 2>/dev/null \
+              | grep -o "coverage: [0-9.]*% of statements in ./internal/$p" | head -1 | grep -o '[0-9.]*%' | tr -d %)
+            echo "internal/$p: ${pct}%"
+            if [ -z "$pct" ] || [ "$(printf '%.0f' "$pct")" -lt 80 ]; then fail=1; fi
+          done
+          exit $fail
+
+      - name: Start time of countermark --help
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          go build -o cm ./cmd/countermark
+          ls -l cm
+          ./cm --help > /dev/null
+          start=$(date +%s%N); for i in 1 2 3 4 5; do ./cm --help > /dev/null; done; end=$(date +%s%N)
+          ms=$(( (end - start) / 5000000 ))
+          echo "countermark --help: ${ms} ms on average"
+          [ "$ms" -lt 100 ]
+
+      - name: Demo end to end
+        shell: bash
+        run: |
+          go build -o cm-demo${{ runner.os == 'Windows' && '.exe' || '' }} ./cmd/countermark
+          mkdir -p demo-out && cd demo-out
+          ../cm-demo --no-color demo --no-open | tee out.txt
+          tail -1 out.txt | grep -qx "score=77 pass=37 fail=8 unclear=3 gate=0"
+          test -s countermark-demo-report.html
+
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.16.0
+
+      - name: go mod tidy changes nothing
+        run: |
+          go mod tidy
+          git diff --exit-code go.mod go.sum
