@@ -219,3 +219,16 @@ func TestDescribe(t *testing.T) {
 		t.Error("NormQuestion")
 	}
 }
+
+func TestArticles(t *testing.T) {
+	out := generate(t, nil, demo.Options(demo.Quick))
+	for _, tt := range out.Tests {
+		for _, q := range append([]string{tt.Question}, tt.Phrasings...) {
+			for _, name := range []string{"United Kingdom", "United States"} {
+				if i := strings.Index(q, name); i >= 0 && !strings.HasSuffix(q[:i], "the ") && !strings.HasSuffix(strings.TrimSpace(q[:i]), ",") && i > 0 && strings.HasSuffix(q[:i], "in ") {
+					t.Errorf("%s: %q needs \"the\"", tt.ID, q)
+				}
+			}
+		}
+	}
+}

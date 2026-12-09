@@ -144,7 +144,7 @@ func candidates(cat *model.Catalog, kind string, opt model.GenOptions) []candida
 				for _, v := range opt.Values[d.Ref()] {
 					for _, y := range years {
 						out = append(out, candidate{kind: kind, measure: m, period: yearPeriod(y),
-							filter: &filterPhrase{value: v, long: prepFor(d) + " " + v},
+							filter: &filterPhrase{value: v, long: prepFor(d) + " " + withArticle(v)},
 							query:  model.Query{Measure: m.Name, Filters: map[string]string{d.Ref(): v, yearRef: y}}})
 					}
 				}
@@ -320,6 +320,13 @@ func (c candidate) phrasings() []string {
 	switch c.kind {
 	case KindSingle, KindFiscal, KindRelative:
 		if isCount {
+			if thing, ok := strings.CutSuffix(m, " sold"); ok {
+				return []string{
+					fmt.Sprintf("How many %s did we sell %s?", thing, p),
+					fmt.Sprintf("%s %s?", capFirst(m), ps),
+					fmt.Sprintf("how many %s %s", m, p),
+				}
+			}
 			return []string{
 				fmt.Sprintf("How many %s did we have %s?", m, p),
 				fmt.Sprintf("%s %s?", capFirst(m), ps),
@@ -327,7 +334,7 @@ func (c candidate) phrasings() []string {
 			}
 		}
 		return []string{
-			fmt.Sprintf("What was %s %s?", m, p),
+			fmt.Sprintf("What was %s %s?", the(m), p),
 			fmt.Sprintf("%s %s?", capFirst(m), ps),
 			fmt.Sprintf("what's our %s %s", m, p),
 		}
@@ -341,15 +348,15 @@ func (c candidate) phrasings() []string {
 			}
 		}
 		return []string{
-			fmt.Sprintf("What was %s %s %s?", m, f, p),
+			fmt.Sprintf("What was %s %s %s?", the(m), f, p),
 			fmt.Sprintf("%s %s %s?", ps, v, m),
 			fmt.Sprintf("what's %s %s %s", m, f, p),
 		}
 	case KindChange:
 		return []string{
-			fmt.Sprintf("How much did %s change %s compared with %s?", m, p, c.from),
+			fmt.Sprintf("How much did %s change %s compared with %s?", changeSubject(m, isCount), p, c.from),
 			fmt.Sprintf("%s change, %s to %s?", capFirst(m), c.from, ps),
-			fmt.Sprintf("is %s up or down %s vs %s, and by how much", m, p, c.from),
+			fmt.Sprintf("is %s up or down %s vs %s, and by how much", changeSubject(m, isCount), p, c.from),
 		}
 	case KindTop:
 		return []string{
@@ -451,4 +458,46 @@ func TableTests(cat *model.Catalog, source string, max int) []model.Test {
 // SortForFile orders tests for the test file: by ID.
 func SortForFile(tests []model.Test) {
 	sort.SliceStable(tests, func(i, j int) bool { return tests[i].ID < tests[j].ID })
+}
+
+// withArticle adds "the" to names that take it in English: "the United
+// Kingdom", "the Netherlands". Other values are left as they are.
+func withArticle(v string) string {
+	lower := strings.ToLower(v)
+	if strings.HasPrefix(lower, "the ") {
+		return v
+	}
+	if strings.HasPrefix(lower, "united ") {
+		return "the " + v
+	}
+	for _, s := range []string{" republic", " kingdom", " islands", " emirates", " states"} {
+		if strings.HasSuffix(lower, s) {
+			return "the " + v
+		}
+	}
+	switch lower {
+	case "netherlands", "philippines", "bahamas", "gambia", "maldives", "seychelles", "uk", "us", "usa", "uae":
+		return "the " + v
+	}
+	return v
+}
+
+// massNouns read well without "the": "What was revenue in 2025?".
+var massNouns = map[string]bool{"revenue": true, "profit": true, "cost": true, "costs": true, "income": true, "spend": true, "sales": true}
+
+// the puts "the" before a measure name unless it reads well without:
+// "the average order value", but "revenue".
+func the(m string) string {
+	if massNouns[strings.ToLower(m)] || strings.HasPrefix(strings.ToLower(m), "the ") {
+		return m
+	}
+	return "the " + m
+}
+
+// changeSubject is what changed: "the number of customers", "the average order value".
+func changeSubject(m string, isCount bool) string {
+	if isCount {
+		return "the number of " + m
+	}
+	return the(m)
 }
