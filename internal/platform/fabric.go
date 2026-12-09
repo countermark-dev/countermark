@@ -193,8 +193,12 @@ func fabricDoctor(ctx context.Context, s *fabric.Session, cred *entra.Credential
 	// Sign-in.
 	if cred != nil {
 		if _, err := cred.Token(ctx, entra.ScopeFabric); err != nil {
-			add(Check{Name: "Signed in to Microsoft Entra ID", Code: "auth", Detail: err.Error(),
-				Fix: signInFix(cred.Method())})
+			c := Check{Name: "Signed in to Microsoft Entra ID", Code: "auth", Detail: err.Error(), Fix: signInFix(cred.Method())}
+			if cred.Method() == "user" && entra.AppBlocked(err) && cred.ClientID() == entra.DefaultClientID {
+				c.Why = "Your tenant doesn't allow the Countermark app yet: an admin has to consent to it, or it's blocked."
+				c.Fix = "Ask an admin to consent to Countermark, or sign in through the Azure CLI's app: set auth.client_id: " + entra.FallbackClientID
+			}
+			add(c)
 			return out
 		}
 		add(Check{Name: "Signed in to Microsoft Entra ID", OK: true, Detail: "auth.method " + cred.Method()})
@@ -233,9 +237,14 @@ func fabricDoctor(ctx context.Context, s *fabric.Session, cred *entra.Credential
 	def, err := s.Definition(ctx)
 	switch {
 	case err != nil && fabric.IsStatus(err, http.StatusForbidden, http.StatusUnauthorized):
-		add(Check{Name: "Agent definition readable", Code: "permission", Detail: err.Error(),
-			Why: "Reading an item's definition needs read and write permission on it.",
-			Fix: "Ask a workspace admin for the Contributor role (or higher) on " + w.DisplayName + ", or name the model and lakehouse in sources: instead of auto."})
+		c := Check{Name: "Agent definition readable", Code: "permission", Detail: err.Error(),
+			Why: "Auto-discovery reads the agent's definition, which needs the Contributor role; without it, list the sources by hand.",
+			Fix: "Ask for Contributor on " + w.DisplayName + ", or add `- model: <semantic model>` and `- tables: <lakehouse>` under sources: in countermark.yaml."}
+		if len(s.S.Models)+len(s.S.Tables) > 0 {
+			c.Warn = true
+			c.Detail = "using the sources listed by hand; example queries can't be read"
+		}
+		add(c)
 	case err != nil:
 		add(apiCheck("Agent definition readable", err, ""))
 	default:
@@ -250,7 +259,10 @@ func fabricDoctor(ctx context.Context, s *fabric.Session, cred *entra.Credential
 		add(Check{Name: "Agent definition readable", OK: true, Detail: d})
 	}
 	if _, err := s.Build(ctx); err != nil {
-		add(apiCheck("Sources found", err, ""))
+		var dd *fabric.DefinitionDenied
+		if !errors.As(err, &dd) {
+			add(apiCheck("Sources found", err, ""))
+		}
 		return out
 	}
 	for _, m := range s.Models() {
