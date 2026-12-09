@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/countermark-dev/countermark/internal/platform"
+	"github.com/countermark-dev/countermark/internal/snowflake"
 	"github.com/countermark-dev/countermark/internal/ui"
 )
 
@@ -31,6 +32,9 @@ func (a *App) root() *cobra.Command {
 				return nil
 			}
 			a.event.Command = cmd.Name()
+			if a.Build.Version != "" {
+				snowflake.UserAgent = "countermark/" + a.Build.Version
+			}
 			platform.DebugLog, platform.DebugFull = nil, false
 			switch a.Debug {
 			case "":
