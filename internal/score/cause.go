@@ -136,8 +136,10 @@ func lowerFirst(s string) string {
 	return string(r)
 }
 
-// Explain labels the cause of a failed result by comparing queries, then numbers.
-func ExplainFailure(t model.Test, expectedQuery string, res model.Result) Cause {
+// ExplainFailure labels the cause of a failed result by comparing queries, then numbers.
+// measures maps measure names to their definitions, when known, so a measure
+// reference can be compared with what the agent wrote out by hand.
+func ExplainFailure(t model.Test, expectedQuery string, res model.Result, measures map[string]string) Cause {
 	if strings.TrimSpace(res.AgentQuery) == "" || strings.TrimSpace(expectedQuery) == "" {
 		return Cause{Key: CauseUnknown}
 	}
@@ -147,6 +149,19 @@ func ExplainFailure(t model.Test, expectedQuery string, res model.Result) Cause 
 	// The measure or aggregation.
 	if !sameStrings(exp.aggKeys(), got.aggKeys()) {
 		e, g := exp.firstAgg(), got.firstAgg()
+		// Look inside a measure's definition: [Customers] is DISTINCTCOUNT(Sales[CustomerKey]).
+		inner := e
+		if def, ok := measures[e.arg]; ok && e.fn == "measure" {
+			if d := features(def).firstAgg(); d.fn != "" {
+				inner = d
+				if d.key() == g.key() {
+					inner = agg{} // the agent wrote the definition out: same measure
+				}
+			}
+		}
+		if inner.fn == "distinctcount" && (g.fn == "count" || g.fn == "countrows") && sameColumn(inner.arg, g.arg) {
+			return Cause{Key: CauseDoubleCount, Agent: g.display(), Right: e.display(), Spans: []model.Span{g.span}}
+		}
 		if e.fn == "distinctcount" && (g.fn == "count" || g.fn == "countrows") {
 			return Cause{Key: CauseDoubleCount, Agent: g.display(), Right: e.display(), Spans: []model.Span{g.span}}
 		}
@@ -209,6 +224,8 @@ func isRate(t model.Test, a agg) bool {
 }
 
 func isFiscalCol(col string) bool { return strings.Contains(col, "fiscal") }
+
+func sameColumn(a, b string) bool { return normCol(a) == normCol(b) }
 
 func sameStrings(a, b []string) bool {
 	if len(a) != len(b) {
