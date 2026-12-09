@@ -91,11 +91,39 @@ func fabricCredential(cfg *config.Config) (*entra.Credential, error) {
 		o.CacheDir = filepath.Join(dir, "countermark")
 	}
 	o.Prompt = func(msg string) { fmt.Fprintln(os.Stderr, msg) }
+	o.Consent = askConsent
 	return entra.New(o)
 }
 
+// ConsentAsk shows why a write permission is needed and says whether to go
+// on. The CLI sets it when it can ask; nil shows the message and goes on.
+var ConsentAsk func(msg string) bool
+
+// ConsentMessage explains a write scope before Microsoft's sign-in asks for it.
+func ConsentMessage(scope string) string {
+	what, perm := "an agent's setup", "Item.ReadWrite.All"
+	if scope == entra.ScopeModelDefinition {
+		what, perm = "a semantic model's setup", "SemanticModel.ReadWrite.All"
+	}
+	return fmt.Sprintf("Microsoft's API for reading %s needs this permission (%s). Countermark only reads. "+
+		"Skip it and name your sources by hand: --source model=... --source tables=...", what, perm)
+}
+
+func askConsent(scope string) error {
+	msg := ConsentMessage(scope)
+	if ConsentAsk == nil {
+		fmt.Fprintln(os.Stderr, msg)
+		return nil
+	}
+	if !ConsentAsk(msg) {
+		return entra.ErrConsentDeclined
+	}
+	return nil
+}
+
 func fabricSettings(cfg *config.Config) (fabric.Settings, []model.TruthSource, error) {
-	s := fabric.Settings{Workspace: cfg.Agent.Workspace, Agent: cfg.Agent.Name, Impersonate: cfg.Agent.String("impersonate"), Version: FabricEnv.Version}
+	s := fabric.Settings{Workspace: cfg.Agent.Workspace, Agent: cfg.Agent.Name, Impersonate: cfg.Agent.String("impersonate"), Version: FabricEnv.Version,
+		NoDiscovery: strings.EqualFold(cfg.Agent.String("discovery"), "false")}
 	var files []model.TruthSource
 	for _, src := range cfg.Sources {
 		switch {
@@ -110,6 +138,23 @@ func fabricSettings(cfg *config.Config) (fabric.Settings, []model.TruthSource, e
 			ref := fabric.ModelRef{Name: fmt.Sprint(src.Value)}
 			if v, ok := src.Settings["workspace"]; ok {
 				ref.Workspace = fmt.Sprint(v)
+			}
+			switch v := src.Settings["measures"].(type) {
+			case []string:
+				ref.Measures = append(ref.Measures, v...)
+			case []any:
+				for _, m := range v {
+					ref.Measures = append(ref.Measures, fmt.Sprint(m))
+				}
+			case string:
+				for _, m := range strings.Split(v, ",") {
+					if m = strings.TrimSpace(m); m != "" {
+						ref.Measures = append(ref.Measures, m)
+					}
+				}
+			case nil:
+			default:
+				return s, nil, &config.Error{What: fmt.Sprintf("measures for model %s isn't a list", ref.Name), Fix: "write it like measures: [Revenue, Orders]"}
 			}
 			if v, ok := src.Settings["fiscal_start_month"]; ok {
 				n, err := strconv.Atoi(fmt.Sprint(v))
@@ -240,6 +285,11 @@ func fabricDoctor(ctx context.Context, s *fabric.Session, cred *entra.Credential
 	}
 	def, err := s.Definition(ctx)
 	switch {
+	case errors.Is(err, fabric.ErrDiscoveryOff):
+		add(Check{Name: "Agent definition readable", OK: true, Detail: "not read: discovery is off, sources are named by hand"})
+	case errors.Is(err, entra.ErrConsentDeclined):
+		add(Check{Name: "Agent definition readable", Warn: true, Detail: "not read: the permission it needs wasn't granted",
+			Fix: "Name the sources by hand in sources:, or set agent.discovery: false so it isn't asked again."})
 	case err != nil && fabric.IsStatus(err, http.StatusForbidden, http.StatusUnauthorized):
 		c := Check{Name: "Agent definition readable", Code: "permission", Detail: err.Error(),
 			Why: "Auto-discovery reads the agent's definition, which needs the Contributor role; without it, list the sources by hand.",
@@ -271,10 +321,18 @@ func fabricDoctor(ctx context.Context, s *fabric.Session, cred *entra.Credential
 	}
 	for _, m := range s.Models() {
 		name := "Model " + m.Name
-		if _, err := s.ReadModel(ctx, m.ID); err != nil {
-			add(apiCheck(name+" definition readable", err, "Reading a model's definition needs write permission on it (Contributor or higher)."))
+		if cat, err := s.ReadModel(ctx, m.ID); err != nil {
+			add(apiCheck(name+" read", err, "Reading a model's definition needs write permission on it (Contributor or higher). Without it, name its measures by hand: measures: [Revenue, Orders]"))
+		} else if s.ByHand(m.ID) {
+			d := fmt.Sprintf("%d measures named by hand, %d dimensions", len(cat.Measures), len(cat.Dimensions))
+			if cat.Calendar == nil {
+				d += ", no date table found, so no model questions"
+				add(Check{Name: name + " read", Warn: true, Detail: d, Fix: "Check the model has a date table with a date column; or read its definition (needs Contributor)."})
+			} else {
+				add(Check{Name: name + " read", OK: true, Detail: d})
+			}
 		} else {
-			add(Check{Name: name + " definition readable", OK: true})
+			add(Check{Name: name + " read", OK: true, Detail: fmt.Sprintf("%d measures from its definition", len(cat.Measures))})
 		}
 		_, qerr := m.Engine.Execute(ctx, `EVALUATE ROW("ok", 1)`)
 		if qerr != nil {

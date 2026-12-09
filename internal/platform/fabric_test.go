@@ -313,3 +313,75 @@ func TestFabricViewerOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestFabricNoDiscovery(t *testing.T) {
+	f, _ := fakeFabric(t)
+	ctx := context.Background()
+	conn, err := Open(ctx, fabricConfig(t, "  discovery: false\nsources:\n  - model: Sales Model\n    measures: [Revenue, Orders]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srcs, err := conn.TruthSources(ctx)
+	if err != nil || len(srcs) != 1 {
+		t.Fatalf("%d sources, %v", len(srcs), err)
+	}
+	for _, q := range f.DAXCalls {
+		if strings.Contains(q, "INFO.") {
+			t.Errorf("used an INFO function: %s", q)
+		}
+	}
+	for _, c := range conn.Doctor(ctx) {
+		switch {
+		case c.Name == "Agent definition readable":
+			if !c.OK || !strings.Contains(c.Detail, "discovery is off") {
+				t.Errorf("%+v", c)
+			}
+		case strings.HasSuffix(c.Name, " read") && strings.Contains(c.Name, "Sales Model"):
+			if !c.OK || !strings.Contains(c.Detail, "2 measures named by hand") {
+				t.Errorf("%+v", c)
+			}
+		case !c.OK:
+			t.Errorf("%s failed: %s", c.Name, c.Detail)
+		}
+	}
+	// No definition was asked for.
+	// Without measures, the error says how to name them.
+	conn, _ = Open(ctx, fabricConfig(t, "  discovery: false\nsources:\n  - model: Sales Model\n"))
+	if _, err := conn.TruthSources(ctx); err == nil || !strings.Contains(err.Error(), "measures: [") {
+		t.Fatalf("got %v", err)
+	}
+	// Nothing named at all: the error says discovery is off.
+	conn, _ = Open(ctx, fabricConfig(t, "  discovery: false\n"))
+	if _, err := conn.TruthSources(ctx); err == nil || !strings.Contains(err.Error(), "discovery") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// declining refuses the write scopes, like a person who said no at the prompt.
+type declining struct{ token string }
+
+func (d declining) Token(_ context.Context, scope string) (string, error) {
+	if scope == entra.ScopeAgentDefinition || scope == entra.ScopeModelDefinition {
+		return "", entra.ErrConsentDeclined
+	}
+	return d.token, nil
+}
+
+func TestFabricConsentDeclined(t *testing.T) {
+	f, _ := fakeFabric(t)
+	FabricEnv.Tokens = declining{f.Token}
+	ctx := context.Background()
+	conn, _ := Open(ctx, fabricConfig(t, "sources:\n  - auto\n  - model: Sales Model\n    measures: [Revenue]\n"))
+	srcs, err := conn.TruthSources(ctx)
+	if err != nil || len(srcs) != 1 {
+		t.Fatalf("%d sources, %v", len(srcs), err)
+	}
+	for _, c := range conn.Doctor(ctx) {
+		if c.Name == "Agent definition readable" && (!c.Warn || !strings.Contains(c.Detail, "wasn't granted")) {
+			t.Errorf("%+v", c)
+		}
+	}
+	if m := ConsentMessage(entra.ScopeAgentDefinition); !strings.Contains(m, "Countermark only reads") || !strings.Contains(m, "--source model=") {
+		t.Errorf("message: %s", m)
+	}
+}
