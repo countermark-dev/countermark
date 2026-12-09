@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/countermark-dev/countermark/internal/config"
+	"github.com/countermark-dev/countermark/internal/databricks"
 	"github.com/countermark-dev/countermark/internal/fabric"
 	"github.com/countermark-dev/countermark/internal/gen"
 	"github.com/countermark-dev/countermark/internal/ui"
@@ -121,7 +122,7 @@ func (a *App) initCmd() *cobra.Command {
 	f.StringVar(&name, "name", "", "the agent's name")
 	f.StringVar(&location, "workspace", "", "workspace, space, account or URL, depending on the agent")
 	f.StringSliceVar(&sources, "source", nil, "a source of truth: auto, model, examples, tables or file=PATH (repeat it)")
-	f.StringVar(&auth, "auth", "user", "user, service-principal, keypair, token, oauth, env or azure-cli")
+	f.StringVar(&auth, "auth", "user", "user, service-principal, keypair, token, oauth, env, azure-cli or databricks-cli")
 	f.BoolVar(&yes, "yes", false, "ask nothing; use the flags")
 	f.BoolVar(&force, "force", false, "overwrite an existing countermark.yaml")
 	f.BoolVar(&noDiscovery, "no-discovery", false, "Fabric: never read agent or model definitions, so no write permission is asked for")
@@ -181,6 +182,44 @@ func (a *App) afterInit(cmd *cobra.Command, cfg *config.Config, path string, int
 	defer func() { _ = conn.Close() }()
 	var found []ui.FoundSource
 	all, err := conn.TruthSources(cmd.Context())
+	var sd *databricks.SetupDenied
+	if errors.As(err, &sd) {
+		// Without CAN EDIT, the space's setup can't be read. Ask for the
+		// sources instead, or say how to list them.
+		added := 0
+		if interactive {
+			in := bufio.NewReader(a.Stdin)
+			for _, q := range []struct{ kind, prompt string }{
+				{"metric_view", "Metric view the space uses, like main.sales.orders_mv (enter to skip): "},
+				{"tables", "Tables it uses: a schema like main.sales, or one table (enter to skip): "},
+			} {
+				fmt.Fprint(a.Out, q.prompt)
+				line, _ := in.ReadString('\n')
+				if v := strings.TrimSpace(line); v != "" {
+					cfg.Sources = append(cfg.Sources, config.Source{Kind: q.kind, Value: v})
+					added++
+				}
+			}
+		}
+		if added > 0 {
+			if werr := config.Write(path, cfg); werr == nil {
+				_ = conn.Close()
+				if conn, err = a.connect(cmd.Context(), cfg); err == nil {
+					defer func() { _ = conn.Close() }()
+					all, err = conn.TruthSources(cmd.Context())
+				}
+			}
+		}
+		if err != nil {
+			p.Blank()
+			p.Line("%s Wrote %s", m.Ok(), m.Blue(path))
+			p.Line("%s Can't read the space's setup: that needs CAN EDIT on the space. List its sources by hand:", m.Warn())
+			p.Line("  %s", m.Bold("countermark init --force --agent genie:"+quoteArg(cfg.Agent.Name)+" --workspace "+quoteArg(cfg.Agent.Workspace)+
+				" --source metric_view=<catalog.schema.view> --source tables=<catalog.schema>"))
+			p.Blank()
+			return
+		}
+	}
 	var dd *fabric.DefinitionDenied
 	if errors.As(err, &dd) {
 		// A Viewer can't read the agent's definition. Ask for the sources
