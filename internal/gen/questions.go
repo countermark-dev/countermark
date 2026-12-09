@@ -183,7 +183,7 @@ func candidates(cat *model.Catalog, kind string, opt model.GenOptions) []candida
 				for q := 1; q <= 4; q++ {
 					p := period{long: fmt.Sprintf("in Q%d of fiscal %d", q, fy), short: fmt.Sprintf("fiscal Q%d %d", q, fy)}
 					out = append(out, candidate{kind: kind, measure: m, period: p,
-						query: model.Query{Measure: m.Name, Filters: map[string]string{fyRef: "FY" + strconv.Itoa(fy), fqRef: "FQ" + strconv.Itoa(q)}}})
+						query: model.Query{Measure: m.Name, Filters: map[string]string{fyRef: cal.FiscalYearValue(fy), fqRef: cal.FiscalQtrValue(q)}}})
 				}
 			}
 		}
@@ -202,11 +202,15 @@ func candidates(cat *model.Catalog, kind string, opt model.GenOptions) []candida
 			if cal.Quarter != "" {
 				out = append(out, candidate{kind: kind, measure: m, period: period{long: "last quarter", short: "last quarter"},
 					query: model.Query{Measure: m.Name, Filters: map[string]string{
-						yearRef: strconv.Itoa(lqYear), cal.Table + "[" + cal.Quarter + "]": "Q" + strconv.Itoa(lq)}}})
+						yearRef: strconv.Itoa(lqYear), cal.Table + "[" + cal.Quarter + "]": cal.QuarterValue(lq)}}})
 			}
 			if cal.Month != "" && !lm.Before(cal.First) {
+				f := map[string]string{cal.Table + "[" + cal.Month + "]": cal.MonthValue(lm)}
+				if !cal.MonthHasYear() {
+					f[yearRef] = strconv.Itoa(lm.Year())
+				}
 				out = append(out, candidate{kind: kind, measure: m, period: period{long: "last month", short: "last month"},
-					query: model.Query{Measure: m.Name, Filters: map[string]string{cal.Table + "[" + cal.Month + "]": lm.Format("2006-01")}}})
+					query: model.Query{Measure: m.Name, Filters: f}})
 			}
 		}
 	}

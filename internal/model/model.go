@@ -77,6 +77,63 @@ type Calendar struct {
 	// First and Last bound the dates that have data.
 	First time.Time `json:"first" yaml:"first"`
 	Last  time.Time `json:"last" yaml:"last"`
+	// How values are written in the year, quarter and month columns, learned
+	// from the data. Empty means the sample model's: FY2026, FQ1, Q1, 2006-01.
+	// The year formats take one number: "FY%d", "%d", or "FY%02d" for two digits.
+	FiscalYearFormat string `json:"fiscal_year_format,omitempty" yaml:"fiscal_year_format,omitempty"`
+	FiscalQtrFormat  string `json:"fiscal_quarter_format,omitempty" yaml:"fiscal_quarter_format,omitempty"`
+	QuarterFormat    string `json:"quarter_format,omitempty" yaml:"quarter_format,omitempty"`
+	// MonthFormat is a Go time layout, like "2006-01" or "January".
+	MonthFormat string `json:"month_format,omitempty" yaml:"month_format,omitempty"`
+	// FiscalNamedByStart is true when fiscal 2025 starts in 2025, not ends in it.
+	FiscalNamedByStart bool `json:"fiscal_named_by_start,omitempty" yaml:"fiscal_named_by_start,omitempty"`
+}
+
+// FiscalYearValue writes a fiscal year, given as the calendar year it ends in.
+func (c *Calendar) FiscalYearValue(endYear int) string {
+	y := endYear
+	if c.FiscalNamedByStart {
+		y--
+	}
+	return yearFormat(c.FiscalYearFormat, "FY%d", y)
+}
+
+// FiscalQtrValue writes a fiscal quarter number.
+func (c *Calendar) FiscalQtrValue(q int) string { return numFormat(c.FiscalQtrFormat, "FQ%d", q) }
+
+// QuarterValue writes a calendar quarter number.
+func (c *Calendar) QuarterValue(q int) string { return numFormat(c.QuarterFormat, "Q%d", q) }
+
+// MonthValue writes a month. MonthHasYear says whether the year is part of it.
+func (c *Calendar) MonthValue(t time.Time) string {
+	f := c.MonthFormat
+	if f == "" {
+		f = "2006-01"
+	}
+	return t.Format(f)
+}
+
+// MonthHasYear reports whether month values include the year. When they
+// don't, a month question also filters on the year column.
+func (c *Calendar) MonthHasYear() bool {
+	return c.MonthFormat == "" || strings.Contains(c.MonthFormat, "2006") || strings.Contains(c.MonthFormat, "06")
+}
+
+func yearFormat(f, def string, y int) string {
+	if f == "" {
+		f = def
+	}
+	if strings.Contains(f, "%02d") {
+		return fmt.Sprintf(f, y%100)
+	}
+	return fmt.Sprintf(f, y)
+}
+
+func numFormat(f, def string, n int) string {
+	if f == "" {
+		f = def
+	}
+	return fmt.Sprintf(f, n)
 }
 
 // HasFiscal reports whether the model has a fiscal calendar that differs from the calendar year.
@@ -390,6 +447,12 @@ type QueryEngine interface {
 	Compile(q Query) (string, error)
 	Execute(ctx context.Context, text string) (*ResultTable, error)
 	SampleValues(ctx context.Context, dim Dimension, n int) ([]string, error)
+}
+
+// BatchEngine is a QueryEngine that can run many queries in fewer calls.
+// Each query gets its own result or error, in order.
+type BatchEngine interface {
+	ExecuteBatch(ctx context.Context, texts []string) ([]*ResultTable, []error)
 }
 
 // AgentClient talks to the agent under test.
