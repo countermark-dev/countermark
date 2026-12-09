@@ -299,7 +299,8 @@ func replace(exe string, bin []byte) error {
 
 // Managed says whether a package manager installed the binary, so self-update should defer to it.
 func Managed(exe string) string {
-	p := filepath.ToSlash(strings.ToLower(exe))
+	// Backslashes by hand: filepath.ToSlash only changes them on Windows.
+	p := strings.ReplaceAll(strings.ToLower(exe), `\`, "/")
 	switch {
 	case strings.Contains(p, "/cellar/") || strings.Contains(p, "/homebrew/") || strings.Contains(p, "/linuxbrew/"):
 		return "brew upgrade countermark"

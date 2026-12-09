@@ -33,9 +33,11 @@ jobs:
           go-version-file: go.mod
 
       - name: Build
+        shell: bash
         run: go build ./...
 
       - name: Test
+        shell: bash
         run: go test -race -count=1 -coverprofile=coverage.out ./...
 
       - name: Coverage of the core packages
