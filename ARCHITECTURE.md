@@ -35,6 +35,8 @@ How the Countermark code fits together. Read this before your first big pull req
 | `internal/engines/<dialect>` | One `QueryEngine` per query language |
 | `internal/agents/<kind>` | One `AgentClient` per kind of agent |
 | `internal/gen` | Question writing, value sampling, phrasings |
+| `internal/run` | Asks the agent: worker pool, shared rate limit, retries with backoff, keeps finished answers on Ctrl+C |
+| `internal/platform` | Connects a config to one platform's agent, engine, sources and `doctor` checks. One file per platform registers itself |
 | `internal/score` | Number extraction, comparison, causes, the score |
 | `internal/report` | HTML (embedded template), Markdown, JSON, JUnit, badge SVG |
 | `internal/ui` | Terminal styles, symbols, spinners, progress, plain mode |
@@ -72,7 +74,9 @@ type AgentClient interface {
 
 `tests/countermark.tests.yaml` is the contract between `gen` and `run`. Each test has an ID, grade, source, question, phrasings, structured query, expected answer, `computed_by` and `computed_at`. `gen` only rewrites tests whose source changed.
 
-Changing its format is a breaking change and needs a proposal (see [GOVERNANCE.md](GOVERNANCE.md)). Until 1.0 the file has a `version` key and older versions are migrated on read.
+The file is a plain YAML list of tests. Its first comment line names the format ("Format 1"), so the list itself stays easy to read and edit by hand. Tests written by hand need only `id`, `question` and `expected`.
+
+Changing the format is a breaking change and needs a proposal (see [GOVERNANCE.md](GOVERNANCE.md)). Until 1.0, older formats are migrated on read.
 
 ## Grades and the score
 
