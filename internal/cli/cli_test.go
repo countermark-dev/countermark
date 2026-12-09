@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -374,5 +375,83 @@ func TestGenieLoop(t *testing.T) {
 	r = cm(t, "run", "--gate", "0")
 	if r.code != 0 || len(f.Asked) == 0 || f.Deleted != len(f.Asked) {
 		t.Fatalf("run: %d, asked %d, deleted %d\n%s\n%s", r.code, len(f.Asked), f.Deleted, r.out, r.err)
+	}
+}
+
+func TestRunSample(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if r := cm(t, "init", "--yes", "--agent", "demo"); r.code != 0 {
+		t.Fatalf("init: %d %s", r.code, r.err)
+	}
+	if r := cm(t, "gen"); r.code != 0 {
+		t.Fatalf("gen: %d %s", r.code, r.err)
+	}
+	r := cm(t, "run", "--sample", "10", "--gate", "0", "--json")
+	if r.code != 0 {
+		t.Fatalf("run --sample: %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	var got struct {
+		Counts struct{ Pass, Fail, Unclear, Errors int }
+	}
+	if err := json.Unmarshal([]byte(r.out), &got); err != nil {
+		t.Fatalf("%v\n%s", err, r.out)
+	}
+	if n := got.Counts.Pass + got.Counts.Fail + got.Counts.Unclear + got.Counts.Errors; n == 0 || n > 10 {
+		t.Fatalf("asked %d tests with --sample 10\n%s", n, r.out)
+	}
+	if r := cm(t, "run", "--sample", "5", "--only", "failed"); r.code != ExitConfig {
+		t.Fatalf("--sample with --only: %d", r.code)
+	}
+}
+
+// TestGenieAskCount: run says how many questions go to Genie, and in plain
+// mode doesn't stop to ask.
+func TestGenieAskCount(t *testing.T) {
+	t.Chdir(t.TempDir())
+	f := fakeGenie(t)
+	if r := cm(t, "init", "--yes", "--agent", "genie:Sales Genie", "--workspace", f.URL); r.code != 0 {
+		t.Fatalf("init: %d %s", r.code, r.err)
+	}
+	if r := cm(t, "gen", "--max", "30"); r.code != 0 {
+		t.Fatalf("gen: %d %s", r.code, r.err)
+	}
+	r := cm(t, "run", "--sample", "4", "--gate", "0")
+	if r.code != 0 || !strings.Contains(r.err, "This run sends 4 questions to the Databricks Genie space") ||
+		!strings.Contains(r.err, "February 1, 2027") || len(f.Asked) != 4 {
+		t.Fatalf("run: %d, asked %d\n%s\n%s", r.code, len(f.Asked), r.out, r.err)
+	}
+}
+
+func TestConfirmAsk(t *testing.T) {
+	answer := func(s string) *os.File {
+		p := filepath.Join(t.TempDir(), "in")
+		os.WriteFile(p, []byte(s), 0o644)
+		f, err := os.Open(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { f.Close() })
+		return f
+	}
+	term := ui.Plain
+	term.Animate = true
+	for _, c := range []struct {
+		in   string
+		yes  bool
+		code int
+	}{{"y\n", false, 0}, {"\n", false, ExitInterrupted}, {"no\n", false, ExitInterrupted}, {"", true, 0}} {
+		var errb bytes.Buffer
+		a := &App{Err: &errb, Mode: &term, Stdin: answer(c.in)}
+		err := a.confirmAsk(12, "Databricks Genie space", "Each test is one Genie question.", c.yes)
+		code := 0
+		if ee := (*ExitError)(nil); errors.As(err, &ee) {
+			code = ee.Code
+		}
+		if code != c.code || !strings.Contains(errb.String(), "This run sends 12 questions") {
+			t.Errorf("%q yes=%v: code %d\n%s", c.in, c.yes, code, errb.String())
+		}
+		if c.code != 0 && !strings.Contains(errb.String(), "run --sample 20") {
+			t.Errorf("no hint to try a sample:\n%s", errb.String())
+		}
 	}
 }

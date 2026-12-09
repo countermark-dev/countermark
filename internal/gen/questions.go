@@ -275,6 +275,9 @@ func plural(d model.Dimension) string {
 
 // Spoken is how people say a measure in a question: "Avg Order Value" is "average order value".
 func Spoken(m model.Measure) string {
+	if m.Spoken != "" {
+		return m.Spoken
+	}
 	s := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(m.Name), "%"))
 	words := strings.Fields(s)
 	for i, w := range words {

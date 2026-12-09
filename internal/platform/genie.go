@@ -162,6 +162,7 @@ func openGenie(ctx context.Context, cfg *config.Config) (*Conn, error) {
 		Label:      "Databricks Genie space",
 		Engine:     s.Engine(),
 		ComputedBy: "Databricks SQL on the space's SQL warehouse",
+		AskNote:    GenieCostNote,
 		Currency:   "$",
 		LoadSources: func(ctx context.Context) ([]model.TruthSource, error) {
 			srcs, err := s.Build(ctx)
@@ -215,9 +216,9 @@ func genieDoctor(ctx context.Context, s *databricks.Session, method string, toke
 		add(c)
 		return out
 	}
-	space := Check{Name: "Genie space found", OK: true, Detail: sp.Title}
+	space := Check{Name: "Genie space found", OK: true, Detail: sp.Title, Note: GenieCostNote}
 	if method == "service-principal" {
-		space.Note = "Databricks bills Genie questions from service principals. Questions from users are free until January 31, 2027."
+		space.Note = GenieCostNote
 	}
 	add(space)
 	if s.S.Auto {
@@ -279,6 +280,13 @@ func genieDoctor(ctx context.Context, s *databricks.Session, method string, toke
 	}
 	return out
 }
+
+// GenieCostNote is what doctor and run say about Genie billing. The
+// Databricks docs (read 2026-12-09) say users' Genie usage "is free through
+// January 31, 2027" and that service principals are billed. Re-check the
+// Databricks pricing page before the website goes up (Phase 9).
+const GenieCostNote = "Each test is one Genie question. Databricks says questions by users are free through January 31, 2027, " +
+	"and may be billed from February 1, 2027; questions by service principals are billed already."
 
 func genieSignInFix(method string) string {
 	switch method {
