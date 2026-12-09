@@ -291,3 +291,26 @@ func TestWriteScopeAsksFirst(t *testing.T) {
 		t.Fatal("not a service principal")
 	}
 }
+
+func TestSealedFile(t *testing.T) {
+	dir := t.TempDir()
+	ring := &memRing{}
+	f := NewSealedFile(dir, "other.bin", ring)
+	if f.Load() != nil {
+		t.Fatal("empty file loaded something")
+	}
+	f.Save([]byte("refresh-abc"))
+	raw, _ := os.ReadFile(filepath.Join(dir, "other.bin"))
+	if len(raw) == 0 || bytes.Contains(raw, []byte("refresh-abc")) {
+		t.Fatalf("not sealed: %q", raw)
+	}
+	if got := NewSealedFile(dir, "other.bin", ring).Load(); string(got) != "refresh-abc" {
+		t.Fatalf("got %q", got)
+	}
+	if ok, _ := f.Status(); !ok {
+		t.Fatal("status says not saved")
+	}
+	if err := f.Delete(); err != nil || NewSealedFile(dir, "other.bin", ring).Load() != nil {
+		t.Fatal("not deleted")
+	}
+}

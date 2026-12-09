@@ -1,0 +1,315 @@
+package platform
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/countermark-dev/countermark/internal/config"
+	"github.com/countermark-dev/countermark/internal/databricks"
+	"github.com/countermark-dev/countermark/internal/entra"
+	"github.com/countermark-dev/countermark/internal/httplog"
+	"github.com/countermark-dev/countermark/internal/model"
+	"github.com/countermark-dev/countermark/internal/sources/file"
+)
+
+func init() { Register(config.KindGenie, "Databricks Genie space", openGenie) }
+
+// GenieEnv replaces parts of the Genie connection in tests.
+var GenieEnv = struct {
+	Tokens databricks.Tokens
+	HTTP   *http.Client
+	Sleep  func(ctx context.Context, d time.Duration) error
+}{}
+
+func genieSettings(cfg *config.Config) (databricks.Settings, []model.TruthSource, error) {
+	s := databricks.Settings{Space: cfg.Agent.Name, Warehouse: cfg.Agent.String("warehouse")}
+	if s.Space == "" {
+		s.Space = cfg.Agent.String("space") // the space's title or ID, under its own name
+	}
+	var files []model.TruthSource
+	for _, src := range cfg.Sources {
+		switch {
+		case src.Auto, src.Kind == "examples", src.Kind == "space":
+			s.Auto = true
+		case src.Kind == "file":
+			files = append(files, file.New(src.File()))
+		case src.Kind == "metric_view":
+			ref := databricks.ViewRef{Name: fmt.Sprint(src.Value)}
+			if src.Value == true || ref.Name == "" {
+				return s, nil, &config.Error{What: "a metric_view source needs its full name", Fix: "write it like metric_view: main.sales.orders_mv"}
+			}
+			if v, ok := src.Settings["fiscal_start_month"]; ok {
+				n, err := strconv.Atoi(fmt.Sprint(v))
+				if err != nil || n < 1 || n > 12 {
+					return s, nil, &config.Error{What: fmt.Sprintf("fiscal_start_month for %s is %v", ref.Name, v), Fix: "use a month number from 1 to 12"}
+				}
+				ref.FiscalStart = n
+			}
+			s.MetricViews = append(s.MetricViews, ref)
+		case src.Kind == "tables":
+			if src.Value == true {
+				return s, nil, &config.Error{What: "a tables source needs a table or schema name", Fix: "write it like tables: main.sales (every table in it) or main.sales.orders"}
+			}
+			s.Tables = append(s.Tables, fmt.Sprint(src.Value))
+			if v, ok := src.Settings["max"]; ok {
+				s.TableMax, _ = strconv.Atoi(fmt.Sprint(v))
+			}
+		case src.Kind == "model":
+			return s, nil, &config.Error{What: "a Genie space reads metric views, not models", Fix: "use metric_view: catalog.schema.view"}
+		default:
+			return s, nil, &config.Error{What: fmt.Sprintf("a Genie space can't use a %s source", src.Kind), Fix: "use auto, metric_view:, tables: or file:"}
+		}
+	}
+	if s.Space == "" {
+		return s, nil, &config.Error{What: "agent.name is missing", Fix: "set it to the Genie space's title or ID"}
+	}
+	return s, files, nil
+}
+
+func genieHost(cfg *config.Config) string {
+	if h := cfg.Agent.Workspace; h != "" {
+		return databricks.NormalizeHost(h)
+	}
+	return databricks.NormalizeHost(os.Getenv("DATABRICKS_HOST"))
+}
+
+// genieTokens picks the sign-in from auth.method.
+func genieTokens(cfg *config.Config, host string) (databricks.Tokens, error) {
+	get := func(keys ...string) string {
+		v, _ := authSetting(cfg, keys...)
+		return v
+	}
+	entraTokens := func(method string) (databricks.Tokens, error) {
+		o := entra.Options{Method: method, TenantID: get("tenant", "tenant_id"), ClientID: get("client_id"),
+			ClientSecret: get("client_secret"), CertPath: get("certificate"), CertPassword: get("certificate_password")}
+		cred, err := entra.New(o)
+		if err != nil {
+			return nil, err
+		}
+		return databricks.EntraTokens{T: cred}, nil
+	}
+	switch cfg.Auth.Method {
+	case "user", "oauth", "":
+		u := &databricks.UserOAuth{Host: host, Open: databricks.OpenBrowser, Prompt: func(msg string) { fmt.Fprintln(os.Stderr, msg) }}
+		if dir, err := os.UserCacheDir(); err == nil {
+			u.Store = entra.NewSealedFile(filepath.Join(dir, "countermark"), "databricks-tokens.bin", nil)
+		}
+		return u, nil
+	case "token":
+		t := get("token")
+		if t == "" {
+			return nil, &config.Error{What: "auth.token is missing", Fix: "set it from an environment variable: token: ${DATABRICKS_TOKEN}"}
+		}
+		return databricks.StaticToken(t), nil
+	case "service-principal":
+		if get("tenant", "tenant_id") != "" {
+			// A Microsoft Entra ID service principal on Azure Databricks.
+			return entraTokens("service-principal")
+		}
+		id, secret := get("client_id"), get("client_secret")
+		if id == "" || secret == "" {
+			return nil, &config.Error{What: "a service principal needs client_id and client_secret",
+				Fix: "set them from environment variables: client_id: ${DATABRICKS_CLIENT_ID}, client_secret: ${DATABRICKS_CLIENT_SECRET}"}
+		}
+		return &databricks.ClientCredentials{Host: host, ClientID: id, Secret: secret}, nil
+	case "env":
+		if t := os.Getenv("DATABRICKS_TOKEN"); t != "" {
+			return databricks.StaticToken(t), nil
+		}
+		if id, secret := os.Getenv("DATABRICKS_CLIENT_ID"), os.Getenv("DATABRICKS_CLIENT_SECRET"); id != "" && secret != "" {
+			return &databricks.ClientCredentials{Host: host, ClientID: id, Secret: secret}, nil
+		}
+		return nil, &config.Error{What: "auth.method env found no Databricks credentials",
+			Fix: "set DATABRICKS_TOKEN, or DATABRICKS_CLIENT_ID and DATABRICKS_CLIENT_SECRET"}
+	case "azure-cli":
+		return entraTokens("azure-cli")
+	case "databricks-cli":
+		return &databricks.CLITokens{Host: host, Profile: get("profile")}, nil
+	}
+	return nil, &config.Error{What: fmt.Sprintf("auth.method %s doesn't work with Databricks", cfg.Auth.Method),
+		Fix: "use user, service-principal, token, env, azure-cli or databricks-cli"}
+}
+
+func openGenie(ctx context.Context, cfg *config.Config) (*Conn, error) {
+	settings, files, err := genieSettings(cfg)
+	if err != nil {
+		return nil, err
+	}
+	host := genieHost(cfg)
+	if host == "" {
+		return nil, &config.Error{What: "agent.workspace is missing", Fix: "set it to the workspace URL, like https://adb-1234567890123456.7.azuredatabricks.net"}
+	}
+	tokens := GenieEnv.Tokens
+	if tokens == nil {
+		if tokens, err = genieTokens(cfg, host); err != nil {
+			return nil, err
+		}
+	}
+	c := databricks.NewClient(host, tokens)
+	c.HTTP, c.Sleep = GenieEnv.HTTP, GenieEnv.Sleep
+	if c.HTTP == nil && DebugLog != nil {
+		c.HTTP = httplog.Client(DebugLog, 5*time.Minute, DebugFull)
+	}
+	s := &databricks.Session{C: c, S: settings}
+	return &Conn{
+		Label:      "Databricks Genie space",
+		Engine:     s.Engine(),
+		ComputedBy: "Databricks SQL on the space's SQL warehouse",
+		Currency:   "$",
+		LoadSources: func(ctx context.Context) ([]model.TruthSource, error) {
+			srcs, err := s.Build(ctx)
+			if err != nil {
+				var sd *databricks.SetupDenied
+				if errors.As(err, &sd) && len(files) > 0 {
+					return files, nil
+				}
+				return nil, err
+			}
+			return append(srcs, files...), nil
+		},
+		Agent: func(ctx context.Context, _ []model.Test) (model.AgentClient, error) {
+			if _, err := s.Build(ctx); err != nil {
+				var sd *databricks.SetupDenied
+				if !errors.As(err, &sd) {
+					return nil, err
+				}
+			}
+			return s.Agent(ctx)
+		},
+		Explain: s.Explain,
+		Doctor:  func(ctx context.Context) []Check { return genieDoctor(ctx, s, cfg.Auth.Method, tokens) },
+	}, nil
+}
+
+func genieDoctor(ctx context.Context, s *databricks.Session, method string, tokens databricks.Tokens) []Check {
+	var out []Check
+	add := func(c Check) { out = append(out, c) }
+	if method == "" {
+		method = "user"
+	}
+	if _, err := tokens.Token(ctx); err != nil {
+		add(Check{Name: "Signed in to Databricks", Code: "auth", Detail: err.Error(), Fix: genieSignInFix(method)})
+		return out
+	}
+	add(Check{Name: "Signed in to Databricks", OK: true, Detail: "auth.method " + method})
+	if u, ok := tokens.(*databricks.UserOAuth); ok {
+		if saved, d := u.CacheStatus(); saved {
+			add(Check{Name: "Sign-in saved", OK: true, Detail: d})
+		} else {
+			add(Check{Name: "Sign-in saved", Warn: true, Detail: d, Fix: "On a server with no keychain, use a service principal: auth.method service-principal"})
+		}
+	}
+	sp, err := s.SpaceInfo(ctx)
+	if err != nil {
+		c := genieAPICheck("Genie space found", err, "Ask the space's owner to share it with you (CAN VIEW is enough to ask questions).")
+		if databricks.Unauthenticated(err) {
+			c.Code, c.Fix = "auth", genieSignInFix(method)
+		}
+		add(c)
+		return out
+	}
+	space := Check{Name: "Genie space found", OK: true, Detail: sp.Title}
+	if method == "service-principal" {
+		space.Note = "Databricks bills Genie questions from service principals. Questions from users are free until January 31, 2027."
+	}
+	add(space)
+	if s.S.Auto {
+		st, err := s.Setup(ctx)
+		switch {
+		case err != nil && databricks.Denied(err):
+			add(Check{Name: "Space setup readable", Warn: true, Detail: "not read: that needs CAN EDIT on the space",
+				Why: "Without it, Countermark can't see the space's example SQL, metric views and tables.",
+				Fix: "Name the sources by hand in sources:, like - metric_view: main.sales.orders_mv and - tables: main.sales"})
+		case err != nil:
+			add(genieAPICheck("Space setup readable", err, ""))
+		default:
+			ex, skipped := st.Examples()
+			d := fmt.Sprintf("%d example queries, %d metric views, %d tables", len(ex), len(st.DataSources.MetricViews), len(st.DataSources.Tables))
+			if skipped > 0 {
+				d += fmt.Sprintf(" (%d with parameters can't be checked)", skipped)
+			}
+			add(Check{Name: "Space setup readable", OK: true, Detail: d})
+		}
+	}
+	wh, err := s.WarehouseID(ctx)
+	if err != nil {
+		add(Check{Name: "SQL warehouse", Code: "config", Detail: err.Error(), Fix: "Set agent.warehouse to a SQL warehouse ID."})
+		return out
+	}
+	w, err := s.C.Warehouse(ctx, wh)
+	switch {
+	case err != nil:
+		add(genieAPICheck("SQL warehouse", err, "Ask an admin for CAN USE on the space's SQL warehouse."))
+	case w.State == "RUNNING" || w.State == "STARTING":
+		add(Check{Name: "SQL warehouse", OK: true, Detail: fmt.Sprintf("%s, %s", w.Name, strings.ToLower(w.State))})
+	case w.State == "STOPPED" || w.State == "STOPPING":
+		add(Check{Name: "SQL warehouse", Warn: true, Detail: fmt.Sprintf("%s is stopped", w.Name),
+			Why: "It starts on the first query, which can take a few minutes, and it costs money while it runs."})
+	default:
+		add(Check{Name: "SQL warehouse", Code: "unreachable", Detail: fmt.Sprintf("%s is %s", w.Name, strings.ToLower(w.State)),
+			Fix: "Set agent.warehouse to a working SQL warehouse."})
+	}
+	if _, err := s.Build(ctx); err != nil {
+		var sd *databricks.SetupDenied
+		if !errors.As(err, &sd) {
+			add(genieAPICheck("Sources found", err, ""))
+		}
+		return out
+	}
+	for _, v := range s.Views() {
+		name := "Metric view " + v.Name
+		cat, err := s.ReadView(ctx, v.Name)
+		switch {
+		case err != nil:
+			add(genieAPICheck(name, err, "You need SELECT on the metric view, and USE CATALOG and USE SCHEMA above it."))
+		case cat.Calendar == nil:
+			add(Check{Name: name, Warn: true, Detail: fmt.Sprintf("%d measures, no date field, so no model questions", len(cat.Measures)),
+				Fix: "Add a date field to the metric view."})
+		default:
+			add(Check{Name: name, OK: true, Detail: fmt.Sprintf("%d measures, %d dimensions, dates %s to %s", len(cat.Measures), len(cat.Dimensions),
+				cat.Calendar.First.Format("2006-01-02"), cat.Calendar.Last.Format("2006-01-02"))})
+		}
+	}
+	return out
+}
+
+func genieSignInFix(method string) string {
+	switch method {
+	case "token":
+		return "Check the token in auth.token: it may have expired or been revoked. Make one under Settings, Developer, Access tokens."
+	case "service-principal":
+		return "Check client_id and client_secret, and that the service principal is added to the workspace."
+	case "databricks-cli":
+		return "Run: databricks auth login --host <workspace URL>"
+	case "azure-cli":
+		return "Run: az login"
+	}
+	return "Run countermark doctor again to sign in, or use auth.method token or service-principal."
+}
+
+func genieAPICheck(name string, err error, permFix string) Check {
+	c := Check{Name: name, Detail: err.Error()}
+	var se *databricks.SQLError
+	switch {
+	case databricks.Denied(err) || (errors.As(err, &se) && se.PermissionDenied()):
+		c.Code, c.Fix = "permission", permFix
+	case databricks.NotFound(err):
+		c.Code = "config"
+	case databricks.Unauthenticated(err):
+		c.Code = "auth"
+	default:
+		c.Code = "unreachable"
+	}
+	var nf *databricks.SpaceNotFound
+	if errors.As(err, &nf) {
+		c.Code, c.Fix = "config", "Set agent.name to one of the spaces listed. If it's missing, ask its owner to share it with you (CAN VIEW is enough to ask questions)."
+	}
+	return c
+}

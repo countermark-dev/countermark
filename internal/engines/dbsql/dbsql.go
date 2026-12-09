@@ -1,0 +1,244 @@
+// Package dbsql compiles structured queries into Databricks SQL: measures on
+// Unity Catalog metric views with MEASURE(), and table-mode counts and sums
+// on plain tables.
+package dbsql
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/countermark-dev/countermark/internal/model"
+)
+
+// Calendar fields that aren't columns of a metric view. Countermark writes
+// them as functions of the view's date field, so a view needs only a date.
+const (
+	YearField       = "__year"
+	QuarterField    = "__quarter"
+	MonthField      = "__month"
+	FiscalYearField = "__fiscal_year"
+	FiscalQtrField  = "__fiscal_quarter"
+)
+
+// View is a metric view the compiler knows.
+type View struct {
+	Name        string // catalog.schema.view
+	DateField   string // the field the calendar fields are made from
+	FiscalStart int    // 1 to 12; 0 or 1 means the calendar year
+}
+
+// Options say where measures live and how values are written.
+type Options struct {
+	// MeasureView maps a measure name to its metric view.
+	MeasureView map[string]*View
+	// Numeric marks Table[Column] refs that hold numbers, so their values
+	// aren't quoted.
+	Numeric map[string]bool
+}
+
+// Ident quotes one name: `Order Date`.
+func Ident(s string) string { return "`" + strings.ReplaceAll(s, "`", "``") + "`" }
+
+// Table quotes a name that may have a catalog and schema:
+// main.sales.orders is `main`.`sales`.`orders`.
+func Table(name string) string {
+	parts := SplitName(name)
+	for i, p := range parts {
+		parts[i] = Ident(p)
+	}
+	return strings.Join(parts, ".")
+}
+
+// SplitName splits catalog.schema.table, keeping dots inside backticks.
+func SplitName(name string) []string {
+	var parts []string
+	var cur strings.Builder
+	quoted := false
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		switch {
+		case c == '`':
+			if quoted && i+1 < len(name) && name[i+1] == '`' {
+				cur.WriteByte('`')
+				i++
+				continue
+			}
+			quoted = !quoted
+		case c == '.' && !quoted:
+			parts = append(parts, cur.String())
+			cur.Reset()
+		default:
+			cur.WriteByte(c)
+		}
+	}
+	return append(parts, cur.String())
+}
+
+// Literal quotes text: 'it”s'. Backslashes are escaped too, since
+// Databricks SQL reads them in string literals.
+func Literal(v string) string {
+	v = strings.ReplaceAll(v, `\`, `\\`)
+	return "'" + strings.ReplaceAll(v, "'", "\\'") + "'"
+}
+
+// Compile writes one query as a SELECT. Single answers come back in a column
+// named v; lists put the names first.
+func Compile(q model.Query, opt Options) (string, error) {
+	if q.Table != "" {
+		return compileTable(q, opt)
+	}
+	if q.Measure == "" {
+		return "", fmt.Errorf("the query has no measure and no table")
+	}
+	v := opt.MeasureView[q.Measure]
+	if v == nil {
+		return "", fmt.Errorf("measure %q isn't in any metric view Countermark has read", q.Measure)
+	}
+	where, err := filters(q, v, opt)
+	if err != nil {
+		return "", err
+	}
+	m := "MEASURE(" + Ident(q.Measure) + ")"
+	from := "\nFROM " + Table(v.Name)
+	switch {
+	case q.Top != nil:
+		if q.Top.N <= 0 {
+			return "", fmt.Errorf("top needs a positive N")
+		}
+		_, col, ok := model.ParseRef(q.Top.By)
+		if !ok {
+			return "", fmt.Errorf("can't read %q", q.Top.By)
+		}
+		return fmt.Sprintf("SELECT %s AS name, %s AS v%s%s\nGROUP BY ALL\nORDER BY v DESC\nLIMIT %d", Ident(col), m, from, whereClause(where), q.Top.N), nil
+	case q.Change != nil:
+		period := func(val string) (string, error) {
+			f, err := filter(q.Change.On, val, v, opt)
+			if err != nil {
+				return "", err
+			}
+			return "SELECT " + m + " AS v" + from + whereClause(append(append([]string{}, where...), f)), nil
+		}
+		to, err := period(q.Change.To)
+		if err != nil {
+			return "", err
+		}
+		fr, err := period(q.Change.From)
+		if err != nil {
+			return "", err
+		}
+		return "SELECT try_divide(t.v - f.v, f.v) AS v\nFROM (" + indent(to) + ") t\nCROSS JOIN (" + indent(fr) + ") f", nil
+	}
+	return "SELECT " + m + " AS v" + from + whereClause(where), nil
+}
+
+func indent(s string) string { return "\n  " + strings.ReplaceAll(s, "\n", "\n  ") + "\n" }
+
+func whereClause(w []string) string {
+	if len(w) == 0 {
+		return ""
+	}
+	return "\nWHERE " + strings.Join(w, "\n  AND ")
+}
+
+func filters(q model.Query, v *View, opt Options) ([]string, error) {
+	var out []string
+	for _, k := range q.FilterKeys() {
+		f, err := filter(k, q.Filters[k], v, opt)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, nil
+}
+
+// filter writes one condition on a metric view field. Calendar fields become
+// functions of the date field.
+func filter(ref, value string, v *View, opt Options) (string, error) {
+	t, col, ok := model.ParseRef(ref)
+	if !ok {
+		return "", fmt.Errorf("can't read %q", ref)
+	}
+	if !strings.EqualFold(t, v.Name) {
+		return "", fmt.Errorf("filter %s isn't a field of %s", ref, v.Name)
+	}
+	d := Ident(v.DateField)
+	shift := 0
+	if v.FiscalStart > 1 {
+		shift = 13 - v.FiscalStart
+	}
+	fiscal := fmt.Sprintf("ADD_MONTHS(%s, %d)", d, shift)
+	num := func(expr string) (string, error) {
+		n, err := strconv.Atoi(value)
+		if err != nil {
+			return "", fmt.Errorf("%s needs a number, not %q", col, value)
+		}
+		return fmt.Sprintf("%s = %d", expr, n), nil
+	}
+	switch col {
+	case YearField:
+		return num("YEAR(" + d + ")")
+	case QuarterField:
+		return num("QUARTER(" + d + ")")
+	case MonthField:
+		return "DATE_FORMAT(" + d + ", 'yyyy-MM') = " + Literal(value), nil
+	case FiscalYearField:
+		return num("YEAR(" + fiscal + ")")
+	case FiscalQtrField:
+		return num("QUARTER(" + fiscal + ")")
+	}
+	if opt.Numeric[ref] {
+		if _, err := strconv.ParseFloat(value, 64); err == nil {
+			return Ident(col) + " = " + value, nil
+		}
+	}
+	return Ident(col) + " = " + Literal(value), nil
+}
+
+func compileTable(q model.Query, opt Options) (string, error) {
+	var expr string
+	switch q.Agg {
+	case model.AggCount:
+		expr = "COUNT(*)"
+	case model.AggSum:
+		expr = "SUM(CAST(" + Ident(q.Column) + " AS DOUBLE))"
+	case model.AggDistinct:
+		expr = "COUNT(DISTINCT " + Ident(q.Column) + ")"
+	default:
+		return "", fmt.Errorf("unknown aggregation %q", q.Agg)
+	}
+	var where []string
+	for _, k := range q.FilterKeys() {
+		t, c, ok := model.ParseRef(k)
+		if !ok || !strings.EqualFold(t, q.Table) {
+			return "", fmt.Errorf("filter %s isn't a column of %s", k, q.Table)
+		}
+		v := Literal(q.Filters[k])
+		if opt.Numeric[k] {
+			v = q.Filters[k]
+		}
+		where = append(where, Ident(c)+" = "+v)
+	}
+	return "SELECT " + expr + " AS v\nFROM " + Table(q.Table) + whereClause(where), nil
+}
+
+// IsScalar reports whether a compiled query returns one value in column v,
+// so it can be put in a batch as a scalar subquery.
+func IsScalar(text string) bool {
+	return strings.HasPrefix(text, "SELECT MEASURE(") || strings.HasPrefix(text, "SELECT try_divide(") ||
+		strings.HasPrefix(text, "SELECT COUNT(") || strings.HasPrefix(text, "SELECT SUM(")
+}
+
+// Batch puts scalar queries in one SELECT: one column v0, v1, ... each.
+func Batch(texts []string) string {
+	var b strings.Builder
+	b.WriteString("SELECT")
+	for i, t := range texts {
+		if i > 0 {
+			b.WriteString(",")
+		}
+		fmt.Fprintf(&b, "\n  (%s) AS v%d", indent(t), i)
+	}
+	return b.String()
+}

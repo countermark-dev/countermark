@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"encoding/xml"
 	"os"
@@ -10,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/countermark-dev/countermark/internal/databricks"
+	"github.com/countermark-dev/countermark/internal/databricks/databrickstest"
 	"github.com/countermark-dev/countermark/internal/entra"
 	"github.com/countermark-dev/countermark/internal/fabric/fabrictest"
 	"github.com/countermark-dev/countermark/internal/platform"
@@ -117,9 +120,13 @@ func TestBadConfig(t *testing.T) {
 	if r.code != ExitConfig || !strings.Contains(r.err, "score.gate is 300") {
 		t.Errorf("bad config: %d\n%s", r.code, r.err)
 	}
-	os.WriteFile("countermark.yaml", []byte("version: 1\nagent:\n  kind: genie\n"), 0o644)
-	if r := cm(t, "doctor"); r.code != ExitConfig || !strings.Contains(r.err, "genie") {
+	os.WriteFile("countermark.yaml", []byte("version: 1\nagent:\n  kind: cortex\n"), 0o644)
+	if r := cm(t, "doctor"); r.code != ExitConfig || !strings.Contains(r.err, "cortex") {
 		t.Errorf("unsupported kind: %d\n%s", r.code, r.err)
+	}
+	os.WriteFile("countermark.yaml", []byte("version: 1\nagent:\n  kind: genie\n"), 0o644)
+	if r := cm(t, "doctor"); r.code != ExitConfig || !strings.Contains(r.err, "agent.name is missing") {
+		t.Errorf("genie without a space: %d\n%s", r.code, r.err)
 	}
 	os.WriteFile("countermark.yaml", []byte("version: 1\nagent:\n  kind: fabric\n  name: x\n"), 0o644)
 	if r := cm(t, "doctor"); r.code != ExitConfig || !strings.Contains(r.err, "agent.workspace is missing") {
@@ -329,5 +336,43 @@ func TestDebugModes(t *testing.T) {
 	}
 	if r := cm(t, "version", "--debug"); r.code != 0 || strings.Contains(r.err, "company's data") {
 		t.Fatalf("redacted: %d\n%s", r.code, r.err)
+	}
+}
+
+func fakeGenie(t *testing.T) *databrickstest.Server {
+	f := databrickstest.New(t)
+	old := platform.GenieEnv
+	platform.GenieEnv.Tokens, platform.GenieEnv.HTTP = databricks.StaticToken(databrickstest.Token), f.Client()
+	platform.GenieEnv.Sleep = func(ctx context.Context, d time.Duration) error { return ctx.Err() }
+	t.Cleanup(func() { platform.GenieEnv = old })
+	return f
+}
+
+// TestGenieLoop is init, doctor, gen and run on a fake Genie space, first
+// without CAN EDIT on it.
+func TestGenieLoop(t *testing.T) {
+	t.Chdir(t.TempDir())
+	f := fakeGenie(t)
+	f.DenySetup = true
+	r := cm(t, "init", "--yes", "--agent", "genie:Sales Genie", "--workspace", f.URL)
+	if r.code != 0 || !strings.Contains(r.out, "CAN EDIT") || !strings.Contains(r.out, "--source metric_view=") {
+		t.Fatalf("init without CAN EDIT: %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	r = cm(t, "init", "--yes", "--force", "--agent", "genie:Sales Genie", "--workspace", f.URL,
+		"--source", "auto", "--source", "metric_view=main.sales.orders_mv", "--source", "tables=main.sales")
+	if r.code != 0 || !strings.Contains(r.out, "orders_mv") || strings.Contains(r.out, "CAN EDIT") {
+		t.Fatalf("init with sources: %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	f.DenySetup = false
+	if r = cm(t, "doctor"); r.code != 0 {
+		t.Fatalf("doctor: %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	if r = cm(t, "gen", "--max", "40"); r.code != 0 {
+		t.Fatalf("gen: %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	f.Answer = func(q string) databrickstest.Reply { return databrickstest.Reply{Text: "I can't tell."} }
+	r = cm(t, "run", "--gate", "0")
+	if r.code != 0 || len(f.Asked) == 0 || f.Deleted != len(f.Asked) {
+		t.Fatalf("run: %d, asked %d, deleted %d\n%s\n%s", r.code, len(f.Asked), f.Deleted, r.out, r.err)
 	}
 }
