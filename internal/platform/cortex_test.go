@@ -217,8 +217,33 @@ func TestCortexDoctor(t *testing.T) {
 		}
 	}
 	srcs, err := conn.TruthSources(ctx)
-	if err != nil || len(srcs) != 1 || srcs[0].(interface{ Name() string }).Name() != "verified-queries:"+snowflaketest.Stage {
-		t.Fatalf("%v %v", srcs, err)
+	var names []string
+	for _, s := range srcs {
+		names = append(names, s.(interface{ Name() string }).Name())
+	}
+	if err != nil || strings.Join(names, ",") != "verified-queries:"+snowflaketest.Stage+",semantic-model:"+snowflaketest.Stage {
+		t.Fatalf("%v %v", names, err)
+	}
+	// The file's metrics are queried through its base tables.
+	out := genTests(t, conn, srcs, 80)
+	joined, model := 0, 0
+	for _, tt := range out.Tests {
+		if tt.Source != "semantic-model:"+snowflaketest.Stage {
+			continue
+		}
+		model++
+		if !strings.HasPrefix(tt.QueryText, "WITH __orders AS (\n  SELECT o_orderkey AS order_id,") || strings.Contains(tt.QueryText, "SEMANTIC_VIEW") {
+			t.Fatalf("model file query:\n%s", tt.QueryText)
+		}
+		if strings.Contains(tt.QueryText, "customers.country") {
+			joined++
+			if !strings.Contains(tt.QueryText, "LEFT JOIN __customers AS customers ON orders.customer_key = customers.customer_key") {
+				t.Fatalf("join:\n%s", tt.QueryText)
+			}
+		}
+	}
+	if model == 0 || joined == 0 {
+		t.Fatalf("%d model tests, %d joined", model, joined)
 	}
 	agent, _ := conn.Agent(ctx, nil)
 	f.Answer = func(string) snowflaketest.Reply { return snowflaketest.Reply{SQL: "SELECT 1"} }

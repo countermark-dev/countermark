@@ -61,6 +61,9 @@ type viewState struct {
 	model *Model
 	info  *ViewInfo
 	err   error
+	// preset is a semantic model file read from disk; it's queried through
+	// its base tables, not a semantic view.
+	preset *Model
 }
 
 func (s *Session) init() {
@@ -132,6 +135,12 @@ func (s *Session) Build(ctx context.Context) ([]model.TruthSource, error) {
 			if ex := m.Examples(); len(ex) > 0 {
 				out = append(out, s.examplesSource("verified-queries:"+t.File, ex))
 			}
+			st := s.state(ViewRef{Name: t.File, FiscalStart: s.S.FiscalStart})
+			s.mu.Lock()
+			st.preset = m
+			s.mu.Unlock()
+			seen[strings.ToUpper(t.File)] = true
+			out = append(out, s.viewSource(st.ref))
 		}
 	}
 	for _, v := range s.S.Views {
@@ -180,7 +189,11 @@ func (s *Session) state(ref ViewRef) *viewState {
 
 func (s *Session) viewSource(ref ViewRef) model.TruthSource {
 	st := s.state(ref)
-	return &viewSource{Model: &sources.Model{KindName: "semantic-view", Label: "semantic-view:" + ref.Name,
+	kind := "semantic-view"
+	if strings.HasPrefix(ref.Name, "@") {
+		kind = "semantic-model"
+	}
+	return &viewSource{Model: &sources.Model{KindName: kind, Label: kind + ":" + ref.Name,
 		Read: func(ctx context.Context) (*model.Catalog, error) {
 			s.readAllViews(ctx)
 			if st.err != nil {
@@ -249,6 +262,10 @@ func (s *Session) readAllViews(ctx context.Context) {
 // readView reads a semantic view's YAML and the range of its dates.
 func (s *Session) readView(ctx context.Context, st *viewState) (*Model, *ViewInfo, error) {
 	st.once.Do(func() {
+		if st.preset != nil {
+			s.readModelFile(ctx, st)
+			return
+		}
 		t, err := s.C.Execute(ctx, "SELECT SYSTEM$READ_YAML_FROM_SEMANTIC_VIEW("+sfsql.Literal(st.ref.Name)+") AS y")
 		if err != nil {
 			st.err = fmt.Errorf("can't read semantic view %s: %w", st.ref.Name, err)
@@ -287,9 +304,36 @@ func (s *Session) readView(ctx context.Context, st *viewState) (*Model, *ViewInf
 	return st.model, st.info, st.err
 }
 
+// readModelFile reads a semantic model file from disk, and the range of its
+// dates from the base tables.
+func (s *Session) readModelFile(ctx context.Context, st *viewState) {
+	info, err := SemanticModel(st.ref.Name, st.preset, st.ref.FiscalStart)
+	st.model = st.preset
+	if err != nil {
+		st.err = err
+		return
+	}
+	s.mu.Lock()
+	for _, ms := range info.Catalog.Measures {
+		if _, taken := s.byMeas[ms.Name]; !taken {
+			s.byMeas[ms.Name] = info.View
+		}
+	}
+	s.mu.Unlock()
+	if cal := info.Catalog.Calendar; cal != nil {
+		if err := s.dateRange(ctx, info.View, cal); err != nil {
+			info.Catalog.Calendar = nil
+		}
+	}
+	st.info = info
+}
+
 func (s *Session) dateRange(ctx context.Context, v *sfsql.View, cal *model.Calendar) error {
-	q := fmt.Sprintf("SELECT MIN(d) AS first, MAX(d) AS last\nFROM SEMANTIC_VIEW(\n  %s\n  DIMENSIONS %s AS d\n)",
-		sfsql.Table(v.Name), v.Refs[v.DateField])
+	d := v.Refs[v.DateField]
+	q := fmt.Sprintf("SELECT MIN(d) AS first, MAX(d) AS last\nFROM SEMANTIC_VIEW(\n  %s\n  DIMENSIONS %s AS d\n)", sfsql.Table(v.Name), d)
+	if v.Plain != nil {
+		q = v.Plain.Select(d.Table, fmt.Sprintf("MIN(%s) AS first, MAX(%s) AS last", d, d), "")
+	}
 	t, err := s.C.Execute(ctx, q)
 	if err != nil {
 		return err
@@ -500,6 +544,9 @@ func (e *SQLEngine) SampleValues(ctx context.Context, dim model.Dimension, n int
 		v := st.info.View
 		q = fmt.Sprintf("SELECT v\nFROM SEMANTIC_VIEW(\n  %s\n  DIMENSIONS %s AS v\n  METRICS %s AS m\n)\nWHERE v IS NOT NULL\nORDER BY m DESC NULLS LAST\nLIMIT %d",
 			sfsql.Table(v.Name), v.Refs[dim.Column], v.Refs[st.info.Catalog.Measures[0].Name], n)
+	} else if st != nil && st.info != nil && st.info.View.Plain != nil {
+		d := st.info.View.Refs[dim.Column]
+		q = st.info.View.Plain.Select(d.Table, "DISTINCT "+d.String()+" AS v", fmt.Sprintf("WHERE %s IS NOT NULL\nLIMIT %d", d, n))
 	} else {
 		col := sfsql.Exact(dim.Column)
 		q = fmt.Sprintf("SELECT DISTINCT %s AS v\nFROM %s\nWHERE %s IS NOT NULL\nLIMIT %d", col, dim.Table, col, n)
@@ -521,7 +568,7 @@ func (e *SQLEngine) SampleValues(ctx context.Context, dim model.Dimension, n int
 // right query, looking inside metric definitions.
 func (s *Session) Explain(t model.Test, r model.Result) score.Cause {
 	exprs := map[string]string{}
-	own := strings.ToUpper(strings.TrimPrefix(t.Source, "semantic-view:"))
+	own := strings.ToUpper(strings.TrimPrefix(strings.TrimPrefix(t.Source, "semantic-view:"), "semantic-model:"))
 	s.mu.Lock()
 	for k, st := range s.views {
 		if st.info != nil && k != own {

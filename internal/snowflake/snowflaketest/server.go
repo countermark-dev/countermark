@@ -305,7 +305,7 @@ type column struct{ name, typ string }
 var (
 	reYAML  = regexp.MustCompile(`^SELECT SYSTEM\$READ_YAML_FROM_SEMANTIC_VIEW\('(.+)'\) AS y$`)
 	reDim   = regexp.MustCompile(`DIMENSIONS ([A-Za-z_.]+) AS v`)
-	reDist  = regexp.MustCompile(`^SELECT DISTINCT (\S+) AS v`)
+	reDist  = regexp.MustCompile(`(?m)^SELECT DISTINCT (\S+) AS v`)
 	spaceRe = regexp.MustCompile(`\s+`)
 )
 
@@ -454,14 +454,14 @@ func (s *Server) run(h, q, role string) (int, map[string]any) {
 			return failed(h, "002003", "02000", "SQL compilation error:\nStage 'SALES.PUBLIC.MODELS' does not exist or not authorized.")
 		}
 		return s.succeeded(h, []column{{"name", "text"}, {"size", "fixed"}}, [][]any{{"models/orders.yaml", 2048.0}})
-	case strings.HasPrefix(q, "SELECT MIN(d) AS first"):
+	case strings.Contains(q, " AS first, MAX("):
 		return s.succeeded(h, []column{{"FIRST", "date"}, {"LAST", "date"}}, [][]any{{days(2024, 7, 1), days(2026, 12, 31)}})
-	case strings.Contains(q, "WHERE v IS NOT NULL"):
+	case strings.Contains(q, " IS NOT NULL\nLIMIT ") || strings.Contains(q, "WHERE v IS NOT NULL"):
 		col := ""
 		if m := reDim.FindStringSubmatch(q); m != nil {
 			col = m[1][strings.LastIndex(m[1], ".")+1:]
 		} else if m := reDist.FindStringSubmatch(q); m != nil {
-			col = strings.Trim(m[1], `"`)
+			col = strings.Trim(m[1][strings.LastIndex(m[1], ".")+1:], `"`)
 		}
 		var rows [][]any
 		for _, v := range columnValues[col] {
