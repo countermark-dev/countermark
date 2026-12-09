@@ -1,0 +1,486 @@
+// Package report turns a run into an HTML page, Markdown, JSON, JUnit XML and a badge.
+package report
+
+import (
+	"fmt"
+	"math"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/countermark-dev/countermark/internal/gen"
+	"github.com/countermark-dev/countermark/internal/model"
+	"github.com/countermark-dev/countermark/internal/score"
+)
+
+// Input is what a report is made from.
+type Input struct {
+	Run      *model.Run
+	Previous *model.Run // the run before, for "since last run"; may be nil
+	Currency string     // currency symbol for money values, like "$"; may be empty
+	Sample   bool       // the run used sample data (countermark demo)
+}
+
+// View is a run worked into the shape every format needs.
+type View struct {
+	Agent     string
+	Subtitle  string
+	Version   string
+	StartedAt time.Time
+	Duration  time.Duration
+	Sample    bool
+
+	Score     int
+	Gate      int
+	GatePass  bool
+	Counts    model.Counts
+	Scored    int
+	Tolerance string
+	Headline  string // "A and B": the grades in the score
+
+	Delta     *int
+	SinceDate string
+	Since     *Since
+
+	Causes    []CauseRow
+	Weakest   []MeasureRow
+	Failures  []Failure
+	Conflicts []string
+	Tests     []TestRow
+}
+
+// Since compares this run with the one before.
+type Since struct {
+	Fixed, Broken, Unchanged int
+	FixedIDs, BrokenIDs      []string
+}
+
+// CauseRow is one line of "Why it failed".
+type CauseRow struct {
+	Key   string
+	Text  string // long form for the report
+	Short string // terminal form
+	Count int
+	Width int // bar width in percent of the biggest cause
+}
+
+// MeasureRow is one line of "Weakest measures".
+type MeasureRow struct {
+	Measure string
+	Tests   int
+	Percent int
+	Color   string // green, amber or red
+}
+
+// Seg is a piece of a query; Hl marks the part that differs from the right query.
+type Seg struct {
+	Text string
+	Hl   bool
+}
+
+// Failure is one failed test, with everything needed to fix it.
+type Failure struct {
+	ID, Question  string
+	Grade         string
+	SourceLabel   string
+	Said          string
+	Reply         string
+	Right         string
+	RightLabel    string
+	OffBy         string
+	EngineLabel   string
+	ExpectedQuery string
+	AgentQuery    []Seg
+	Cause         string
+	Why, Fix      string
+	Prompt        string
+}
+
+// TestRow is one line in the full test list.
+type TestRow struct {
+	ID, Question string
+	Grade        string
+	Source       string
+	Verdict      string // pass, fail, unclear, error, conflict, not-run
+	InScore      bool
+	Said         string
+	Right        string
+	Note         string
+}
+
+// Build works a run into a View.
+func Build(in Input) View {
+	r := in.Run
+	v := View{
+		Agent: r.Agent.Name, Version: r.Version, StartedAt: r.StartedAt, Duration: r.Duration, Sample: in.Sample,
+		Score: r.Score, Gate: r.Gate, GatePass: r.Gate == 0 || r.Score >= r.Gate, Counts: r.Counts,
+		Scored: r.Counts.Scored(), Tolerance: r.Tolerance,
+	}
+	var hs []string
+	for _, g := range r.Headline {
+		hs = append(hs, string(g))
+	}
+	if len(hs) == 0 {
+		hs = []string{"A", "B"}
+	}
+	v.Headline = hs[0]
+	if len(hs) > 1 {
+		v.Headline = strings.Join(hs[:len(hs)-1], ", ") + " and " + hs[len(hs)-1]
+	}
+	var sub []string
+	for _, s := range []string{r.Agent.Platform, r.Agent.Location} {
+		if s != "" {
+			sub = append(sub, s)
+		}
+	}
+	if !r.StartedAt.IsZero() {
+		sub = append(sub, r.StartedAt.Format("Jan 2, 2006 15:04"))
+	}
+	if r.Duration > 0 {
+		sub = append(sub, humanDuration(r.Duration))
+	}
+	if r.Version != "" {
+		sub = append(sub, "countermark "+r.Version)
+	}
+	v.Subtitle = strings.Join(sub, " · ")
+
+	tests := map[string]model.Test{}
+	for _, t := range r.Tests {
+		tests[t.ID] = t
+	}
+	results := map[string]model.Result{}
+	for _, res := range r.Results {
+		results[res.TestID] = res
+	}
+
+	if p := in.Previous; p != nil {
+		d := r.Score - p.Score
+		v.Delta = &d
+		v.SinceDate = p.StartedAt.Format("Jan 2")
+		v.Since = compare(r, p)
+	}
+
+	groups := score.GroupFailures(r.Results)
+	biggest := 0
+	if len(groups) > 0 {
+		biggest = len(groups[0].TestIDs)
+	}
+	groupOf := map[string]int{}
+	for i, g := range groups {
+		v.Causes = append(v.Causes, CauseRow{Key: g.Cause.Key, Text: g.Cause.Long(), Short: g.Cause.Short(),
+			Count: len(g.TestIDs), Width: score.Percent(len(g.TestIDs), biggest)})
+		for _, id := range g.TestIDs {
+			groupOf[id] = i
+		}
+	}
+
+	for _, m := range score.WeakestMeasures(r.Tests, r.Results, r.Headline, 4) {
+		v.Weakest = append(v.Weakest, MeasureRow{Measure: m.Measure, Tests: m.Tests, Percent: m.Percent, Color: band(m.Percent)})
+	}
+
+	tol, err := score.ParseTolerance(r.Tolerance)
+	if err != nil {
+		tol = score.DefaultTolerance
+	}
+	for _, g := range groups {
+		for _, id := range g.TestIDs {
+			t, res := tests[id], results[id]
+			v.Failures = append(v.Failures, failure(t, res, g, tol, in.Currency))
+		}
+	}
+
+	v.Conflicts = conflicts(r.Tests, in.Currency)
+
+	for _, t := range r.Tests {
+		row := TestRow{ID: t.ID, Question: t.Question, Grade: string(t.Grade), Source: gen.Describe(t.Source),
+			InScore: score.InScore(t, r.Headline), Right: model.FormatAnswer(t.Expected, t.Unit, in.Currency)}
+		res, ok := results[t.ID]
+		switch {
+		case t.Status == model.StatusConflict:
+			row.Verdict, row.Note = "conflict", "sources disagree, not asked"
+		case !ok:
+			row.Verdict = "not-run"
+		default:
+			row.Verdict = string(res.Verdict)
+			row.Said = said(res, t.Unit, in.Currency)
+			switch res.Verdict {
+			case model.Fail:
+				row.Note = causeOf(res).Label()
+			case model.Unclear:
+				row.Note = unclearNote(res)
+			case model.Errored:
+				row.Note = res.Error
+			}
+		}
+		v.Tests = append(v.Tests, row)
+	}
+	return v
+}
+
+func band(p int) string {
+	switch {
+	case p >= 85:
+		return "green"
+	case p >= 50:
+		return "amber"
+	default:
+		return "red"
+	}
+}
+
+func causeOf(r model.Result) score.Cause {
+	c := score.Cause{Key: r.Cause, Agent: r.CauseAgent, Right: r.CauseRight, Spans: r.Diff}
+	if c.Key == "" {
+		c.Key = score.CauseUnknown
+	}
+	return c
+}
+
+func unclearNote(r model.Result) string {
+	if r.Reply == "" {
+		return "empty reply"
+	}
+	return "no clear number in reply"
+}
+
+// said is what the agent answered, as it wrote it when possible.
+func said(r model.Result, u model.Unit, currency string) string {
+	if r.GotText != "" {
+		return r.GotText
+	}
+	if r.Got.Num != nil || len(r.Got.List) > 0 {
+		return model.FormatAnswer(r.Got, u, currency)
+	}
+	return "-"
+}
+
+func compare(cur, prev *model.Run) *Since {
+	before := map[string]model.Verdict{}
+	for _, r := range prev.Results {
+		before[r.TestID] = r.Verdict
+	}
+	in := map[string]bool{}
+	for _, t := range cur.Tests {
+		in[t.ID] = score.InScore(t, cur.Headline) && t.Status != model.StatusConflict
+	}
+	s := &Since{}
+	for _, r := range cur.Results {
+		if !in[r.TestID] || r.Verdict == model.Errored {
+			continue
+		}
+		old, ok := before[r.TestID]
+		if !ok {
+			continue
+		}
+		switch {
+		case old != model.Pass && r.Verdict == model.Pass:
+			s.Fixed++
+			s.FixedIDs = append(s.FixedIDs, r.TestID)
+		case old == model.Pass && r.Verdict != model.Pass:
+			s.Broken++
+			s.BrokenIDs = append(s.BrokenIDs, r.TestID)
+		default:
+			s.Unchanged++
+		}
+	}
+	return s
+}
+
+func failure(t model.Test, res model.Result, g score.Group, tol score.Tolerance, currency string) Failure {
+	c := causeOf(res)
+	why, fix := c.Explain()
+	f := Failure{
+		ID: t.ID, Question: t.Question, Grade: string(t.Grade), SourceLabel: gen.Describe(t.Source),
+		Said: said(res, t.Unit, currency), Reply: res.Reply,
+		Right: model.FormatAnswer(t.Expected, t.Unit, currency), RightLabel: rightLabel(t),
+		EngineLabel: engineLabel(t.ComputedBy), ExpectedQuery: t.QueryText,
+		AgentQuery: segments(res.AgentQuery, res.Diff), Cause: c.Label(), Why: why, Fix: fix,
+	}
+	if t.Tolerance != "" {
+		if tt, err := score.ParseTolerance(t.Tolerance); err == nil {
+			tol = tt
+		}
+	}
+	if res.OffBy > 0 {
+		f.OffBy = fmt.Sprintf("Off by %s. Allowed: %s.", pct(res.OffBy), tol.String())
+	} else if t.Expected.Num != nil {
+		f.OffBy = fmt.Sprintf("Allowed: %s.", tol.String())
+	} else {
+		f.OffBy = "Names and order must match."
+	}
+	f.Prompt = fixPrompt(t, res, c, len(g.TestIDs)-1, f)
+	return f
+}
+
+func pct(f float64) string {
+	p := f * 100
+	switch {
+	case p >= 1000:
+		return model.Commas(math.Round(p), 0) + "%"
+	case p >= 10:
+		return fmt.Sprintf("%.0f%%", p)
+	default:
+		return fmt.Sprintf("%.1f%%", p)
+	}
+}
+
+func rightLabel(t model.Test) string {
+	kind, _, _ := strings.Cut(t.Source, ":")
+	switch {
+	case t.Grade == model.GradeC:
+		return "Your table says"
+	case kind == "example-queries" || kind == "verified-queries":
+		return "Your example query says"
+	case kind == "file" || t.Grade == model.GradeB:
+		return "Your question file says"
+	default:
+		return "Your model says"
+	}
+}
+
+func engineLabel(computedBy string) string {
+	c := strings.ToLower(computedBy)
+	switch {
+	case strings.HasPrefix(c, "sample"):
+		return "the sample engine"
+	case strings.Contains(c, "powerbi") || strings.Contains(c, "fabric"):
+		return "Power BI"
+	case strings.Contains(c, "databricks"):
+		return "Databricks"
+	case strings.Contains(c, "snowflake"):
+		return "Snowflake"
+	case strings.HasPrefix(c, "file"):
+		return "your question file"
+	case c == "":
+		return "your source"
+	default:
+		return computedBy
+	}
+}
+
+// segments splits a query into plain and highlighted parts.
+func segments(q string, spans []model.Span) []Seg {
+	if q == "" {
+		return nil
+	}
+	sp := append([]model.Span(nil), spans...)
+	sort.Slice(sp, func(a, b int) bool { return sp[a].Start < sp[b].Start })
+	var out []Seg
+	at := 0
+	for _, s := range sp {
+		if s.Start < at || s.End > len(q) || s.Start >= s.End {
+			continue
+		}
+		if s.Start > at {
+			out = append(out, Seg{Text: q[at:s.Start]})
+		}
+		out = append(out, Seg{Text: q[s.Start:s.End], Hl: true})
+		at = s.End
+	}
+	if at < len(q) {
+		out = append(out, Seg{Text: q[at:]})
+	}
+	return out
+}
+
+func highlighted(segs []Seg) string {
+	var parts []string
+	for _, s := range segs {
+		if s.Hl {
+			parts = append(parts, strings.TrimSpace(s.Text))
+		}
+	}
+	return strings.Join(parts, " and ")
+}
+
+// fixPrompt is text to paste into the agent's settings or a chat with whoever owns it.
+func fixPrompt(t model.Test, res model.Result, c score.Cause, others int, f Failure) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "My data agent answered %q with %s. The correct answer is %s", t.Question, f.Said, f.Right)
+	kind, _, _ := strings.Cut(t.Source, ":")
+	switch m := t.MeasureName(); {
+	case m != "" && (kind == "semantic-model" || kind == "metric-view" || kind == "semantic-view"):
+		fmt.Fprintf(&b, " from the [%s] measure", m)
+	case kind == "example-queries" || kind == "verified-queries" || kind == "manual" || kind == "":
+		fmt.Fprintf(&b, " from %s", strings.ToLower(f.SourceLabel[:1])+f.SourceLabel[1:])
+	default:
+		fmt.Fprintf(&b, " from %s", f.SourceLabel)
+	}
+	b.WriteString(".")
+	if h := highlighted(f.AgentQuery); h != "" {
+		fmt.Fprintf(&b, " The agent's query used %s instead.", h)
+	}
+	switch {
+	case others == 1:
+		b.WriteString(" 1 other question fails the same way.")
+	case others > 1:
+		fmt.Fprintf(&b, " %d other questions fail the same way.", others)
+	}
+	fmt.Fprintf(&b, " Update the agent's instructions so %s, then run `countermark run --only failed`.", instruction(c))
+	return b.String()
+}
+
+func instruction(c score.Cause) string {
+	switch c.Key {
+	case score.CauseWrongMeasure:
+		return fmt.Sprintf("%s always uses [%s]", strings.ToLower(c.Right), c.Right)
+	case score.CauseFiscal:
+		return "years and quarters mean fiscal years and fiscal quarters"
+	case score.CauseFilterValue:
+		return fmt.Sprintf("%q is matched to %q in the data", c.Agent, c.Right)
+	case score.CauseMissedFilter:
+		return fmt.Sprintf("it always filters on %s when the question asks for it", c.Right)
+	case score.CauseUnits:
+		if c.Right != "" {
+			return fmt.Sprintf("this question is answered as %s", c.Right)
+		}
+		return "it states the unit of every number"
+	case score.CauseDoubleCount:
+		return "it counts distinct values, not rows, for this measure"
+	case score.CauseRounding:
+		return "it gives exact numbers, not rounded ones"
+	default:
+		return "it answers this kind of question with the right measure and filters"
+	}
+}
+
+// conflicts describes pairs of tests whose sources disagree.
+func conflicts(tests []model.Test, currency string) []string {
+	byID := map[string]model.Test{}
+	for _, t := range tests {
+		byID[t.ID] = t
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, t := range tests {
+		if t.Status != model.StatusConflict || t.ConflictOf == "" || seen[t.ID] {
+			continue
+		}
+		o, ok := byID[t.ConflictOf]
+		if !ok {
+			continue
+		}
+		seen[t.ID], seen[o.ID] = true, true
+		a := model.FormatAnswer(t.Expected, t.Unit, currency)
+		bv := model.FormatAnswer(o.Expected, o.Unit, currency)
+		s := fmt.Sprintf("%s and %s give different answers to %q: %s and %s", gen.Describe(t.Source), gen.Describe(o.Source), t.Question, a, bv)
+		if t.Expected.Num != nil && o.Expected.Num != nil && *o.Expected.Num != 0 {
+			s += fmt.Sprintf(" (%s apart)", pct(math.Abs(*t.Expected.Num-*o.Expected.Num)/math.Abs(*o.Expected.Num)))
+		}
+		out = append(out, s+". Decide which one is right, then fix the other.")
+	}
+	return out
+}
+
+// humanDuration writes 6m 12s, 9s or 320 ms.
+func humanDuration(d time.Duration) string {
+	switch {
+	case d < time.Second:
+		return fmt.Sprintf("%d ms", d.Milliseconds())
+	case d < time.Minute:
+		return fmt.Sprintf("%ds", int(d.Round(time.Second).Seconds()))
+	default:
+		d = d.Round(time.Second)
+		return fmt.Sprintf("%dm %ds", int(d.Minutes()), int(d.Seconds())%60)
+	}
+}

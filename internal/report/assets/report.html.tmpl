@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="generator" content="countermark {{.V.Version}}">
+<title>{{.V.Agent}} · Countermark report</title>
+<style>{{.CSS}}</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<filter id="ink"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="3" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.2"/></filter>
+<symbol id="mark" viewBox="0 0 64 64"><circle cx="27" cy="27" r="20" fill="none" stroke="currentColor" stroke-width="6"/><g transform="rotate(-10 44 44)"><rect x="30" y="30" width="28" height="28" rx="8" fill="#0B6E4F" stroke="#FBFAF7" stroke-width="4"/><path d="M37.5 44.5l5 5 9-10" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g></symbol>
+</defs></svg>
+<div class="top">countermark-report.html · made on your machine · nothing in this file was sent anywhere{{if .V.Sample}} · sample data{{end}}</div>
+<div class="ledger"><main class="wrap">
+
+<div class="rhead">
+<div><div class="logo"><svg width="26" height="26" aria-hidden="true"><use href="#mark"/></svg>countermark <span>report</span></div>
+<h1>{{.V.Agent}}</h1>
+<p class="sub">{{.V.Subtitle}}</p></div>
+<div class="acts"><button class="btn light" id="export-json" type="button">Export JSON</button><button class="btn light" type="button" data-copy="cm-md">Copy as Markdown</button></div>
+</div>
+
+<section class="card score" aria-label="Score">
+<div style="display:flex;gap:16px;align-items:center"><span class="stamp big {{.ScoreStamp}}">{{.V.Score}}</span><div><div class="lbl">score / 100</div>{{with .V.Delta}}<b class="{{deltaClass .}}" style="font-size:14px">{{deltaText .}} since {{$.V.SinceDate}}</b>{{end}}{{if .V.Gate}}<div class="lbl">gate {{.V.Gate}}: {{if .V.GatePass}}passed{{else}}<b class="c-red">failed</b>{{end}}</div>{{end}}</div></div>
+<div><div class="lbl">Tests in the score</div><div class="big">{{.V.Scored}}</div>
+<div class="meter" role="img" aria-label="{{.V.Counts.Pass}} pass, {{.V.Counts.Fail}} fail, {{.V.Counts.Unclear}} unclear"><b class="bg-green" style="width:{{.PassW}}%"></b><b class="bg-red" style="width:{{.FailW}}%"></b><b class="bg-a2" style="width:{{.UnclearW}}%"></b></div>
+<div style="font-size:13px;margin-top:8px"><b class="c-green">{{.V.Counts.Pass}} pass</b> · <b class="c-red">{{.V.Counts.Fail}} fail</b> · <b class="c-amber">{{.V.Counts.Unclear}} unclear</b>{{if .V.Counts.Errors}} · {{.V.Counts.Errors}} not answered{{end}}</div></div>
+<div><div class="lbl">Since last run</div>{{with .V.Since}}<p class="lines"><b class="c-green">{{.Fixed}} fixed</b><br><b class="c-red">{{.Broken}} newly broken</b><br>{{.Unchanged}} unchanged</p>{{else}}<p class="lines">First run. Nothing to compare yet.</p>{{end}}</div>
+<div><div class="lbl">Kept out of the score</div><p class="lines">{{.V.Counts.GradeC}} grade C {{if eq .V.Counts.GradeC 1}}test{{else}}tests{{end}}<br>{{.V.Counts.Conflicts}} source {{if eq .V.Counts.Conflicts 1}}conflict{{else}}conflicts{{end}}<br>{{.V.Counts.Skipped}} skipped</p></div>
+</section>
+
+<div class="two">
+<section class="card"><h3>Why it failed</h3>
+{{if .V.Causes}}<p class="note">Fix the top cause first. One fix often clears ten failures.</p>
+<div class="bars">{{range .V.Causes}}
+<div class="row"><div>{{.Text}}<div class="bar"><b style="width:{{.Width}}%"></b></div></div><b class="mono">{{.Count}}</b></div>{{end}}
+</div>{{else}}<p class="note">Nothing failed.</p>{{end}}</section>
+<section class="card"><h3>Weakest measures</h3>
+{{if .V.Weakest}}<div class="bars" style="margin-top:10px">{{range .V.Weakest}}
+<div class="row"><div>{{.Measure}} <span style="color:var(--muted)">· {{.Tests}} {{if eq .Tests 1}}test{{else}}tests{{end}}</span><div class="bar"><b class="bg-{{.Color}}" style="width:{{.Percent}}%"></b></div></div><b class="mono">{{.Percent}}%</b></div>{{end}}
+</div>{{else}}<p class="note">No tests are tied to a measure.</p>{{end}}</section>
+</div>
+
+{{if .V.Failures}}<h2 class="sec">Failures, worst cause first</h2>
+{{range $i, $f := .V.Failures}}<article class="card fail"{{if ge $i $.Shown}} data-extra{{end}}>
+<div class="fh"><div class="q"><span class="stamp r small">fail</span><b>{{.Question}}</b></div><span class="mono meta">{{.ID}} · <span class="grade g{{.Grade}}">{{.Grade}}</span> {{.SourceLabel}}</span></div>
+<div class="fb">
+<div class="said bad"><div class="k c-red">Agent said</div><div class="v c-red">{{.Said}}</div>{{if .Reply}}<div class="t">"{{.Reply}}"</div>{{end}}</div>
+<div class="said good"><div class="k c-green">{{.RightLabel}}</div><div class="v c-green">{{.Right}}</div><div class="t">{{.OffBy}}</div></div>
+{{if .ExpectedQuery}}<div><div class="qlbl">Right answer, calculated by {{.EngineLabel}}</div><pre class="code">{{.ExpectedQuery}}</pre></div>{{end}}
+{{if .AgentQuery}}<div><div class="qlbl">What the agent ran</div><pre class="code">{{range .AgentQuery}}{{if .Hl}}<span class="hl">{{.Text}}</span>{{else}}{{.Text}}{{end}}{{end}}</pre></div>{{else}}<div><div class="qlbl">What the agent ran</div><p class="note">The agent didn't share its query.</p></div>{{end}}
+</div>
+<div class="ff"><span><b>Why:</b> {{.Why}} <b>Fix:</b> {{.Fix}}</span>
+<button class="btn dark" type="button" data-copy="fix-{{.ID}}">Copy fix prompt</button></div>
+<pre id="fix-{{.ID}}" hidden>{{.Prompt}}</pre>
+</article>
+{{end}}{{if gt (len .V.Failures) .Shown}}<button class="btn light more" id="more-failures" type="button" hidden>Show {{sub (len .V.Failures) .Shown}} more failures</button>{{end}}
+{{end}}
+
+{{if .V.Conflicts}}<section class="card conflict"><h3>{{len .V.Conflicts}} source {{if eq (len .V.Conflicts) 1}}conflict{{else}}conflicts{{end}}, left out of the score</h3>
+{{range .V.Conflicts}}<p>{{.}}</p>{{end}}</section>{{end}}
+
+<h2 class="sec">All tests</h2>
+<div class="tools"><input id="search" type="search" placeholder="Search questions, IDs, sources" aria-label="Search tests">
+<select id="verdict" aria-label="Show"><option value="">All results</option><option value="pass">Pass</option><option value="fail">Fail</option><option value="unclear">Unclear</option><option value="error">Not answered</option><option value="conflict">Conflict</option></select></div>
+<div class="card tablecard"><table class="sym" id="tests"><thead><tr><th>ID</th><th>Question</th><th>Result</th><th>Agent said</th><th>Right answer</th><th>Note</th></tr></thead><tbody>
+{{range .V.Tests}}<tr data-v="{{.Verdict}}"><td class="mono">{{.ID}} <span class="grade g{{.Grade}}">{{.Grade}}</span></td><td>{{.Question}}<div class="lbl">{{.Source}}{{if not .InScore}} · not in score{{end}}</div></td><td class="v-{{.Verdict}}">{{verdictText .Verdict}}</td><td class="mono">{{.Said}}</td><td class="mono">{{.Right}}</td><td>{{.Note}}</td></tr>
+{{end}}<tr id="no-match" hidden><td colspan="6" class="empty">No tests match.</td></tr>
+</tbody></table></div>
+
+<p class="foot">Made by countermark {{.V.Version}}. Tolerance {{.V.Tolerance}}. Grades {{.V.Headline}} count toward the score. Other tests are checked but not scored.</p>
+</main></div>
+<pre id="cm-json" hidden>{{.JSON}}</pre>
+<pre id="cm-md" hidden>{{.Markdown}}</pre>
+<script>{{.JS}}</script>
+</body>
+</html>
