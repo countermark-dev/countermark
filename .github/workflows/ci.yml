@@ -3,6 +3,7 @@ name: ci
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -19,10 +20,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macos-15-intel while GitHub's macOS arm64 pool can't take jobs from
-        # this org (three runs cancelled unstarted on 9 Dec 2026). Go back to
-        # macos-latest once it runs. See internal decision 0018.
-        os: [ubuntu-latest, macos-15-intel, windows-latest]
+        # macOS minutes cost ten times Linux minutes, so macOS runs only on
+        # pushes to main and on release tags. Pull requests run Linux and
+        # Windows. macos-15-intel while the arm64 pool can't take jobs from
+        # this org (internal decision 0018).
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","macos-15-intel","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     env:
       DO_NOT_TRACK: "1"
