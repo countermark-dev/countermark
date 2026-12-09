@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/countermark-dev/countermark/internal/config"
+	"github.com/countermark-dev/countermark/internal/fabric"
 	"github.com/countermark-dev/countermark/internal/gen"
 	"github.com/countermark-dev/countermark/internal/ui"
 )
@@ -89,7 +91,7 @@ func (a *App) initCmd() *cobra.Command {
 				return &ExitError{Code: ExitConfig, ErrCode: "write", Err: err, Problem: &ui.Problem{What: "Can't write " + path, Why: []string{err.Error()}}}
 			}
 			a.event.Platform = kind
-			a.afterInit(cmd, cfg, path)
+			a.afterInit(cmd, cfg, path, interactive)
 			return nil
 		},
 	}
@@ -124,7 +126,7 @@ func parseSourceFlag(s string) (config.Source, error) {
 }
 
 // afterInit tries the connection and shows what it found.
-func (a *App) afterInit(cmd *cobra.Command, cfg *config.Config, path string) {
+func (a *App) afterInit(cmd *cobra.Command, cfg *config.Config, path string, interactive bool) {
 	if a.Quiet {
 		return
 	}
@@ -144,7 +146,44 @@ func (a *App) afterInit(cmd *cobra.Command, cfg *config.Config, path string) {
 	}
 	defer func() { _ = conn.Close() }()
 	var found []ui.FoundSource
-	all, _ := conn.TruthSources(cmd.Context())
+	all, err := conn.TruthSources(cmd.Context())
+	var dd *fabric.DefinitionDenied
+	if errors.As(err, &dd) {
+		// A Viewer can't read the agent's definition. Ask for the sources
+		// instead, or say how to list them.
+		added := 0
+		if interactive {
+			in := bufio.NewReader(a.Stdin)
+			for _, q := range []struct{ kind, prompt string }{
+				{"model", "Semantic model the agent uses (enter to skip): "},
+				{"tables", "Lakehouse or warehouse it uses (enter to skip): "},
+			} {
+				fmt.Fprint(a.Out, q.prompt)
+				line, _ := in.ReadString('\n')
+				if v := strings.TrimSpace(line); v != "" {
+					cfg.Sources = append(cfg.Sources, config.Source{Kind: q.kind, Value: v})
+					added++
+				}
+			}
+		}
+		if added > 0 {
+			if werr := config.Write(path, cfg); werr == nil {
+				_ = conn.Close()
+				if conn, err = a.connect(cmd.Context(), cfg); err == nil {
+					defer func() { _ = conn.Close() }()
+					all, err = conn.TruthSources(cmd.Context())
+				}
+			}
+		}
+		if err != nil {
+			p.Blank()
+			p.Line("%s Wrote %s", m.Ok(), m.Blue(path))
+			p.Line("%s Can't read the agent's sources: that needs the Contributor role. List them by hand:", m.Warn())
+			p.Line("  %s", m.Bold("countermark init --force --agent "+cfg.Agent.Kind+":"+quoteArg(cfg.Agent.Name)+" --workspace "+quoteArg(cfg.Agent.Workspace)+" --source model=\"<model>\" --source tables=\"<lakehouse>\""))
+			p.Blank()
+			return
+		}
+	}
 	for _, s := range all {
 		kind := labelKind(s)
 		detail := ""
@@ -280,4 +319,11 @@ func (w *wizard) View() string {
 	}
 	b.WriteString("\n  " + wzGrey.Render("enter to go on · esc to stop") + "\n")
 	return b.String()
+}
+
+func quoteArg(s string) string {
+	if strings.ContainsAny(s, " \t'\"") {
+		return `"` + strings.ReplaceAll(s, `"`, `\"`) + `"`
+	}
+	return s
 }

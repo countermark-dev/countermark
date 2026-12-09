@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"sort"
 	"strings"
 	"sync"
@@ -53,6 +54,7 @@ type Session struct {
 	sqls      map[string]*SQLEngine
 	runners   []Runner
 	built     bool
+	denied    bool
 	srcs      []model.TruthSource
 	router    *Router
 }
@@ -177,11 +179,20 @@ func (s *Session) Build(ctx context.Context) ([]model.TruthSource, error) {
 	var out, tables []model.TruthSource
 	var examples []model.ExampleQuery
 	agentName := s.S.Agent
+	var def *AgentDef
+	denied := false
 	if s.S.Auto {
-		def, err := s.definitionLocked(ctx)
-		if err != nil {
+		var err error
+		def, err = s.definitionLocked(ctx)
+		switch {
+		case err != nil && IsStatus(err, http.StatusForbidden, http.StatusUnauthorized):
+			// Viewers can ask the agent but can't read its definition.
+			denied = true
+		case err != nil:
 			return nil, fmt.Errorf("can't read the data agent's definition: %w", err)
 		}
+	}
+	if def != nil {
 		if s.agentItem != nil {
 			agentName = s.agentItem.DisplayName
 		}
@@ -233,6 +244,10 @@ func (s *Session) Build(ctx context.Context) ([]model.TruthSource, error) {
 		tables = append(tables, s.tableSource(w.ID, *it))
 	}
 	out = append(out, tables...)
+	if denied && len(out) == 0 {
+		return nil, &DefinitionDenied{Agent: s.S.Agent}
+	}
+	s.denied = denied
 	if len(examples) > 0 {
 		ex := examples
 		out = append([]model.TruthSource{&sources.Examples{KindName: "fabric-examples", Label: "example-queries:" + agentName,
@@ -393,6 +408,21 @@ func (s *Session) learnFormats(ctx context.Context, eng *DAXEngine, cal *model.C
 		}
 	}
 	sources.LearnFormats(cal, vals)
+}
+
+// DefinitionDenied means the agent's definition can't be read and no source
+// was named by hand, so there's nothing to write questions from.
+type DefinitionDenied struct{ Agent string }
+
+func (e *DefinitionDenied) Error() string {
+	return "can't read the definition of " + e.Agent + ": finding its sources needs the Contributor role. Name them by hand in sources: (model: and tables:)"
+}
+
+// DefinitionWasDenied reports whether Build went on without the agent's definition.
+func (s *Session) DefinitionWasDenied() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.denied
 }
 
 // Engine returns the engine that runs every source's queries.

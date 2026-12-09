@@ -262,3 +262,28 @@ func fakeFabric(t *testing.T) *fabrictest.Server {
 	t.Cleanup(func() { platform.FabricEnv = old })
 	return f
 }
+
+// TestInitViewerOnly: someone with the Viewer role can't read the agent's
+// definition. init still writes the config, says how to list the sources,
+// and works when they're given as flags.
+func TestInitViewerOnly(t *testing.T) {
+	t.Chdir(t.TempDir())
+	f := fakeFabric(t)
+	f.Deny["/v1/workspaces/"+fabrictest.Workspace+"/items/"+fabrictest.Agent+"/getDefinition"] = true
+	r := cm(t, "init", "--yes", "--agent", "fabric:Sales Agent", "--workspace", "Sales Analytics")
+	if r.code != 0 || !strings.Contains(r.out, "Contributor") || !strings.Contains(r.out, `--source model="<model>"`) {
+		t.Fatalf("init as a viewer: %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	if _, err := os.Stat("countermark.yaml"); err != nil {
+		t.Fatal("no config written")
+	}
+	r = cm(t, "init", "--yes", "--force", "--agent", "fabric:Sales Agent", "--workspace", "Sales Analytics",
+		"--source", "auto", "--source", "model=Sales Model", "--source", "tables=SalesLH")
+	if r.code != 0 || !strings.Contains(r.out, "Sales Model") || strings.Contains(r.out, "Contributor") {
+		t.Fatalf("init with sources: %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	b, _ := os.ReadFile("countermark.yaml")
+	if !strings.Contains(string(b), "model: Sales Model") || !strings.Contains(string(b), "tables: SalesLH") {
+		t.Fatalf("config:\n%s", b)
+	}
+}
