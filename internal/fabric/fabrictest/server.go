@@ -221,6 +221,8 @@ func (s *Server) execute(w http.ResponseWriter, r *http.Request) {
 	}
 	rows := []map[string]any{}
 	switch {
+	case strings.TrimSpace(q) == "EVALUATE COLUMNSTATISTICS()":
+		rows = columnStats()
 	case strings.Contains(q, `"first", MIN(`):
 		rows = append(rows, map[string]any{"[first]": "2024-07-01T00:00:00", "[last]": "2026-12-31T00:00:00"})
 	case reValues.MatchString(q):
@@ -260,6 +262,30 @@ func (s *Server) execute(w http.ResponseWriter, r *http.Request) {
 			map[string]any{"Product[Category]": "Accessories", "[v]": 1})
 	}
 	writeJSON(w, 200, map[string]any{"results": []any{map[string]any{"tables": []any{map[string]any{"rows": rows}}}}})
+}
+
+// columnStats is what COLUMNSTATISTICS() returns for the fake model: one row
+// per column, with the documented column names.
+func columnStats() []map[string]any {
+	row := func(table, column string, mn, mx any, card int, maxLen any) map[string]any {
+		return map[string]any{"[Table Name]": table, "[Column Name]": column, "[Min]": mn, "[Max]": mx, "[Cardinality]": card, "[Max Length]": maxLen}
+	}
+	return []map[string]any{
+		row("Sales", "RowNumber-2662979B-1795-4F74-8F37-6A1BA8059B61", nil, nil, 1200, nil),
+		row("Sales", "Amount", 1.5, 9800.25, 1100, nil),
+		row("Sales", "OrderDate", "2024-07-03T00:00:00", "2026-12-30T00:00:00", 900, nil),
+		row("Sales", "ProductKey", 1, 300, 300, nil),
+		row("Sales", "CustomerKey", 1, 800, 800, nil),
+		row("Date", "Date", "2024-07-01T00:00:00", "2026-12-31T00:00:00", 914, nil),
+		row("Date", "Fiscal Year", "FY2025", "FY2027", 3, 6),
+		row("Date", "Fiscal Quarter", "FQ1", "FQ4", 4, 3),
+		row("Date", "Quarter", "Q1", "Q4", 4, 2),
+		row("Date", "Month", "2025-01", "2025-03", 3, 7),
+		row("Product", "ProductKey", 1, 300, 300, nil),
+		row("Product", "Category", "Accessories", "Clothing", 3, 11),
+		row("Customer", "CustomerKey", 1, 800, 800, nil),
+		row("Customer", "Country", "Germany", "United States", 3, 14),
+	}
 }
 
 // writeRows writes one row with its keys in order, as the service does.

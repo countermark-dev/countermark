@@ -351,13 +351,16 @@ type definitionResponse struct {
 }
 
 // Definition gets an item's definition, waiting for the long-running
-// operation when the API answers 202. format may be empty.
-func (c *Client) Definition(ctx context.Context, ws, id, format string) ([]Part, error) {
+// operation when the API answers 202. format may be empty. scope is the
+// write scope the item type needs (entra.ScopeAgentDefinition or
+// entra.ScopeModelDefinition): Microsoft's API asks for write permission
+// to read a definition.
+func (c *Client) Definition(ctx context.Context, ws, id, format, scope string) ([]Part, error) {
 	u := c.FabricURL + "/v1/workspaces/" + url.PathEscape(ws) + "/items/" + url.PathEscape(id) + "/getDefinition"
 	if format != "" {
 		u += "?format=" + url.QueryEscape(format)
 	}
-	r, err := c.call(ctx, entra.ScopeFabric, http.MethodPost, u, nil)
+	r, err := c.call(ctx, scope, http.MethodPost, u, nil)
 	if err != nil {
 		return nil, err
 	}
