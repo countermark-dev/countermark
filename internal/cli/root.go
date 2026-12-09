@@ -3,6 +3,7 @@ package cli
 import (
 	"github.com/spf13/cobra"
 
+	"github.com/countermark-dev/countermark/internal/platform"
 	"github.com/countermark-dev/countermark/internal/ui"
 )
 
@@ -22,6 +23,9 @@ func (a *App) root() *cobra.Command {
 				return
 			}
 			a.event.Command = cmd.Name()
+			if a.Debug {
+				platform.DebugLog = a.Err
+			}
 			if a.Telemetry != nil && cmd.Name() != "telemetry" && !a.JSON && !a.Quiet {
 				a.Telemetry.Notice(a.Err)
 			}

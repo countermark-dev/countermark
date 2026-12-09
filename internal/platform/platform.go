@@ -4,6 +4,7 @@ package platform
 import (
 	"context"
 	"fmt"
+	"io"
 	"sort"
 	"strings"
 	"time"
@@ -71,6 +72,10 @@ type entry struct {
 }
 
 var registry = map[string]entry{}
+
+// DebugLog, when set, receives every HTTP request and answer (with secrets
+// taken out). The CLI sets it for --debug.
+var DebugLog io.Writer
 
 // Register adds a platform. Each platform file calls it from init.
 func Register(kind, label string, open Opener) { registry[kind] = entry{label, open} }

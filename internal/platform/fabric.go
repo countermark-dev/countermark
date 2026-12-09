@@ -15,6 +15,7 @@ import (
 	"github.com/countermark-dev/countermark/internal/config"
 	"github.com/countermark-dev/countermark/internal/entra"
 	"github.com/countermark-dev/countermark/internal/fabric"
+	"github.com/countermark-dev/countermark/internal/httplog"
 	"github.com/countermark-dev/countermark/internal/model"
 	"github.com/countermark-dev/countermark/internal/sources/file"
 )
@@ -156,6 +157,9 @@ func openFabric(ctx context.Context, cfg *config.Config) (*Conn, error) {
 	}
 	c := fabric.NewClient(tokens)
 	c.HTTP, c.Sleep = FabricEnv.HTTP, FabricEnv.Sleep
+	if c.HTTP == nil && DebugLog != nil {
+		c.HTTP = httplog.Client(DebugLog, 5*time.Minute)
+	}
 	if FabricEnv.FabricURL != "" {
 		c.FabricURL = FabricEnv.FabricURL
 	}
