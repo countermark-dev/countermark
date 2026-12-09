@@ -1,0 +1,332 @@
+package platform
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/countermark-dev/countermark/internal/config"
+	"github.com/countermark-dev/countermark/internal/entra"
+	"github.com/countermark-dev/countermark/internal/fabric"
+	"github.com/countermark-dev/countermark/internal/model"
+	"github.com/countermark-dev/countermark/internal/sources/file"
+)
+
+// A Microsoft Fabric data agent.
+//
+//	agent:
+//	  kind: fabric
+//	  workspace: Sales Analytics      # name or ID
+//	  name: Sales Agent               # the data agent, name or ID
+//	  impersonate: someone@contoso.com  # optional: run DAX as this user (RLS)
+//	sources:
+//	  - auto                          # everything the agent's definition lists
+//	  - model: Finance Model          # another semantic model
+//	    fiscal_start_month: 7         # when the model's DAX doesn't say
+//	  - tables: SalesLakehouse        # table mode on a lakehouse or warehouse
+//	  - file: tests/questions.xlsx
+//	auth:
+//	  method: user                    # user | service-principal | env | azure-cli
+//	  tenant: contoso.onmicrosoft.com
+//	  client_id: ${FABRIC_CLIENT_ID}
+//	  client_secret: ${FABRIC_CLIENT_SECRET}   # or certificate: path/to/cert.pem
+func init() {
+	Register(config.KindFabric, "Fabric data agent", openFabric)
+}
+
+// FabricEnv lets tests point the platform at fake servers.
+var FabricEnv = struct {
+	FabricURL, PowerBIURL string
+	Tokens                entra.Tokens
+	HTTP                  *http.Client
+	OpenSQL               func(host, db string) (fabric.Runner, error)
+	Sleep                 func(ctx context.Context, d time.Duration) error
+	Version               string
+}{}
+
+func authSetting(cfg *config.Config, keys ...string) (string, error) {
+	for _, k := range keys {
+		v, ok := cfg.Auth.Settings[k]
+		if !ok {
+			continue
+		}
+		s := fmt.Sprint(v)
+		x, err := config.Expand(s)
+		if err != nil {
+			return "", fmt.Errorf("auth.%s: %w", k, err)
+		}
+		return x, nil
+	}
+	return "", nil
+}
+
+func fabricCredential(cfg *config.Config) (*entra.Credential, error) {
+	var o entra.Options
+	o.Method = cfg.Auth.Method
+	var err error
+	if o.TenantID, err = authSetting(cfg, "tenant", "tenant_id"); err != nil {
+		return nil, err
+	}
+	if o.ClientID, err = authSetting(cfg, "client_id"); err != nil {
+		return nil, err
+	}
+	if o.ClientSecret, err = authSetting(cfg, "client_secret"); err != nil {
+		return nil, err
+	}
+	if o.CertPath, err = authSetting(cfg, "certificate"); err != nil {
+		return nil, err
+	}
+	if o.CertPassword, err = authSetting(cfg, "certificate_password"); err != nil {
+		return nil, err
+	}
+	if dir, err := os.UserCacheDir(); err == nil {
+		o.CacheDir = filepath.Join(dir, "countermark")
+	}
+	o.Prompt = func(msg string) { fmt.Fprintln(os.Stderr, msg) }
+	return entra.New(o)
+}
+
+func fabricSettings(cfg *config.Config) (fabric.Settings, []model.TruthSource, error) {
+	s := fabric.Settings{Workspace: cfg.Agent.Workspace, Agent: cfg.Agent.Name, Impersonate: cfg.Agent.String("impersonate"), Version: FabricEnv.Version}
+	var files []model.TruthSource
+	for _, src := range cfg.Sources {
+		switch {
+		case src.Auto:
+			s.Auto = true
+		case src.Kind == "file":
+			files = append(files, file.New(src.File()))
+		case src.Value == true:
+			// `model: true` (what init --source model writes) means the agent's own.
+			s.Auto = true
+		case src.Kind == "model":
+			ref := fabric.ModelRef{Name: fmt.Sprint(src.Value)}
+			if v, ok := src.Settings["workspace"]; ok {
+				ref.Workspace = fmt.Sprint(v)
+			}
+			if v, ok := src.Settings["fiscal_start_month"]; ok {
+				n, err := strconv.Atoi(fmt.Sprint(v))
+				if err != nil || n < 1 || n > 12 {
+					return s, nil, &config.Error{What: fmt.Sprintf("fiscal_start_month for model %s is %v", ref.Name, v), Fix: "use a month number from 1 to 12"}
+				}
+				ref.FiscalStart = n
+			}
+			s.Models = append(s.Models, ref)
+		case src.Kind == "tables":
+			s.Tables = append(s.Tables, fmt.Sprint(src.Value))
+			if v, ok := src.Settings["max"]; ok {
+				s.TableMax, _ = strconv.Atoi(fmt.Sprint(v))
+			}
+		case src.Kind == "examples":
+			s.Auto = true
+		default:
+			return s, nil, &config.Error{What: fmt.Sprintf("a Fabric agent can't use a %s source", src.Kind), Fix: "use auto, model:, tables: or file:"}
+		}
+	}
+	if s.Workspace == "" {
+		return s, nil, &config.Error{What: "agent.workspace is missing", Fix: "set it to the Fabric workspace name or ID"}
+	}
+	if s.Agent == "" {
+		return s, nil, &config.Error{What: "agent.name is missing", Fix: "set it to the data agent's name"}
+	}
+	return s, files, nil
+}
+
+func openFabric(ctx context.Context, cfg *config.Config) (*Conn, error) {
+	settings, files, err := fabricSettings(cfg)
+	if err != nil {
+		return nil, err
+	}
+	var tokens entra.Tokens
+	var cred *entra.Credential
+	if FabricEnv.Tokens != nil {
+		tokens = FabricEnv.Tokens
+	} else {
+		cred, err = fabricCredential(cfg)
+		if err != nil {
+			return nil, err
+		}
+		tokens = cred
+	}
+	c := fabric.NewClient(tokens)
+	c.HTTP, c.Sleep = FabricEnv.HTTP, FabricEnv.Sleep
+	if FabricEnv.FabricURL != "" {
+		c.FabricURL = FabricEnv.FabricURL
+	}
+	if FabricEnv.PowerBIURL != "" {
+		c.PowerBIURL = FabricEnv.PowerBIURL
+	}
+	s := &fabric.Session{C: c, S: settings, OpenSQL: FabricEnv.OpenSQL}
+	return &Conn{
+		Label:      "Fabric data agent",
+		Engine:     s.Engine(),
+		ComputedBy: "Fabric (DAX on the semantic model, T-SQL on the SQL endpoint)",
+		Currency:   "$",
+		LoadSources: func(ctx context.Context) ([]model.TruthSource, error) {
+			srcs, err := s.Build(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return append(srcs, files...), nil
+		},
+		Agent: func(ctx context.Context, _ []model.Test) (model.AgentClient, error) {
+			if _, err := s.Build(ctx); err != nil {
+				return nil, err
+			}
+			return s.Agent(ctx)
+		},
+		Explain: s.Explain,
+		Doctor:  func(ctx context.Context) []Check { return fabricDoctor(ctx, s, cred) },
+		Close:   s.Close,
+	}, nil
+}
+
+func fabricDoctor(ctx context.Context, s *fabric.Session, cred *entra.Credential) []Check {
+	var out []Check
+	add := func(c Check) { out = append(out, c) }
+	// Sign-in.
+	if cred != nil {
+		if _, err := cred.Token(ctx, entra.ScopeFabric); err != nil {
+			add(Check{Name: "Signed in to Microsoft Entra ID", Code: "auth", Detail: err.Error(),
+				Fix: signInFix(cred.Method())})
+			return out
+		}
+		add(Check{Name: "Signed in to Microsoft Entra ID", OK: true, Detail: "auth.method " + cred.Method()})
+		if cred.Method() == "user" {
+			if saved, d := cred.CacheStatus(); saved {
+				add(Check{Name: "Sign-in saved", OK: true, Detail: d})
+			} else {
+				add(Check{Name: "Sign-in saved", Warn: true, Detail: d,
+					Fix: "On a server with no keychain, use a service principal: auth.method service-principal"})
+			}
+		}
+	}
+	w, err := s.Workspace(ctx)
+	if err != nil {
+		add(apiCheck("Workspace found", err, "Check agent.workspace. You need at least the Viewer role in it."))
+		return out
+	}
+	add(Check{Name: "Workspace found", OK: true, Detail: w.DisplayName})
+	it, err := s.AgentItem(ctx)
+	if err != nil {
+		add(apiCheck("Data agent found", err, "Check agent.name against the data agents in the workspace."))
+		return out
+	}
+	add(Check{Name: "Data agent found", OK: true, Detail: it.DisplayName})
+	agent, err := s.Agent(ctx)
+	if err == nil {
+		_, _, err = agent.Tool(ctx)
+	}
+	if err != nil {
+		add(Check{Name: "Data agent answers over MCP", Code: "unreachable", Detail: err.Error(),
+			Why: "Only a published data agent can be called. It needs an F2 or higher (or P1 or higher) capacity and the Copilot and data agent tenant settings.",
+			Fix: "Publish the agent in Fabric, then run doctor again."})
+	} else {
+		add(Check{Name: "Data agent answers over MCP", OK: true})
+	}
+	def, err := s.Definition(ctx)
+	switch {
+	case err != nil && fabric.IsStatus(err, http.StatusForbidden, http.StatusUnauthorized):
+		add(Check{Name: "Agent definition readable", Code: "permission", Detail: err.Error(),
+			Why: "Reading an item's definition needs read and write permission on it.",
+			Fix: "Ask a workspace admin for the Contributor role (or higher) on " + w.DisplayName + ", or name the model and lakehouse in sources: instead of auto."})
+	case err != nil:
+		add(apiCheck("Agent definition readable", err, ""))
+	default:
+		ex, skipped := def.ExampleQueries()
+		d := fmt.Sprintf("%d sources, %d example queries", len(def.Sources), len(ex))
+		if skipped > 0 {
+			d += fmt.Sprintf(" (%d in KQL or GQL can't be checked)", skipped)
+		}
+		if !def.Published {
+			d += ", draft only"
+		}
+		add(Check{Name: "Agent definition readable", OK: true, Detail: d})
+	}
+	if _, err := s.Build(ctx); err != nil {
+		add(apiCheck("Sources found", err, ""))
+		return out
+	}
+	for _, m := range s.Models() {
+		name := "Model " + m.Name
+		if _, err := s.ReadModel(ctx, m.ID); err != nil {
+			add(apiCheck(name+" definition readable", err, "Reading a model's definition needs write permission on it (Contributor or higher)."))
+		} else {
+			add(Check{Name: name + " definition readable", OK: true})
+		}
+		_, qerr := m.Engine.Execute(ctx, `EVALUATE ROW("ok", 1)`)
+		if qerr != nil {
+			add(Check{Name: name + " answers DAX queries", Code: "permission", Detail: qerr.Error(),
+				Why: "The executeQueries API needs the tenant setting \"Dataset Execute Queries REST API\" and both Read and Build permission on the model.",
+				Fix: "In the Power BI admin portal, turn on Integration settings > Dataset Execute Queries REST API, and give your account Read and Build on " + m.Name + "."})
+		} else {
+			add(Check{Name: name + " answers DAX queries", OK: true, Detail: "executeQueries, up to 120 queries a minute"})
+		}
+		if cred != nil && cred.IsServicePrincipal() {
+			ds, err := s.C.Dataset(ctx, m.Workspace, m.ID)
+			switch {
+			case err != nil:
+				add(Check{Name: name + " row-level security", Warn: true, Detail: "can't tell: " + err.Error(),
+					Fix: "Service principals also need the tenant setting \"Allow service principals to use Power BI APIs\"."})
+			case ds.HasRLS():
+				add(Check{Name: name + " row-level security", Warn: true, Detail: "the model uses RLS, and executeQueries doesn't support service principals on RLS models",
+					Fix: "Sign in as a user instead: auth.method user"})
+			default:
+				add(Check{Name: name + " row-level security", OK: true, Detail: "none"})
+			}
+		}
+	}
+	checks := s.CheckTables(ctx)
+	names := make([]string, 0, len(checks))
+	for n := range checks {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		tc := checks[n]
+		if tc.Err != nil {
+			add(Check{Name: n + " SQL endpoint answers", Code: "unreachable", Detail: tc.Err.Error(),
+				Why: "Table mode uses T-SQL on the SQL analytics endpoint, over TCP port 1433, with an Entra token.",
+				Fix: "Check that port 1433 is open to *.datawarehouse.fabric.microsoft.com and that you can read " + n + "."})
+			continue
+		}
+		add(Check{Name: n + " SQL endpoint answers", OK: true, Detail: fmt.Sprintf("%d tables", tc.Tables)})
+	}
+	return out
+}
+
+func signInFix(method string) string {
+	switch method {
+	case "service-principal":
+		return "Check auth.tenant, auth.client_id and the secret or certificate."
+	case "env":
+		return "Set AZURE_TENANT_ID, AZURE_CLIENT_ID and AZURE_CLIENT_SECRET."
+	case "azure-cli":
+		return "Sign in first: az login"
+	}
+	return "Run the command again and finish the sign-in in your browser."
+}
+
+func apiCheck(name string, err error, fix string) Check {
+	c := Check{Name: name, Detail: err.Error(), Fix: fix, Code: "unreachable"}
+	var nf *fabric.NotFound
+	var ae *entra.AuthError
+	switch {
+	case errors.As(err, &ae):
+		c.Code = "auth"
+	case errors.As(err, &nf):
+		c.Code = "config"
+	case fabric.IsStatus(err, http.StatusUnauthorized, http.StatusForbidden):
+		c.Code = "permission"
+	}
+	if strings.TrimSpace(c.Fix) == "" {
+		c.Fix = "Check the setting named above, then run doctor again."
+	}
+	return c
+}

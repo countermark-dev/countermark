@@ -56,7 +56,7 @@
     "auth": {
       "type": "object",
       "properties": {
-        "method": {"enum": ["user", "service-principal", "keypair", "token", "oauth", "env"]}
+        "method": {"enum": ["user", "service-principal", "keypair", "token", "oauth", "env", "azure-cli"]}
       }
     },
     "gen": {

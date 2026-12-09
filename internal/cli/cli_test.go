@@ -10,6 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/countermark-dev/countermark/internal/entra"
+	"github.com/countermark-dev/countermark/internal/fabric/fabrictest"
+	"github.com/countermark-dev/countermark/internal/platform"
 	"github.com/countermark-dev/countermark/internal/ui"
 )
 
@@ -114,9 +117,13 @@ func TestBadConfig(t *testing.T) {
 	if r.code != ExitConfig || !strings.Contains(r.err, "score.gate is 300") {
 		t.Errorf("bad config: %d\n%s", r.code, r.err)
 	}
-	os.WriteFile("countermark.yaml", []byte("version: 1\nagent:\n  kind: fabric\n"), 0o644)
-	if r := cm(t, "doctor"); r.code != ExitConfig || !strings.Contains(r.err, "fabric") {
+	os.WriteFile("countermark.yaml", []byte("version: 1\nagent:\n  kind: genie\n"), 0o644)
+	if r := cm(t, "doctor"); r.code != ExitConfig || !strings.Contains(r.err, "genie") {
 		t.Errorf("unsupported kind: %d\n%s", r.code, r.err)
+	}
+	os.WriteFile("countermark.yaml", []byte("version: 1\nagent:\n  kind: fabric\n  name: x\n"), 0o644)
+	if r := cm(t, "doctor"); r.code != ExitConfig || !strings.Contains(r.err, "agent.workspace is missing") {
+		t.Errorf("fabric without a workspace: %d\n%s", r.code, r.err)
 	}
 }
 
@@ -204,12 +211,13 @@ func TestLoop(t *testing.T) {
 
 func TestInitFlags(t *testing.T) {
 	t.Chdir(t.TempDir())
-	r := cm(t, "init", "--yes", "--agent", "fabric", "--name", "SalesAgent", "--workspace", "Northwind Sales", "--source", "model", "--source", "file=q.xlsx")
+	fakeFabric(t)
+	r := cm(t, "init", "--yes", "--agent", "fabric:SalesAgent", "--workspace", "Northwind Sales", "--source", "model", "--source", "file=q.xlsx")
 	if r.code != 0 {
 		t.Fatalf("init: %d %s", r.code, r.err)
 	}
 	b, _ := os.ReadFile("countermark.yaml")
-	for _, want := range []string{"kind: fabric", "workspace: Northwind Sales", "file: q.xlsx", "model: true"} {
+	for _, want := range []string{"kind: fabric", "name: SalesAgent", "workspace: Northwind Sales", "file: q.xlsx", "model: true"} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("config is missing %q:\n%s", want, b)
 		}
@@ -243,4 +251,14 @@ func TestWizard(t *testing.T) {
 	if !strings.Contains(w.View(), "Agent name: Sales") {
 		t.Errorf("view:\n%s", w.View())
 	}
+}
+
+// fakeFabric points the Fabric platform at a fake service, so no test signs in for real.
+func fakeFabric(t *testing.T) *fabrictest.Server {
+	f := fabrictest.New(t)
+	old := platform.FabricEnv
+	platform.FabricEnv.FabricURL, platform.FabricEnv.PowerBIURL, platform.FabricEnv.HTTP = f.URL, f.URL, f.Client()
+	platform.FabricEnv.Tokens = entra.Static(f.Token)
+	t.Cleanup(func() { platform.FabricEnv = old })
+	return f
 }
