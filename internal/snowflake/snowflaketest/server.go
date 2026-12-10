@@ -41,7 +41,19 @@ const (
 	Stage       = "@SALES.PUBLIC.MODELS/orders.yaml"
 	Warehouse   = "COMPUTE_WH"
 	Role        = "ANALYST"
+	// AgentName is the fake Cortex Agent. Its Analyst tools use View and
+	// FinanceView, and it has a Cortex Search tool too.
+	AgentName = "SALES.PUBLIC.SALES_AGENT"
 )
+
+// AgentReply is what the fake Cortex Agent says.
+type AgentReply struct {
+	Text string
+	SQL  string
+	// Ran makes the SQL show as run by the agent, with a result set.
+	Ran      bool
+	Warnings []string
+}
 
 // Reply is what the fake Cortex Analyst says.
 type Reply struct {
@@ -70,6 +82,14 @@ type Server struct {
 	Partitioned bool
 	// Throttle answers this many API calls with 429 first.
 	Throttle atomic.Int32
+	// AgentAnswer is the Cortex Agent's reply to a question.
+	AgentAnswer func(question string) AgentReply
+	// HideSpec leaves the agent's spec out, as for a secure agent.
+	HideSpec bool
+	// AgentUserOnly gives the role SNOWFLAKE.CORTEX_AGENT_USER only.
+	AgentUserOnly bool
+	// AgentAsked has the questions the agent got.
+	AgentAsked []string
 	// Values overrides the hashed answer for a statement (whitespace collapsed).
 	Values map[string]float64
 
@@ -145,6 +165,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	case p == "/api/v2/cortex/analyst/message" && r.Method == http.MethodPost:
 		s.analyst(w, r)
+	case strings.HasPrefix(p, "/api/v2/databases/"):
+		s.agent(w, r, p)
 	default:
 		apiError(w, 404, "", "No API found for "+r.Method+" "+p)
 	}
@@ -441,8 +463,19 @@ func (s *Server) run(h, q, role string) (int, map[string]any) {
 		}
 		return s.succeeded(h, []column{{"U", "text"}, {"R", "text"}, {"W", "text"}}, [][]any{{User, role, Warehouse}})
 	case strings.Contains(q, "IS_DATABASE_ROLE_IN_SESSION"):
-		has := fmt.Sprint(!s.NoCortexRole)
-		return s.succeeded(h, []column{{"A", "boolean"}, {"B", "boolean"}}, [][]any{{has, "false"}})
+		// The role has SNOWFLAKE.CORTEX_USER (the first asked about), unless
+		// NoCortexRole; or, with AgentUserOnly, only CORTEX_AGENT_USER.
+		var cols []column
+		var row []any
+		for i, part := range strings.Split(q, "IS_DATABASE_ROLE_IN_SESSION")[1:] {
+			cols = append(cols, column{fmt.Sprintf("C%d", i), "boolean"})
+			has := i == 0 && !s.NoCortexRole && !s.AgentUserOnly
+			if s.AgentUserOnly && strings.Contains(part, "CORTEX_AGENT_USER") {
+				has = true
+			}
+			row = append(row, fmt.Sprint(has))
+		}
+		return s.succeeded(h, cols, [][]any{row})
 	case strings.Contains(q, "INFORMATION_SCHEMA.COLUMNS"):
 		if !strings.Contains(q, "table_schema = 'RAW'") || !strings.HasPrefix(strings.Split(q, "\n")[1], "FROM SALES.") {
 			return s.succeeded(h, []column{{"TABLE_NAME", "text"}, {"COLUMN_NAME", "text"}, {"DATA_TYPE", "text"}}, nil)
@@ -574,4 +607,92 @@ func (s *Server) analyst(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, map[string]any{"request_id": id, "message": map[string]any{"role": "analyst", "content": content},
 		"warnings": []any{}, "response_metadata": map[string]any{"model_names": []string{"fake-model"}, "question_category": "CLEAR_SQL"}})
+}
+
+func (s *Server) agent(w http.ResponseWriter, r *http.Request, p string) {
+	const base = "/api/v2/databases/SALES/schemas/PUBLIC/agents/SALES_AGENT"
+	switch {
+	case p == base && r.Method == http.MethodGet:
+		if s.NoCortexRole {
+			apiError(w, 403, "399504", "Insufficient privileges to operate on agent 'SALES_AGENT'.")
+			return
+		}
+		spec := ""
+		if !s.HideSpec {
+			b, _ := json.Marshal(map[string]any{
+				"models": map[string]any{"orchestration": "auto"},
+				"tools": []any{
+					map[string]any{"tool_spec": map[string]any{"type": "cortex_analyst_text_to_sql", "name": "Analyst1", "description": "Orders"}},
+					map[string]any{"tool_spec": map[string]any{"type": "cortex_analyst_text_to_sql", "name": "Analyst2", "description": "Finance"}},
+					map[string]any{"tool_spec": map[string]any{"type": "cortex_search", "name": "Search1", "description": "Docs"}},
+				},
+				"tool_resources": map[string]any{
+					"Analyst1": map[string]any{"semantic_view": View, "execution_environment": map[string]any{"type": "warehouse", "warehouse": Warehouse}},
+					"Analyst2": map[string]any{"semantic_view": FinanceView},
+					"Search1":  map[string]any{"search_service": "SALES.PUBLIC.DOCS_SEARCH"},
+				},
+			})
+			spec = string(b)
+		}
+		writeJSON(w, 200, map[string]any{"name": "SALES_AGENT", "database_name": "SALES", "schema_name": "PUBLIC", "owner": "SYSADMIN",
+			"created_on": "2026-12-01T10:00:00Z", "agent_spec": spec})
+	case p == base+":run" && r.Method == http.MethodPost:
+		var body struct {
+			Messages []struct {
+				Role    string `json:"role"`
+				Content []struct {
+					Type string `json:"type"`
+					Text string `json:"text"`
+				} `json:"content"`
+			} `json:"messages"`
+			Stream   *bool `json:"stream"`
+			ThreadID *int  `json:"thread_id"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Messages) != 1 || body.Stream == nil || *body.Stream ||
+			body.ThreadID != nil || body.Messages[0].Role != "user" || len(body.Messages[0].Content) != 1 || r.Header.Get("Accept") != "application/json" {
+			apiError(w, 400, "399500", "the request doesn't match what Countermark should send")
+			return
+		}
+		if s.NoCortexRole {
+			apiError(w, 403, "399504", "The role needs the SNOWFLAKE.CORTEX_USER or SNOWFLAKE.CORTEX_AGENT_USER database role.")
+			return
+		}
+		q := body.Messages[0].Content[0].Text
+		s.mu.Lock()
+		s.AgentAsked = append(s.AgentAsked, q)
+		f := s.AgentAnswer
+		s.mu.Unlock()
+		rep := AgentReply{Text: "I can't answer that."}
+		if f != nil {
+			rep = f(q)
+		}
+		content := []any{map[string]any{"type": "thinking", "thinking": map[string]any{"text": "Looking at the orders view."}}}
+		if rep.SQL != "" {
+			if rep.Ran {
+				content = append(content,
+					map[string]any{"type": "tool_use", "tool_use": map[string]any{"client_side_execute": false, "name": "system_execute_sql", "tool_use_id": "t1", "type": "system_execute_sql",
+						"input": map[string]any{"sql": rep.SQL, "execution_environment": map[string]any{"type": "warehouse", "warehouse": Warehouse}}}},
+					map[string]any{"type": "tool_result", "tool_result": map[string]any{"name": "system_execute_sql", "status": "success", "tool_use_id": "t1", "type": "system_execute_sql",
+						"content": []any{map[string]any{"type": "json", "json": map[string]any{"query_id": "01b2", "sql": rep.SQL,
+							"result_set": map[string]any{"data": [][]string{{"1"}}, "resultSetMetaData": map[string]any{"numRows": 1, "format": "jsonv2"}}}}}}})
+			} else {
+				content = append(content, map[string]any{"type": "tool_result", "tool_result": map[string]any{"name": "Analyst1", "status": "success", "tool_use_id": "t1",
+					"type": "cortex_analyst_text_to_sql", "content": []any{map[string]any{"type": "json", "json": map[string]any{"sql": rep.SQL, "text": "This is the SQL."}}}}})
+			}
+		}
+		if rep.Text != "" {
+			content = append(content, map[string]any{"type": "text", "text": rep.Text})
+		}
+		var warnings []any
+		for _, m := range rep.Warnings {
+			warnings = append(warnings, map[string]any{"code": "399569", "message": m})
+		}
+		out := map[string]any{"role": "assistant", "content": content, "metadata": map[string]any{"run_id": "run-1"}}
+		if warnings != nil {
+			out["warnings"] = warnings
+		}
+		writeJSON(w, 200, out)
+	default:
+		apiError(w, 404, "399505", "Agent does not exist or not authorized.")
+	}
 }

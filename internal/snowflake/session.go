@@ -23,6 +23,9 @@ type Settings struct {
 	// Auto reads the target: a semantic view's metrics and verified
 	// queries, or the verified queries of ModelFile.
 	Auto bool
+	// MoreTargets are read like Target when Auto is on: the other semantic
+	// views a Cortex Agent's Analyst tools use.
+	MoreTargets []Target
 	// FiscalStart is the first month of the fiscal year in the target view.
 	FiscalStart int
 	Views       []ViewRef // more semantic views named by hand
@@ -105,42 +108,47 @@ func (s *Session) Build(ctx context.Context) ([]model.TruthSource, error) {
 		out = append(out, s.viewSource(ref))
 	}
 	if s.S.Auto {
-		t := s.S.Target
-		switch {
-		case t.View != "":
-			ref := ViewRef{Name: t.View, FiscalStart: s.S.FiscalStart}
-			for _, v := range s.S.Views {
-				if strings.EqualFold(v.Name, t.View) && v.FiscalStart > 0 {
-					ref.FiscalStart = v.FiscalStart
+		for i, t := range append([]Target{s.S.Target}, s.S.MoreTargets...) {
+			modelFile := ""
+			if i == 0 {
+				modelFile = s.S.ModelFile
+			}
+			switch {
+			case t.View != "":
+				ref := ViewRef{Name: t.View, FiscalStart: s.S.FiscalStart}
+				for _, v := range s.S.Views {
+					if strings.EqualFold(v.Name, t.View) && v.FiscalStart > 0 {
+						ref.FiscalStart = v.FiscalStart
+					}
 				}
+				st := s.state(ref)
+				m, _, err := s.readView(ctx, st)
+				if err != nil {
+					return nil, err
+				}
+				if ex := m.Examples(); len(ex) > 0 {
+					out = append(out, s.examplesSource("verified-queries:"+t.View, ex))
+				}
+				addView(ref)
+			case modelFile != "":
+				b, err := os.ReadFile(modelFile)
+				if err != nil {
+					return nil, fmt.Errorf("can't read agent.model_file: %w", err)
+				}
+				m, err := ParseModel(string(b))
+				if err != nil {
+					return nil, err
+				}
+				if ex := m.Examples(); len(ex) > 0 {
+					out = append(out, s.examplesSource("verified-queries:"+t.File, ex))
+				}
+				st := s.state(ViewRef{Name: t.File, FiscalStart: s.S.FiscalStart})
+				s.mu.Lock()
+				st.preset = m
+				s.mu.Unlock()
+				seen[strings.ToUpper(t.File)] = true
+				out = append(out, s.viewSource(st.ref))
 			}
-			st := s.state(ref)
-			m, _, err := s.readView(ctx, st)
-			if err != nil {
-				return nil, err
-			}
-			if ex := m.Examples(); len(ex) > 0 {
-				out = append(out, s.examplesSource("verified-queries:"+t.View, ex))
-			}
-			addView(ref)
-		case s.S.ModelFile != "":
-			b, err := os.ReadFile(s.S.ModelFile)
-			if err != nil {
-				return nil, fmt.Errorf("can't read agent.model_file: %w", err)
-			}
-			m, err := ParseModel(string(b))
-			if err != nil {
-				return nil, err
-			}
-			if ex := m.Examples(); len(ex) > 0 {
-				out = append(out, s.examplesSource("verified-queries:"+t.File, ex))
-			}
-			st := s.state(ViewRef{Name: t.File, FiscalStart: s.S.FiscalStart})
-			s.mu.Lock()
-			st.preset = m
-			s.mu.Unlock()
-			seen[strings.ToUpper(t.File)] = true
-			out = append(out, s.viewSource(st.ref))
 		}
 	}
 	for _, v := range s.S.Views {
@@ -628,11 +636,18 @@ func (a *Agent) Ask(ctx context.Context, question string) (*model.Reply, error) 
 		}
 		return r, nil
 	}
-	if !readOnly(ans.SQL) {
+	return a.C.answerWithSQL(ctx, r, ans.SQL)
+}
+
+// answerWithSQL runs SQL an agent wrote but didn't run, as an app built on
+// it would, and adds the result to the reply. Only one SELECT or WITH
+// query is run, with the tester's role.
+func (c *Client) answerWithSQL(ctx context.Context, r *model.Reply, sql string) (*model.Reply, error) {
+	if !readOnly(sql) {
 		r.Text = strings.TrimSpace(r.Text + "\n\nThe SQL it wrote isn't a SELECT, so Countermark didn't run it.")
 		return r, nil
 	}
-	t, err := a.C.Execute(ctx, ans.SQL)
+	t, err := c.Execute(ctx, sql)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

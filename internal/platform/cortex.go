@@ -48,39 +48,9 @@ func cortexSettings(cfg *config.Config) (snowflake.Settings, []model.TruthSource
 		}
 		s.FiscalStart = n
 	}
-	var files []model.TruthSource
-	for _, src := range cfg.Sources {
-		switch {
-		case src.Auto, src.Kind == "verified_queries", src.Kind == "examples":
-			s.Auto = true
-		case src.Kind == "file":
-			files = append(files, file.New(src.File()))
-		case src.Kind == "semantic_view":
-			ref := snowflake.ViewRef{Name: fmt.Sprint(src.Value)}
-			if src.Value == true || ref.Name == "" {
-				return s, nil, &config.Error{What: "a semantic_view source needs its full name", Fix: "write it like semantic_view: SALES.PUBLIC.ORDERS_SV"}
-			}
-			if v, ok := src.Settings["fiscal_start_month"]; ok {
-				n, err := strconv.Atoi(fmt.Sprint(v))
-				if err != nil || n < 1 || n > 12 {
-					return s, nil, &config.Error{What: fmt.Sprintf("fiscal_start_month for %s is %v", ref.Name, v), Fix: "use a month number from 1 to 12"}
-				}
-				ref.FiscalStart = n
-			}
-			s.Views = append(s.Views, ref)
-		case src.Kind == "tables":
-			if src.Value == true {
-				return s, nil, &config.Error{What: "a tables source needs a schema or table name", Fix: "write it like tables: SALES.RAW (every table in it) or SALES.RAW.RETURNS"}
-			}
-			s.Tables = append(s.Tables, fmt.Sprint(src.Value))
-			if v, ok := src.Settings["max"]; ok {
-				s.TableMax, _ = strconv.Atoi(fmt.Sprint(v))
-			}
-		case src.Kind == "model":
-			return s, nil, &config.Error{What: "Cortex Analyst reads semantic views, not models", Fix: "use semantic_view: DB.SCHEMA.VIEW"}
-		default:
-			return s, nil, &config.Error{What: fmt.Sprintf("a Cortex Analyst agent can't use a %s source", src.Kind), Fix: "use auto, semantic_view:, tables: or file:"}
-		}
+	files, err := cortexSources(cfg, &s, "a Cortex Analyst agent")
+	if err != nil {
+		return s, nil, err
 	}
 	if cfg.Agent.DataOnly {
 		if s.Auto {
@@ -172,22 +142,9 @@ func openCortex(ctx context.Context, cfg *config.Config) (*Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	host, jwtAccount := snowflake.Account(cortexAccount(cfg))
-	if host == "" {
-		return nil, &config.Error{What: "agent.account is missing", Fix: "set it to the account identifier, like myorg-myaccount (run SELECT CURRENT_ORGANIZATION_NAME() || '-' || CURRENT_ACCOUNT_NAME() to see it)"}
-	}
-	tokens := CortexEnv.Tokens
-	if tokens == nil {
-		if tokens, err = cortexTokens(cfg, jwtAccount); err != nil {
-			return nil, err
-		}
-	}
-	c := snowflake.NewClient(host, tokens)
-	c.Warehouse = firstSet(cfg.Agent.String("warehouse"), os.Getenv("SNOWFLAKE_WAREHOUSE"))
-	c.Role = firstSet(cfg.Agent.String("role"), os.Getenv("SNOWFLAKE_ROLE"))
-	c.HTTP, c.Sleep = CortexEnv.HTTP, CortexEnv.Sleep
-	if c.HTTP == nil && DebugLog != nil {
-		c.HTTP = httplog.Client(DebugLog, 5*time.Minute, DebugFull)
+	c, tokens, err := cortexClient(cfg)
+	if err != nil {
+		return nil, err
 	}
 	s := &snowflake.Session{C: c, S: settings}
 	return &Conn{
@@ -217,12 +174,20 @@ func openCortex(ctx context.Context, cfg *config.Config) (*Conn, error) {
 		},
 		Explain: s.Explain,
 		Doctor: func(ctx context.Context) []Check {
-			return cortexDoctor(ctx, s, cfg.Auth.Method, tokens, cfg.Agent.DataOnly)
+			var checks func(context.Context, string, func(Check)) bool
+			if !cfg.Agent.DataOnly {
+				checks = func(ctx context.Context, role string, add func(Check)) bool { return analystChecks(ctx, s, role, add) }
+			}
+			return cortexDoctor(ctx, s, cfg.Auth.Method, tokens, checks)
 		},
 	}, nil
 }
 
-func cortexDoctor(ctx context.Context, s *snowflake.Session, method string, tokens snowflake.Tokens, dataOnly bool) []Check {
+// cortexDoctor checks sign-in, the warehouse and the sources. agentChecks,
+// when set, checks the agent itself after the warehouse, given the role in
+// use; returning false stops there.
+func cortexDoctor(ctx context.Context, s *snowflake.Session, method string, tokens snowflake.Tokens,
+	agentChecks func(ctx context.Context, role string, add func(Check)) bool) []Check {
 	var out []Check
 	add := func(c Check) { out = append(out, c) }
 	if _, _, err := tokens.Token(ctx); err != nil {
@@ -252,18 +217,8 @@ func cortexDoctor(ctx context.Context, s *snowflake.Session, method string, toke
 	}
 	add(Check{Name: "Warehouse", OK: true, Detail: cell(2)})
 
-	if !dataOnly {
-		role, err := s.C.Execute(ctx, "SELECT IS_DATABASE_ROLE_IN_SESSION('SNOWFLAKE.CORTEX_USER') AS a, IS_DATABASE_ROLE_IN_SESSION('SNOWFLAKE.CORTEX_ANALYST_USER') AS b")
-		grant := "Ask an admin to run: GRANT DATABASE ROLE SNOWFLAKE.CORTEX_ANALYST_USER TO ROLE " + firstSet(cell(1), "<role>")
-		switch {
-		case err != nil:
-			add(Check{Name: "Cortex Analyst allowed", Warn: true, Detail: "can't check: " + err.Error(), Note: CortexCostNote})
-		case len(role.Rows) == 1 && len(role.Rows[0]) == 2 && (role.Rows[0][0].Text == "true" || role.Rows[0][1].Text == "true"):
-			add(Check{Name: "Cortex Analyst allowed", OK: true, Detail: "the role has a Cortex database role", Note: CortexCostNote})
-		default:
-			add(Check{Name: "Cortex Analyst allowed", Code: "permission", Detail: "the role has neither SNOWFLAKE.CORTEX_USER nor SNOWFLAKE.CORTEX_ANALYST_USER",
-				Why: "Cortex Analyst answers only roles with one of them.", Fix: grant})
-		}
+	if agentChecks != nil && !agentChecks(ctx, firstSet(cell(1), "<role>"), add) {
+		return out
 	}
 
 	if f := s.S.Target.File; f != "" {
@@ -334,4 +289,83 @@ func cortexAPICheck(name string, err error, permFix string) Check {
 		c.Code = "unreachable"
 	}
 	return c
+}
+
+// cortexSources reads the sources for Cortex Analyst and Cortex Agents
+// into s. what names the agent for messages.
+func cortexSources(cfg *config.Config, s *snowflake.Settings, what string) ([]model.TruthSource, error) {
+	var files []model.TruthSource
+	for _, src := range cfg.Sources {
+		switch {
+		case src.Auto, src.Kind == "verified_queries", src.Kind == "examples":
+			s.Auto = true
+		case src.Kind == "file":
+			files = append(files, file.New(src.File()))
+		case src.Kind == "semantic_view":
+			ref := snowflake.ViewRef{Name: fmt.Sprint(src.Value)}
+			if src.Value == true || ref.Name == "" {
+				return nil, &config.Error{What: "a semantic_view source needs its full name", Fix: "write it like semantic_view: SALES.PUBLIC.ORDERS_SV"}
+			}
+			if v, ok := src.Settings["fiscal_start_month"]; ok {
+				n, err := strconv.Atoi(fmt.Sprint(v))
+				if err != nil || n < 1 || n > 12 {
+					return nil, &config.Error{What: fmt.Sprintf("fiscal_start_month for %s is %v", ref.Name, v), Fix: "use a month number from 1 to 12"}
+				}
+				ref.FiscalStart = n
+			}
+			s.Views = append(s.Views, ref)
+		case src.Kind == "tables":
+			if src.Value == true {
+				return nil, &config.Error{What: "a tables source needs a schema or table name", Fix: "write it like tables: SALES.RAW (every table in it) or SALES.RAW.RETURNS"}
+			}
+			s.Tables = append(s.Tables, fmt.Sprint(src.Value))
+			if v, ok := src.Settings["max"]; ok {
+				s.TableMax, _ = strconv.Atoi(fmt.Sprint(v))
+			}
+		case src.Kind == "model":
+			return nil, &config.Error{What: "Cortex Analyst reads semantic views, not models", Fix: "use semantic_view: DB.SCHEMA.VIEW"}
+		default:
+			return nil, &config.Error{What: fmt.Sprintf("%s can't use a %s source", what, src.Kind), Fix: "use auto, semantic_view:, tables: or file:"}
+		}
+	}
+	return files, nil
+}
+
+// cortexClient connects to the Snowflake account in the config.
+func cortexClient(cfg *config.Config) (*snowflake.Client, snowflake.Tokens, error) {
+	host, jwtAccount := snowflake.Account(cortexAccount(cfg))
+	if host == "" {
+		return nil, nil, &config.Error{What: "agent.account is missing", Fix: "set it to the account identifier, like myorg-myaccount (run SELECT CURRENT_ORGANIZATION_NAME() || '-' || CURRENT_ACCOUNT_NAME() to see it)"}
+	}
+	tokens := CortexEnv.Tokens
+	if tokens == nil {
+		var err error
+		if tokens, err = cortexTokens(cfg, jwtAccount); err != nil {
+			return nil, nil, err
+		}
+	}
+	c := snowflake.NewClient(host, tokens)
+	c.Warehouse = firstSet(cfg.Agent.String("warehouse"), os.Getenv("SNOWFLAKE_WAREHOUSE"))
+	c.Role = firstSet(cfg.Agent.String("role"), os.Getenv("SNOWFLAKE_ROLE"))
+	c.HTTP, c.Sleep = CortexEnv.HTTP, CortexEnv.Sleep
+	if c.HTTP == nil && DebugLog != nil {
+		c.HTTP = httplog.Client(DebugLog, 5*time.Minute, DebugFull)
+	}
+	return c, tokens, nil
+}
+
+// analystChecks checks that the role may use Cortex Analyst.
+func analystChecks(ctx context.Context, s *snowflake.Session, roleName string, add func(Check)) bool {
+	role, err := s.C.Execute(ctx, "SELECT IS_DATABASE_ROLE_IN_SESSION('SNOWFLAKE.CORTEX_USER') AS a, IS_DATABASE_ROLE_IN_SESSION('SNOWFLAKE.CORTEX_ANALYST_USER') AS b")
+	grant := "Ask an admin to run: GRANT DATABASE ROLE SNOWFLAKE.CORTEX_ANALYST_USER TO ROLE " + roleName
+	switch {
+	case err != nil:
+		add(Check{Name: "Cortex Analyst allowed", Warn: true, Detail: "can't check: " + err.Error(), Note: CortexCostNote})
+	case len(role.Rows) == 1 && len(role.Rows[0]) == 2 && (role.Rows[0][0].Text == "true" || role.Rows[0][1].Text == "true"):
+		add(Check{Name: "Cortex Analyst allowed", OK: true, Detail: "the role has a Cortex database role", Note: CortexCostNote})
+	default:
+		add(Check{Name: "Cortex Analyst allowed", Code: "permission", Detail: "the role has neither SNOWFLAKE.CORTEX_USER nor SNOWFLAKE.CORTEX_ANALYST_USER",
+			Why: "Cortex Analyst answers only roles with one of them.", Fix: grant})
+	}
+	return true
 }
