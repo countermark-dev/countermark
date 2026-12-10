@@ -36,7 +36,8 @@ var Key = ""
 // DefaultEndpoint is PostHog's capture API (US cloud).
 const DefaultEndpoint = "https://us.i.posthog.com/i/v0/e/"
 
-// EndpointEnv overrides the endpoint, for tests and for a local fake server.
+// EndpointEnv overrides the endpoint, for tests and for a local fake
+// server. It changes nothing in a build with no key.
 const EndpointEnv = "COUNTERMARK_TELEMETRY_URL"
 
 // Timeout is the most a send may take.
@@ -143,7 +144,9 @@ func (c *Client) Enabled() (bool, string) {
 	if c.load().Disabled {
 		return false, "turned off with `countermark telemetry off`"
 	}
-	if c.Key == "" && c.Endpoint == DefaultEndpoint {
+	// Source and snapshot builds have no key, and never send, wherever the
+	// endpoint points.
+	if c.Key == "" {
 		return false, "this build has no usage data key"
 	}
 	return true, ""
