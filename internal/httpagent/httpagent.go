@@ -1,0 +1,122 @@
+// Package httpagent asks an agent you built over plain HTTP: it sends the
+// question in a body template, and finds the answer (and, if you say where,
+// the query the agent ran) in the reply with JSONPath. JSON, NDJSON,
+// server-sent events and plain text replies are read to the end.
+package httpagent
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"github.com/countermark-dev/countermark/internal/config"
+	"github.com/countermark-dev/countermark/internal/custom"
+	"github.com/countermark-dev/countermark/internal/model"
+)
+
+// Agent is one HTTP agent.
+type Agent struct {
+	Name    string
+	URL     string // may hold ${ENV}, and {{question}} for GET
+	Method  string
+	Headers map[string]any // values may hold ${ENV}
+	Body    any            // a YAML map or list, or a string
+	Answer  *custom.Path   // nil for a plain text reply
+	Query   *custom.Path
+	Dialect string
+	Stream  string
+	HTTP    *http.Client
+	// UserAgent is sent unless Headers has one.
+	UserAgent string
+}
+
+// Describe says what the agent is. The URL is shown without its query
+// string, which may hold a key.
+func (a *Agent) Describe(ctx context.Context) (*model.AgentInfo, error) {
+	name := a.Name
+	if name == "" {
+		name = "HTTP agent"
+	}
+	return &model.AgentInfo{Kind: config.KindHTTP, Name: name, Platform: "HTTP agent", Location: Where(a.URL)}, nil
+}
+
+// Where is a URL without its query string and user info.
+func Where(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	u.RawQuery, u.User, u.Fragment = "", nil, ""
+	return u.String()
+}
+
+// Ask sends one question. Each question is a request of its own.
+func (a *Agent) Ask(ctx context.Context, question string) (*model.Reply, error) {
+	req, err := a.Request(ctx, question)
+	if err != nil {
+		return nil, err
+	}
+	hc := a.HTTP
+	if hc == nil {
+		hc = http.DefaultClient
+	}
+	res, err := hc.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("the agent didn't answer: %w", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode < 200 || res.StatusCode > 299 {
+		return nil, custom.StatusError(res, "the agent")
+	}
+	events, err := custom.Read(res.Body, res.Header.Get("Content-Type"))
+	if err != nil {
+		return nil, fmt.Errorf("couldn't read the agent's reply: %w", err)
+	}
+	r, err := custom.Reply(events, a.Answer, a.Query, a.Stream, a.Dialect)
+	if err != nil {
+		return nil, fmt.Errorf("%w. The reply starts: %s", err, custom.Snippet(events))
+	}
+	return r, nil
+}
+
+// Request builds the HTTP request for a question.
+func (a *Agent) Request(ctx context.Context, question string) (*http.Request, error) {
+	raw, err := config.Expand(a.URL)
+	if err != nil {
+		return nil, fmt.Errorf("agent.url: %w", err)
+	}
+	raw = strings.ReplaceAll(raw, custom.Placeholder, url.QueryEscape(question))
+	method := strings.ToUpper(a.Method)
+	if method == "" {
+		method = http.MethodPost
+	}
+	var body []byte
+	ct := ""
+	if method != http.MethodGet && method != http.MethodHead {
+		if body, ct, err = custom.Body(a.Body, question); err != nil {
+			return nil, err
+		}
+	}
+	req, err := http.NewRequestWithContext(ctx, method, raw, bytes.NewReader(body))
+	if err != nil {
+		return nil, fmt.Errorf("agent.url: %w", err)
+	}
+	if ct != "" {
+		req.Header.Set("Content-Type", ct)
+	}
+	req.Header.Set("Accept", "application/json, text/event-stream, application/x-ndjson, text/plain;q=0.5")
+	if a.UserAgent != "" {
+		req.Header.Set("User-Agent", a.UserAgent)
+	}
+	h, err := custom.Headers(a.Headers)
+	if err != nil {
+		return nil, err
+	}
+	for k, v := range h {
+		req.Header.Set(k, v)
+	}
+	return req, nil
+}
