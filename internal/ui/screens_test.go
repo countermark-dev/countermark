@@ -182,3 +182,19 @@ func TestHelpers(t *testing.T) {
 		t.Error("VisibleLen or Truncate")
 	}
 }
+
+// A failed or warned check shows its detail, why, and the fix, with or
+// without a command to run.
+func TestDoctorShowsWhyAndFix(t *testing.T) {
+	var b strings.Builder
+	Doctor(&b, Plain, "x", []Check{
+		{Name: "Agent answers", Detail: "Foundry answered HTTP 429", Fix: "Lower run.concurrency."},
+		{Name: "Signed in", Warn: true, Detail: "token expired", Why: "The sign-in timed out.", Fix: "Sign in again:", Command: "countermark doctor"},
+	})
+	out := b.String()
+	for _, want := range []string{"Foundry answered HTTP 429", "Fix: Lower run.concurrency.", "token expired", "The sign-in timed out.", "Fix: Sign in again: countermark doctor"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+}

@@ -102,12 +102,20 @@ func Doctor(w io.Writer, m Mode, agent string, checks []Check) (ready, warnings,
 			} else {
 				problems++
 			}
-			p.Line("%s %s", sym, c.Name)
+			if c.Detail != "" {
+				p.Line("%s %s%s", sym, Pad(c.Name, 40), m.Grey(c.Detail))
+			} else {
+				p.Line("%s %s", sym, c.Name)
+			}
 			if c.Why != "" {
 				p.Line("  %s", c.Why)
 			}
-			if c.Command != "" {
-				p.Line("  %s Fix: %s", m.Arrow(), strings.TrimSpace(c.Fix+" "+m.Blue(c.Command)))
+			if c.Fix != "" || c.Command != "" {
+				fix := c.Fix
+				if c.Command != "" {
+					fix = strings.TrimSpace(fix + " " + m.Blue(c.Command))
+				}
+				p.Line("  %s Fix: %s", m.Arrow(), fix)
 			}
 			if c.Note != "" {
 				notes = append(notes, c.Note)
