@@ -64,7 +64,7 @@ jobs:
 
       - name: Keep the first checksums and empty the Go cache
         run: |
-          cp dist/checksums.txt first.txt
+          cp dist/checksums.txt "$RUNNER_TEMP/first.txt"
           go clean -cache
 
       - name: Snapshot again
@@ -76,8 +76,8 @@ jobs:
 
       - name: Reproducible
         run: |
-          diff first.txt dist/checksums.txt
-          echo "Two builds, same bytes: $(wc -l < first.txt) files"
+          diff "$RUNNER_TEMP/first.txt" dist/checksums.txt
+          echo "Two builds, same bytes: $(wc -l < "$RUNNER_TEMP/first.txt") files"
 
       - name: No usage data key in a snapshot
         run: |
