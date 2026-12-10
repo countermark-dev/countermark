@@ -35,6 +35,7 @@ func (a *App) root() *cobra.Command {
 			if a.Build.Version != "" {
 				snowflake.UserAgent = "countermark/" + a.Build.Version
 				platform.UserAgent = snowflake.UserAgent
+				platform.Version = a.Build.Version
 			}
 			platform.DebugLog, platform.DebugFull = nil, false
 			switch a.Debug {
