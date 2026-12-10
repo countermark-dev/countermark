@@ -2,6 +2,7 @@ package foundry
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 )
 
@@ -48,6 +49,23 @@ func TestNormalizeEndpoint(t *testing.T) {
 	for _, bad := range []string{"http://r/api/projects/p", "https://r.services.ai.azure.com", "not a url"} {
 		if _, err := NormalizeEndpoint(bad); err == nil {
 			t.Errorf("%q: no error", bad)
+		}
+	}
+}
+
+func TestStoreRefused(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		want bool
+	}{
+		{&APIError{Status: 400, Param: "store"}, true},
+		{&APIError{Status: 400, Message: "Unsupported parameter: 'store' isn't supported."}, true},
+		{&APIError{Status: 400, Message: "Can't restore the session."}, false},
+		{&APIError{Status: 404, Param: "store"}, false},
+		{errors.New("store"), false},
+	} {
+		if got := storeRefused(c.err); got != c.want {
+			t.Errorf("%v: got %v", c.err, got)
 		}
 	}
 }

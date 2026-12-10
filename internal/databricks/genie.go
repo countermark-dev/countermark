@@ -334,5 +334,10 @@ func firstOf(a, b string) string {
 func (c *Client) deleteConversation(space, conv string) {
 	ctx, done := context.WithTimeout(context.Background(), 15*time.Second)
 	defer done()
-	_ = c.call(ctx, http.MethodDelete, "/api/2.0/genie/spaces/"+space+"/conversations/"+conv, nil, nil, nil)
+	if err := c.call(ctx, http.MethodDelete, "/api/2.0/genie/spaces/"+space+"/conversations/"+conv, nil, nil, nil); err != nil {
+		c.undeleted.Add(1)
+	}
 }
+
+// Undeleted is the number of test conversations that couldn't be deleted.
+func (c *Client) Undeleted() int64 { return c.undeleted.Load() }

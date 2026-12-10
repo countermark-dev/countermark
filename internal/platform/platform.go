@@ -53,6 +53,10 @@ type Conn struct {
 	// AskNote, when set, says the agent may bill for each question. run
 	// prints it with the number of questions, and asks to go on in a terminal.
 	AskNote string
+	// LeftBehind, when set, says what the run left in the platform that
+	// Countermark couldn't remove. run prints it at the end; empty means
+	// nothing was left.
+	LeftBehind func() string
 	// MinInterval is the smallest gap between questions the platform allows.
 	MinInterval time.Duration
 	Close       func() error

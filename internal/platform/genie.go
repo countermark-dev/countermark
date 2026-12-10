@@ -195,6 +195,12 @@ func openGenie(ctx context.Context, cfg *config.Config) (*Conn, error) {
 			return s.Agent(ctx)
 		},
 		Explain: s.Explain,
+		LeftBehind: func() string {
+			if n := c.Undeleted(); n > 0 {
+				return plural(int(n), "test conversation") + " couldn't be deleted from the Genie space. You can delete them in Genie."
+			}
+			return ""
+		},
 		Doctor: func(ctx context.Context) []Check {
 			return genieDoctor(ctx, s, cfg.Auth.Method, tokens, cfg.Agent.DataOnly)
 		},

@@ -19,8 +19,10 @@ const (
 	Project     = "/api/projects/sales"
 	Agent       = "SalesAgent"
 	HostedAgent = "SalesHosted"
-	Application = "sales-app"
-	Deployment  = "gpt-main"
+	// WorkflowAgent is a workflow agent, a kind Foundry retired.
+	WorkflowAgent = "SalesWorkflow"
+	Application   = "sales-app"
+	Deployment    = "gpt-main"
 )
 
 // Reply is what the fake agent says to a question.
@@ -51,6 +53,13 @@ type Server struct {
 	Deny bool
 	// DenyRead answers GET /agents with 403, but still answers questions.
 	DenyRead bool
+	// RejectStore answers requests that set store with 400, as a route
+	// that doesn't take it might.
+	RejectStore bool
+	// StoreRefused counts requests turned down for setting store.
+	StoreRefused int
+	// IgnoreStore stores answers even when asked not to, and says so.
+	IgnoreStore bool
 	// NoDeployment makes the model deployment missing.
 	NoDeployment bool
 	polls        map[string]Reply
@@ -72,6 +81,12 @@ func New(t *testing.T) *Server {
 	t.Cleanup(s.Close)
 	s.URL = s.Server.URL + Project
 	return s
+}
+
+func writeErrParam(w http.ResponseWriter, status int, code, msg, param string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": code, "message": msg, "type": "invalid_request_error", "param": param}})
 }
 
 func writeErr(w http.ResponseWriter, status int, code, msg string) {
@@ -172,6 +187,8 @@ func (s *Server) getAgent(w http.ResponseWriter, r *http.Request, rest string) {
 		v = version(Agent, "prompt", Deployment)
 	case HostedAgent:
 		v = version(HostedAgent, "hosted", "")
+	case WorkflowAgent:
+		v = version(WorkflowAgent, "workflow", "")
 	default:
 		writeErr(w, http.StatusNotFound, "NotFound", "no agent "+name)
 		return
@@ -239,6 +256,18 @@ func (s *Server) respond(w http.ResponseWriter, r *http.Request, route, path str
 			return
 		}
 	}
+	s.mu.Lock()
+	rejectStore, ignoreStore := s.RejectStore, s.IgnoreStore
+	s.mu.Unlock()
+	if _, ok := body["store"]; ok && rejectStore {
+		s.mu.Lock()
+		s.StoreRefused++
+		s.mu.Unlock()
+		writeErrParam(w, http.StatusBadRequest, "invalid_request_error", "Unsupported parameter: 'store' isn't supported on this endpoint.", "store")
+		return
+	}
+	// Responses are stored unless the request says store: false.
+	stored := body["store"] != false || ignoreStore
 	q, _ := body["input"].(string)
 	a := Asked{Route: route, Question: q, Body: body}
 	if route == "prompt" {
@@ -263,6 +292,7 @@ func (s *Server) respond(w http.ResponseWriter, r *http.Request, route, path str
 		return
 	}
 	full := response(id, rep)
+	full["store"] = stored
 	if !stream {
 		writeJSON(w, full)
 		return

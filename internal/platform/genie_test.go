@@ -114,6 +114,17 @@ func TestGenieEndToEnd(t *testing.T) {
 	if err != nil || r.Text != "It was 12." || r.Query == "" {
 		t.Fatalf("%+v %v", r, err)
 	}
+	if f.Deleted != 1 || conn.LeftBehind() != "" {
+		t.Fatalf("the conversation should be deleted: %d %q", f.Deleted, conn.LeftBehind())
+	}
+	// A conversation that can't be deleted is reported at the end of the run.
+	f.DenyDelete.Store(true)
+	if _, err := agent.Ask(ctx, single.Question); err != nil {
+		t.Fatal(err)
+	}
+	if left := conn.LeftBehind(); left != "1 test conversation couldn't be deleted from the Genie space. You can delete them in Genie." {
+		t.Fatalf("left behind: %q", left)
+	}
 	cause := conn.Explain(single, model.Result{AgentQuery: r.Query, Verdict: model.Fail})
 	if cause.Key != score.CauseWrongMeasure {
 		t.Fatalf("cause %+v", cause)

@@ -168,6 +168,12 @@ func (a *App) runCmd() *cobra.Command {
 				Store: st, Report: cfg.Report.Out, Badge: badgePath, Open: !noOpen, ID: id, StartedAt: started,
 				ResumeHint: "countermark run --resume",
 			})
+			if conn.LeftBehind != nil && !a.JSON {
+				if left := conn.LeftBehind(); left != "" {
+					p := ui.Printer{W: a.Err, M: a.mode()}
+					p.Line("%s %s", p.M.Warn(), left)
+				}
+			}
 			return err
 		},
 	}

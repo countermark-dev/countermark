@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -32,6 +33,8 @@ type Client struct {
 	Sleep func(ctx context.Context, d time.Duration) error
 	// Retries is how many times a throttled or unavailable call is retried.
 	Retries int
+
+	undeleted atomic.Int64
 }
 
 // NewClient returns a client for host, which may be given without https://.
