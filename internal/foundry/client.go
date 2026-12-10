@@ -1,0 +1,269 @@
+// Package foundry asks Microsoft Foundry agents questions, through the
+// Responses API on a project endpoint, a hosted agent's own endpoint, or a
+// published agent application.
+//
+// From the Foundry docs on learn.microsoft.com (read 2026-12-10):
+//
+//   - Project endpoint: https://<resource>.services.ai.azure.com/api/projects/<project>.
+//   - Prompt agents: POST {endpoint}/openai/v1/responses with
+//     agent_reference {type: agent_reference, name, version}. No api-version.
+//   - Hosted agents: {endpoint}/agents/{name}/endpoint/protocols/openai/responses
+//     (Responses), or .../protocols/invocations (any JSON in and out).
+//   - Agent applications: {endpoint}/applications/{app}/protocols/openai/responses
+//     with api-version=2025-11-15-preview. Stateless: only POST /responses.
+//   - Agents, versions and deployments: GET {endpoint}/agents/{name},
+//     /agents/{name}/versions/{version}, /deployments/{name}. The REST
+//     reference says the API version is v1.
+//   - Sign-in: Microsoft Entra ID, scope https://ai.azure.com/.default. API keys
+//     aren't supported for agent applications.
+//   - Errors: {"error": {"code", "message"}}. 429 codes include
+//     rate_limit_exceeded; the docs say to back off with jitter.
+package foundry
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/countermark-dev/countermark/internal/custom"
+	"github.com/countermark-dev/countermark/internal/entra"
+	"github.com/countermark-dev/countermark/internal/run"
+)
+
+// API versions, from the docs read 2026-12-10.
+const (
+	// APIVersion is for agents, versions, deployments and invocations.
+	APIVersion = "v1"
+	// AppAPIVersion is what the agent application docs call with.
+	AppAPIVersion = "2025-11-15-preview"
+)
+
+// Client talks to one Foundry project.
+type Client struct {
+	Endpoint  string // https://<resource>.services.ai.azure.com/api/projects/<project>
+	Tokens    entra.Tokens
+	HTTP      *http.Client
+	UserAgent string
+	// Sleep waits between polls. Nil uses a timer.
+	Sleep func(ctx context.Context, d time.Duration) error
+}
+
+// NormalizeEndpoint trims a project endpoint and checks its shape.
+func NormalizeEndpoint(s string) (string, error) {
+	s = strings.TrimRight(strings.TrimSpace(s), "/")
+	u, err := url.Parse(s)
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return "", fmt.Errorf("%q isn't an https address", s)
+	}
+	if !strings.Contains(u.Path, "/api/projects/") {
+		return "", fmt.Errorf("%q isn't a project endpoint: it should end in /api/projects/<project>", s)
+	}
+	return s, nil
+}
+
+// APIError is an error answer from Foundry.
+type APIError struct {
+	Status  int
+	Code    string
+	Message string
+	Path    string
+}
+
+func (e *APIError) Error() string {
+	msg := fmt.Sprintf("Foundry answered HTTP %d", e.Status)
+	if e.Code != "" {
+		msg += " (" + e.Code + ")"
+	}
+	if e.Message != "" {
+		msg += ": " + e.Message
+	}
+	return msg
+}
+
+// IsStatus reports whether err is an API error with one of these statuses.
+func IsStatus(err error, statuses ...int) bool {
+	var ae *APIError
+	if !errors.As(err, &ae) {
+		return false
+	}
+	for _, s := range statuses {
+		if ae.Status == s {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *Client) http() *http.Client {
+	if c.HTTP != nil {
+		return c.HTTP
+	}
+	return http.DefaultClient
+}
+
+func (c *Client) sleep(ctx context.Context, d time.Duration) error {
+	if c.Sleep != nil {
+		return c.Sleep(ctx, d)
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// request sends one request, with a bearer token. A non-2xx answer is an
+// error: 429, 408 and 5xx are worth retrying.
+func (c *Client) request(ctx context.Context, method, path string, query url.Values, body []byte, contentType string) (*http.Response, error) {
+	tok, err := c.Tokens.Token(ctx, entra.ScopeFoundry)
+	if err != nil {
+		return nil, err
+	}
+	u := c.Endpoint + path
+	if len(query) > 0 {
+		u += "?" + query.Encode()
+	}
+	var rd io.Reader
+	if body != nil {
+		rd = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, u, rd)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	if c.UserAgent != "" {
+		req.Header.Set("User-Agent", c.UserAgent)
+	}
+	res, err := c.http().Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("the Foundry project didn't answer: %w", err)
+	}
+	if res.StatusCode >= 200 && res.StatusCode <= 299 {
+		return res, nil
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
+	ae := &APIError{Status: res.StatusCode, Path: path}
+	var e struct {
+		Error struct {
+			Code    any    `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(b, &e) == nil && (e.Error.Message != "" || e.Error.Code != nil) {
+		if e.Error.Code != nil {
+			ae.Code = fmt.Sprint(e.Error.Code)
+		}
+		ae.Message = e.Error.Message
+	} else {
+		ae.Message = strings.Join(strings.Fields(string(b)), " ")
+		if len(ae.Message) > 300 {
+			ae.Message = ae.Message[:300] + "..."
+		}
+	}
+	if res.StatusCode == http.StatusTooManyRequests || res.StatusCode == http.StatusRequestTimeout || res.StatusCode >= 500 {
+		return nil, &run.RetryableError{Err: ae, Status: res.StatusCode, RetryAfter: custom.RetryAfter(res.Header)}
+	}
+	return nil, ae
+}
+
+func (c *Client) getJSON(ctx context.Context, path string, out any) error {
+	res, err := c.request(ctx, http.MethodGet, path, url.Values{"api-version": {APIVersion}}, nil, "")
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	return json.NewDecoder(io.LimitReader(res.Body, custom.MaxReply)).Decode(out)
+}
+
+// Agent is what GET /agents/{name} returns.
+type Agent struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	State    string `json:"state"`
+	Versions struct {
+		Latest Version `json:"latest"`
+	} `json:"versions"`
+}
+
+// Version is one agent version.
+type Version struct {
+	ID          string     `json:"id"`
+	Name        string     `json:"name"`
+	Version     string     `json:"version"`
+	Description string     `json:"description"`
+	Status      string     `json:"status"`
+	Definition  Definition `json:"definition"`
+}
+
+// Definition is the part of a version that says what kind of agent it is.
+type Definition struct {
+	Kind  string           `json:"kind"` // prompt, hosted, workflow, external, voice
+	Model string           `json:"model"`
+	Tools []map[string]any `json:"tools"`
+}
+
+// ToolTypes lists the agent's tool types, like fabric_dataagent_preview or mcp.
+func (d Definition) ToolTypes() []string {
+	var out []string
+	for _, t := range d.Tools {
+		if s, ok := t["type"].(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// GetAgent reads an agent and its latest version.
+func (c *Client) GetAgent(ctx context.Context, name string) (*Agent, error) {
+	var a Agent
+	if err := c.getJSON(ctx, "/agents/"+url.PathEscape(name), &a); err != nil {
+		return nil, err
+	}
+	return &a, nil
+}
+
+// GetVersion reads one version of an agent.
+func (c *Client) GetVersion(ctx context.Context, name, version string) (*Version, error) {
+	var v Version
+	if err := c.getJSON(ctx, "/agents/"+url.PathEscape(name)+"/versions/"+url.PathEscape(version), &v); err != nil {
+		return nil, err
+	}
+	return &v, nil
+}
+
+// Deployment is a model deployment in the project.
+type Deployment struct {
+	Name           string `json:"name"`
+	ModelName      string `json:"modelName"`
+	ModelVersion   string `json:"modelVersion"`
+	ModelPublisher string `json:"modelPublisher"`
+	Sku            struct {
+		Name     string `json:"name"`
+		Capacity int    `json:"capacity"`
+	} `json:"sku"`
+}
+
+// GetDeployment reads a model deployment.
+func (c *Client) GetDeployment(ctx context.Context, name string) (*Deployment, error) {
+	var d Deployment
+	if err := c.getJSON(ctx, "/deployments/"+url.PathEscape(name), &d); err != nil {
+		return nil, err
+	}
+	return &d, nil
+}
