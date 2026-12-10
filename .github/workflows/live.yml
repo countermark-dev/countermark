@@ -12,7 +12,7 @@ on:
         description: Which platform to test
         required: true
         type: choice
-        options: [snowflake, databricks, fabric]
+        options: [snowflake, databricks, fabric, foundry]
 
 permissions:
   contents: read
@@ -71,3 +71,15 @@ jobs:
           CM_FABRIC_WORKSPACE: ${{ secrets.CM_FABRIC_WORKSPACE }}
           CM_FABRIC_AGENT: ${{ secrets.CM_FABRIC_AGENT }}
         run: go test -count=1 -v -run 'TestFabricLive' ./internal/platform
+
+      - name: Foundry
+        if: inputs.platform == 'foundry'
+        env:
+          CM_LIVE_FOUNDRY: "1"
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          FOUNDRY_PROJECT_ENDPOINT: ${{ secrets.FOUNDRY_PROJECT_ENDPOINT }}
+          CM_FOUNDRY_AGENT: ${{ secrets.CM_FOUNDRY_AGENT }}
+          CM_FOUNDRY_APPLICATION: ${{ secrets.CM_FOUNDRY_APPLICATION }}
+        run: go test -count=1 -v -run 'TestFoundryLive' ./internal/platform
