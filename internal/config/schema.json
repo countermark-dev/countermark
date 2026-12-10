@@ -23,9 +23,12 @@
         "semantic_model_file": {"type": "string", "description": "Snowflake semantic model YAML on a stage."},
         "url": {"type": "string", "description": "HTTP agent endpoint. ${ENV} is expanded."},
         "headers": {"type": "object", "additionalProperties": {"type": "string"}, "description": "HTTP headers. Use ${ENV} for secrets."},
-        "body": {"type": "string", "description": "Request body template. {{question}} is replaced."},
+        "method": {"enum": ["POST", "PUT", "PATCH", "GET"], "description": "HTTP method. POST by default; GET puts {{question}} in the URL."},
+        "body": {"type": ["object", "array", "string"], "description": "Request body template. {{question}} is replaced, and ${ENV} expanded. A map becomes JSON."},
         "answer": {"type": "string", "description": "JSONPath to the answer text in the reply."},
         "query": {"type": "string", "description": "JSONPath to the agent's own query in the reply, if it shares one."},
+        "dialect": {"type": "string", "description": "What the query at query: is written in: sql, dax or kql."},
+        "stream": {"enum": ["auto", "join", "last"], "description": "For streamed replies: join every piece, take the last, or tell by itself (auto)."},
         "server": {"type": "string", "description": "MCP server URL."},
         "command": {"type": "array", "items": {"type": "string"}, "description": "Command that starts a stdio MCP server."},
         "tool": {"type": "string", "description": "MCP tool to call."},
@@ -50,8 +53,16 @@
     },
     "engine": {
       "type": "object",
-      "description": "Where right answers are calculated, per platform.",
-      "additionalProperties": {"type": "object"}
+      "description": "For an agent you built (http, mcp): the data platform right answers are worked out on. Name one.",
+      "properties": {
+        "powerbi": {"type": "object", "description": "Fabric or Power BI: workspace, and auth if it differs from the top-level one."},
+        "fabric": {"type": "object", "description": "Same as powerbi."},
+        "databricks": {"type": "object", "description": "Databricks: workspace URL, warehouse ID, auth."},
+        "snowflake": {"type": "object", "description": "Snowflake: account, warehouse, role, auth."},
+        "demo": {"type": "object", "description": "The built-in sample data."}
+      },
+      "additionalProperties": false,
+      "maxProperties": 1
     },
     "auth": {
       "type": "object",
