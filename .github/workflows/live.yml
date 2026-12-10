@@ -1,0 +1,73 @@
+name: live
+
+# Runs the live tests against real accounts. It only runs by hand
+# (gh workflow run live.yml -f platform=snowflake), never on pull requests,
+# so secrets never reach code from a fork. Each platform's secrets and how
+# to set up its test account are in the internal repo, testing/.
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Which platform to test
+        required: true
+        type: choice
+        options: [snowflake, databricks, fabric]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-${{ inputs.platform }}
+  cancel-in-progress: false
+
+jobs:
+  live:
+    name: live (${{ inputs.platform }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DO_NOT_TRACK: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Snowflake
+        if: inputs.platform == 'snowflake'
+        env:
+          CM_LIVE_SNOWFLAKE: "1"
+          SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}
+          SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_USER }}
+          SNOWFLAKE_PRIVATE_KEY: ${{ secrets.SNOWFLAKE_PRIVATE_KEY }}
+          SNOWFLAKE_PRIVATE_KEY_PASSPHRASE: ${{ secrets.SNOWFLAKE_PRIVATE_KEY_PASSPHRASE }}
+          SNOWFLAKE_WAREHOUSE: ${{ secrets.SNOWFLAKE_WAREHOUSE }}
+          SNOWFLAKE_ROLE: ${{ secrets.SNOWFLAKE_ROLE }}
+          CM_CORTEX_TARGET: ${{ secrets.CM_CORTEX_TARGET }}
+        run: go test -count=1 -v -run 'TestCortex.*Live' ./internal/platform
+
+      - name: Databricks
+        if: inputs.platform == 'databricks'
+        env:
+          CM_LIVE_DATABRICKS: "1"
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+          DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+          DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+          CM_GENIE_SPACE: ${{ secrets.CM_GENIE_SPACE }}
+        run: go test -count=1 -v -run 'TestGenieLive' ./internal/platform
+
+      - name: Fabric
+        if: inputs.platform == 'fabric'
+        env:
+          CM_LIVE_FABRIC: "1"
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          CM_FABRIC_WORKSPACE: ${{ secrets.CM_FABRIC_WORKSPACE }}
+          CM_FABRIC_AGENT: ${{ secrets.CM_FABRIC_AGENT }}
+        run: go test -count=1 -v -run 'TestFabricLive' ./internal/platform
