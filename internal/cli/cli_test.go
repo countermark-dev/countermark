@@ -438,6 +438,43 @@ func TestRunSample(t *testing.T) {
 	if r := cm(t, "run", "--sample", "5", "--only", "failed"); r.code != ExitConfig {
 		t.Fatalf("--sample with --only: %d", r.code)
 	}
+
+	// Cut the saved sample short, as an interrupted run leaves it, then
+	// resume: only the rest of the sample is asked, and the run covers
+	// the sample, not the whole suite.
+	runs, _ := filepath.Glob(filepath.Join(RunsDir, "*.json"))
+	if len(runs) != 1 {
+		t.Fatalf("saved runs: %v", runs)
+	}
+	b, _ := os.ReadFile(runs[0])
+	var saved map[string]any
+	if err := json.Unmarshal(b, &saved); err != nil {
+		t.Fatal(err)
+	}
+	held := len(saved["tests"].([]any))
+	results := saved["results"].([]any)
+	if held != len(results) || held > 10 {
+		t.Fatalf("sample held %d tests and %d results", held, len(results))
+	}
+	saved["results"], saved["finished"] = results[:3], false
+	b, _ = json.Marshal(saved)
+	os.WriteFile(runs[0], b, 0o644)
+
+	r = cm(t, "run", "--resume", "--gate", "0", "--json")
+	if r.code != 0 {
+		t.Fatalf("run --resume: %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	var resumed struct {
+		Tests   []json.RawMessage
+		Results []json.RawMessage
+		Counts  struct{ Pass, Fail, Unclear, Errors int }
+	}
+	if err := json.Unmarshal([]byte(r.out), &resumed); err != nil {
+		t.Fatalf("%v\n%s", err, r.out)
+	}
+	if n := resumed.Counts.Pass + resumed.Counts.Fail + resumed.Counts.Unclear + resumed.Counts.Errors; n != held {
+		t.Fatalf("resumed run answered %d tests, the sample held %d\n%s", n, held, r.out)
+	}
 }
 
 // TestGenieAskCount: run says how many questions go to Genie, and in plain

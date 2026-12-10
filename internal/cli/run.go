@@ -71,6 +71,24 @@ func (a *App) runCmd() *cobra.Command {
 				}
 				return out
 			}
+			// within keeps only the tests a saved run held, so a resumed or
+			// repeated sample stays a sample. Older saved runs hold no list.
+			within := func(held []model.Test) {
+				if len(held) == 0 {
+					return
+				}
+				in := map[string]bool{}
+				for _, t := range held {
+					in[t.ID] = true
+				}
+				var kept []model.Test
+				for _, t := range tests {
+					if in[t.ID] {
+						kept = append(kept, t)
+					}
+				}
+				tests = kept
+			}
 			asked := pick(func(string) bool { return true })
 			switch {
 			case resume:
@@ -80,6 +98,7 @@ func (a *App) runCmd() *cobra.Command {
 						What: "Nothing to resume", Why: []string{"The last run finished."},
 						Fixes: []ui.Fix{{Label: "Fix", Text: "start a new run:", Command: "countermark run"}}}}
 				}
+				within(last.Tests)
 				done := map[string]bool{}
 				for _, r := range last.Results {
 					if r.Verdict != model.Errored {
@@ -95,6 +114,7 @@ func (a *App) runCmd() *cobra.Command {
 					return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
 						What: "No finished run to take failures from", Fixes: []ui.Fix{{Label: "Fix", Text: "run everything first:", Command: "countermark run"}}}}
 				}
+				within(last.Tests)
 				again := map[string]bool{}
 				for _, r := range last.Results {
 					if r.Verdict == model.Pass {
@@ -117,17 +137,7 @@ func (a *App) runCmd() *cobra.Command {
 				}
 				asked = gen.Sample(asked, sample, seed)
 				// The run and its score cover the sample only.
-				in := map[string]bool{}
-				for _, t := range asked {
-					in[t.ID] = true
-				}
-				var kept []model.Test
-				for _, t := range tests {
-					if in[t.ID] {
-						kept = append(kept, t)
-					}
-				}
-				tests = kept
+				within(asked)
 			}
 			if conn.AskNote != "" && len(asked) > 0 && !a.JSON {
 				if err := a.confirmAsk(len(asked), conn.Label, conn.AskNote, yes); err != nil {
