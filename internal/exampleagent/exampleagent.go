@@ -14,6 +14,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/countermark-dev/countermark/internal/demo"
 	"github.com/countermark-dev/countermark/internal/model"
 )
@@ -122,4 +124,33 @@ func Pieces(s string, n int) []string {
 		out = append(out, s)
 	}
 	return out
+}
+
+// AskInput is what the MCP tool takes.
+type AskInput struct {
+	Question string `json:"question" jsonschema:"the question, in plain words"`
+}
+
+// AskOutput is what the MCP tool returns, as structured content.
+type AskOutput struct {
+	Answer string `json:"answer" jsonschema:"the answer, in words"`
+	DAX    string `json:"dax,omitempty" jsonschema:"the DAX query the answer came from"`
+}
+
+// MCPServer serves the agent as one MCP tool, ask_data, with one argument,
+// question.
+func (a *Agent) MCPServer() *mcp.Server {
+	s := mcp.NewServer(&mcp.Implementation{Name: "countermark-example-agent", Version: "0.1.0"}, nil)
+	mcp.AddTool(s, &mcp.Tool{Name: "ask_data", Description: "Answers a question about the Northwind sales data."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in AskInput) (*mcp.CallToolResult, AskOutput, error) {
+			if strings.TrimSpace(in.Question) == "" {
+				return nil, AskOutput{}, fmt.Errorf("the question is empty")
+			}
+			r, err := a.Ask(ctx, in.Question)
+			if err != nil {
+				return nil, AskOutput{}, err
+			}
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: r.Text}}}, AskOutput{Answer: r.Text, DAX: r.Query}, nil
+		})
+	return s
 }
