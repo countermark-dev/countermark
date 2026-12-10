@@ -115,6 +115,9 @@ type ToolCall struct {
 	Type  string // function_call, mcp_call, code_interpreter_call, fabric_dataagent_preview_call, ...
 	Name  string
 	Query string // a SQL, DAX or KQL query in its arguments or code, if any
+	// Dialect is set when the call type says what the query is written in:
+	// python for code interpreter, which runs the Python it shows.
+	Dialect string
 }
 
 // ToolCalls lists the tool calls, with any query they carry.
@@ -128,6 +131,9 @@ func (r *Response) ToolCalls() []ToolCall {
 		switch {
 		case it.Code != "":
 			tc.Query = it.Code
+			if it.Type == "code_interpreter_call" {
+				tc.Dialect = "python"
+			}
 		default:
 			tc.Query = findQuery(it.Arguments)
 		}

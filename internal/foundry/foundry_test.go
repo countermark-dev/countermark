@@ -10,7 +10,7 @@ func TestResponseText(t *testing.T) {
 	var r Response
 	_ = json.Unmarshal([]byte(`{"status":"completed","output":[
 		{"type":"mcp_call","server_label":"warehouse","name":"run","arguments":"{\"sql\":\"SELECT 1\"}","output":"1"},
-		{"type":"code_interpreter_call","code":"print(2)"},
+		{"type":"code_interpreter_call","code":"print(a | b)"},
 		{"type":"azure_ai_search_call","call_id":"c","arguments":"{\"query\":\"revenue in Canada\"}"},
 		{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Revenue was 12."},{"type":"refusal","refusal":"no"}]},
 		{"type":"message","role":"assistant","content":[{"type":"output_text","text":"That's all."}]}
@@ -19,7 +19,7 @@ func TestResponseText(t *testing.T) {
 		t.Errorf("text: %q", got)
 	}
 	tc := r.ToolCalls()
-	if len(tc) != 3 || tc[0].Name != "run" || tc[0].Query != "SELECT 1" || tc[1].Query != "print(2)" || tc[2].Query != "" {
+	if len(tc) != 3 || tc[0].Name != "run" || tc[0].Query != "SELECT 1" || tc[1].Query != "print(a | b)" || tc[1].Dialect != "python" || tc[2].Query != "" {
 		t.Errorf("tool calls: %+v", tc)
 	}
 	r.OutputText = "From output_text."

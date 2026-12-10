@@ -64,6 +64,8 @@ func TestFoundryPromptAgent(t *testing.T) {
 	f := fakeFoundry(t)
 	f.Answer = func(q string) foundrytest.Reply {
 		return foundrytest.Reply{Text: "Revenue for Canada was $1,200,253.69.", Tools: []map[string]any{
+			// The agent looks at the data first; the query that counts comes last.
+			{"type": "code_interpreter_call", "id": "ci1", "code": "df.head()", "status": "completed"},
 			{"type": "fabric_dataagent_preview_call", "call_id": "c1", "arguments": `{"query": "revenue for Canada"}`, "status": "completed"},
 			{"type": "function_call", "call_id": "c2", "name": "run_sql", "arguments": `{"sql": "SELECT SUM(amount) FROM sales WHERE country = 'Canada'"}`, "status": "completed"},
 		}}
@@ -279,7 +281,13 @@ func TestFoundryLive(t *testing.T) {
 	if app := os.Getenv("CM_FOUNDRY_APPLICATION"); app != "" {
 		agent = fmt.Sprintf("  application: %q\n", app)
 	}
-	cfg := parseConfig(t, "version: 1\nagent:\n  kind: foundry\n"+agent+"sources: [auto]\nengine: {demo: {}}\nauth:\n  method: env\n")
+	// CM_FOUNDRY_AUTH picks the sign-in: env (the default, for CI), user
+	// for a browser sign-in, or azure-cli.
+	method := os.Getenv("CM_FOUNDRY_AUTH")
+	if method == "" {
+		method = "env"
+	}
+	cfg := parseConfig(t, "version: 1\nagent:\n  kind: foundry\n"+agent+"sources: [auto]\nengine: {demo: {}}\nauth:\n  method: "+method+"\n")
 	ctx := context.Background()
 	conn, err := Open(ctx, cfg)
 	if err != nil {
