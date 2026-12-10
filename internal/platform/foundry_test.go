@@ -81,7 +81,7 @@ func TestFoundryPromptAgent(t *testing.T) {
 	}
 	checks := conn.Doctor(context.Background())
 	found := checkNamed(checks, "Agent found")
-	if found == nil || !found.OK || !strings.Contains(found.Detail, "prompt agent, latest version 3") || found.Note != FabricToolNote {
+	if found == nil || !found.OK || !strings.Contains(found.Detail, "prompt agent, latest version 3") || found.Note != FabricToolWorks {
 		t.Fatalf("agent found: %+v", checks)
 	}
 	if c := checkNamed(checks, "Version 2"); c == nil || !c.OK {
@@ -296,4 +296,77 @@ func TestFoundryLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("answer: %s\nquery: %s", text, query)
+}
+
+func TestFoundryStore(t *testing.T) {
+	ctx := context.Background()
+
+	// Every question says store: false, and nothing is left behind.
+	f := fakeFoundry(t)
+	conn := foundryConn(t, f, "  name: SalesAgent\n")
+	if _, _, err := ask(t, conn, "q1"); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := f.Asked[0].Body["store"]; !ok || v != false {
+		t.Fatalf("store should be false: %+v", f.Asked[0].Body)
+	}
+	if checkNamed(conn.Doctor(ctx), "Test answers kept") != nil || conn.LeftBehind() != "" {
+		t.Fatal("nothing should be kept")
+	}
+
+	// A route that turns store down is asked once more without it, and
+	// later questions don't send it at all.
+	f = fakeFoundry(t)
+	f.RejectStore = true
+	conn = foundryConn(t, f, "  application: sales-app\n")
+	for _, q := range []string{"q1", "q2", "q3"} {
+		if text, _, err := ask(t, conn, q); err != nil || text != "You asked: "+q {
+			t.Fatalf("%q %v", text, err)
+		}
+	}
+	if f.StoreRefused != 1 || len(f.Asked) != 3 {
+		t.Fatalf("refused %d times, asked %d", f.StoreRefused, len(f.Asked))
+	}
+	for _, a := range f.Asked {
+		if _, ok := a.Body["store"]; ok {
+			t.Fatalf("store sent again: %+v", a.Body)
+		}
+	}
+	if conn.LeftBehind() != KeptAnswersNote {
+		t.Fatalf("left behind: %q", conn.LeftBehind())
+	}
+	f = fakeFoundry(t)
+	f.RejectStore = true
+	c := checkNamed(foundryConn(t, f, "  name: SalesAgent\n").Doctor(ctx), "Test answers kept")
+	if c == nil || !c.Warn || c.Detail != "This agent keeps each test answer in your project for up to 60 days." {
+		t.Fatalf("doctor: %+v", c)
+	}
+
+	// An answer Foundry says it stored anyway counts as kept too.
+	f = fakeFoundry(t)
+	f.IgnoreStore = true
+	conn = foundryConn(t, f, "  name: SalesAgent\n")
+	if _, _, err := ask(t, conn, "q1"); err != nil {
+		t.Fatal(err)
+	}
+	if f.StoreRefused != 0 || conn.LeftBehind() != KeptAnswersNote {
+		t.Fatalf("stored anyway: %d %q", f.StoreRefused, conn.LeftBehind())
+	}
+}
+
+func TestFoundryRetiredAndUnsupported(t *testing.T) {
+	ctx := context.Background()
+	f := fakeFoundry(t)
+	checks := foundryConn(t, f, "  name: "+foundrytest.WorkflowAgent+"\n").Doctor(ctx)
+	if c := checkNamed(checks, "Agent kind"); c == nil || !c.Warn || !strings.Contains(c.Detail, "retired on December 1, 2026") {
+		t.Fatalf("workflow: %+v", checks)
+	}
+
+	// The Fabric data agent tool: what doctor says depends on whether the
+	// agent still answers.
+	f.Answer = func(q string) foundrytest.Reply { return foundrytest.Reply{Status: "failed"} }
+	checks = foundryConn(t, f, "  name: SalesAgent\n").Doctor(ctx)
+	if c := checkNamed(checks, "Agent found"); c == nil || c.Note != FabricToolFailing || strings.Contains(c.Note, "scheduled") {
+		t.Fatalf("fabric tool: %+v", checks)
+	}
 }

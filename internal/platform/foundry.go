@@ -43,10 +43,20 @@ var FoundryEnv = struct {
 	Sleep  func(ctx context.Context, d time.Duration) error
 }{}
 
-// FabricToolNote is shown when a Foundry agent uses the Fabric data agent
-// tool. Microsoft's page for the tool (read 2026-12-10) says it's scheduled
-// for deprecation on November 6, 2026, and that the Fabric IQ tool replaces it.
-const FabricToolNote = "The agent uses the Fabric data agent tool. Microsoft says that tool is scheduled for deprecation on November 6, 2026, and to use the Fabric IQ tool instead."
+// The Fabric data agent tool (fabric_dataagent_preview). Microsoft's Fabric
+// page (read 2026-12-10) says the tool "won't be supported" from November 6,
+// 2026, and is replaced by the Fabric IQ tool (fabric_iq_preview, in
+// preview). Neither page says whether agents that still use it keep
+// working, so doctor says what its own question showed.
+const (
+	FabricTool        = "fabric_dataagent_preview"
+	fabricToolGone    = "The agent uses the Fabric data agent tool. Microsoft stopped supporting it on November 6, 2026, and says to move to the Fabric IQ tool (fabric_iq_preview, in preview)."
+	FabricToolWorks   = fabricToolGone + " It still answered the question below, but it may stop working without notice."
+	FabricToolFailing = fabricToolGone + " The question below failed, which may be why."
+)
+
+// KeptAnswersNote is what doctor and run say when Foundry keeps test answers.
+const KeptAnswersNote = "This agent keeps each test answer in your project for up to 60 days."
 
 type foundrySettings struct {
 	target                 foundry.Target
@@ -131,9 +141,16 @@ func openFoundry(ctx context.Context, cfg *config.Config) (*Conn, error) {
 		c.HTTP = httplog.Client(DebugLog, 10*time.Minute, DebugFull)
 	}
 	a := &foundryAgent{c: c, s: s}
-	return withData(data, "Microsoft Foundry agent",
+	conn := withData(data, "Microsoft Foundry agent",
 		func(ctx context.Context, _ []model.Test) (model.AgentClient, error) { return a, nil },
-		func(ctx context.Context) []Check { return foundryDoctor(ctx, a, cred) }), nil
+		func(ctx context.Context) []Check { return foundryDoctor(ctx, a, cred) })
+	conn.LeftBehind = func() string {
+		if c.KeepsAnswers() {
+			return KeptAnswersNote
+		}
+		return ""
+	}
+	return conn, nil
 }
 
 type foundryAgent struct {
@@ -257,7 +274,21 @@ func foundryDoctor(ctx context.Context, a *foundryAgent, cred *entra.Credential)
 	if !c.OK && c.Code == "unreachable" && strings.Contains(c.Detail, "HTTP 401") {
 		c.Code, c.Fix = "auth", "Sign in again, as someone with access to the project."
 	}
-	return append(out, c)
+	for i := range out {
+		if out[i].Note == fabricToolGone {
+			out[i].Note = FabricToolFailing
+			if c.OK {
+				out[i].Note = FabricToolWorks
+			}
+		}
+	}
+	out = append(out, c)
+	if a.c.KeepsAnswers() {
+		out = append(out, Check{Name: "Test answers kept", Warn: true, Detail: KeptAnswersNote,
+			Why: "Foundry turned down store: false for this agent, so it keeps answers as it does by default.",
+			Fix: "If that matters, ask the project owner to delete them after a run, or tell us what Foundry said in the --debug log."})
+	}
+	return out
 }
 
 func foundryAgentChecks(ctx context.Context, a *foundryAgent, ag *foundry.Agent) []Check {
@@ -271,13 +302,17 @@ func foundryAgentChecks(ctx context.Context, a *foundryAgent, ag *foundry.Agent)
 	}
 	found := Check{Name: "Agent found", OK: true, Detail: d}
 	for _, tt := range v.Definition.ToolTypes() {
-		if tt == "fabric_dataagent_preview" {
-			found.Note = FabricToolNote
+		if tt == FabricTool {
+			found.Note = fabricToolGone
 		}
 	}
 	out = append(out, found)
 	switch kind {
 	case "prompt", "hosted":
+	case "workflow":
+		out = append(out, Check{Name: "Agent kind", Warn: true,
+			Detail: "workflow agents were retired on December 1, 2026. Microsoft keeps running workflows only when they're deployed as hosted agents",
+			Fix:    "Deploy the workflow's YAML as a hosted agent, and test that."})
 	default:
 		out = append(out, Check{Name: "Agent kind", Warn: true, Detail: kind + " agents haven't been tried with Countermark; it asks them like prompt agents"})
 	}
