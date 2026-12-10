@@ -217,7 +217,7 @@ func (a *foundryAgent) Ask(ctx context.Context, question string) (*model.Reply, 
 	for _, tc := range res.ToolCalls() {
 		if tc.Query != "" {
 			r.Query = tc.Query
-			r.Dialect = firstSet(a.s.dialect, foundry.Dialect(tc.Query))
+			r.Dialect = firstSet(a.s.dialect, tc.Dialect, foundry.Dialect(tc.Query))
 			break
 		}
 	}
