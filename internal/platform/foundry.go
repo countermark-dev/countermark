@@ -214,8 +214,11 @@ func (a *foundryAgent) Ask(ctx context.Context, question string) (*model.Reply, 
 		return nil, err
 	}
 	r := &model.Reply{Text: res.Text()}
-	for _, tc := range res.ToolCalls() {
-		if tc.Query != "" {
+	// The last query is the one the answer came from: agents often look at
+	// the data first.
+	calls := res.ToolCalls()
+	for i := len(calls) - 1; i >= 0; i-- {
+		if tc := calls[i]; tc.Query != "" {
 			r.Query = tc.Query
 			r.Dialect = firstSet(a.s.dialect, tc.Dialect, foundry.Dialect(tc.Query))
 			break
