@@ -537,3 +537,21 @@ func TestHTTPLoop(t *testing.T) {
 		t.Fatalf("the example agent gets some right and some wrong: %+v", got.Counts)
 	}
 }
+
+func TestInitMCP(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if r := cm(t, "init", "--yes", "--agent", "mcp", "--workspace", "./my-agent --stdio", "--engine", "demo"); r.code != 0 {
+		t.Fatalf("init: %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	b, _ := os.ReadFile("countermark.yaml")
+	if !strings.Contains(string(b), "command: ./my-agent --stdio") || strings.Contains(string(b), "workspace:") {
+		t.Fatalf("countermark.yaml:\n%s", b)
+	}
+	if r := cm(t, "init", "--yes", "--force", "--agent", "mcp", "--workspace", "http://127.0.0.1:3333/mcp", "--engine", "demo"); r.code != 0 {
+		t.Fatalf("init: %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	b, _ = os.ReadFile("countermark.yaml")
+	if !strings.Contains(string(b), "server: http://127.0.0.1:3333/mcp") {
+		t.Fatalf("countermark.yaml:\n%s", b)
+	}
+}

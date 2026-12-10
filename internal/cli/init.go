@@ -142,6 +142,13 @@ func ownAgent(cfg *config.Config, location string) {
 	case config.KindHTTP:
 		cfg.Agent.Workspace = ""
 		cfg.Agent.Settings = map[string]any{"url": location, "body": map[string]any{"question": "{{question}}"}, "answer": "$.answer"}
+	case config.KindMCP:
+		cfg.Agent.Workspace = ""
+		if strings.HasPrefix(location, "http://") || strings.HasPrefix(location, "https://") {
+			cfg.Agent.Settings = map[string]any{"server": location}
+		} else if location != "" {
+			cfg.Agent.Settings = map[string]any{"command": location}
+		}
 	}
 }
 

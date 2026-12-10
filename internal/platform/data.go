@@ -117,7 +117,7 @@ func openData(ctx context.Context, cfg *config.Config, what string) (*Conn, erro
 	}
 	return &Conn{Sources: files, ComputedBy: "the answers in your question file",
 		Doctor: func(ctx context.Context) []Check {
-			return []Check{{Name: "Right answers from", OK: true, Detail: fmt.Sprintf("%d question files, no data platform", len(files))}}
+			return []Check{{Name: "Right answers from", OK: true, Detail: plural(len(files), "question file") + ", no data platform"}}
 		}}, nil
 }
 
@@ -144,4 +144,11 @@ func withData(d *Conn, label string, agent func(ctx context.Context, tests []mod
 		return out
 	}
 	return &c
+}
+
+func plural(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
 }
