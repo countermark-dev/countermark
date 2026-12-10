@@ -48,6 +48,7 @@ type Response struct {
 	ID                string            `json:"id"`
 	Status            string            `json:"status"` // completed, failed, in_progress, cancelled, queued, incomplete
 	OutputText        string            `json:"output_text"`
+	Store             *bool             `json:"store"`
 	Output            []json.RawMessage `json:"output"`
 	Error             *ResponseError    `json:"error"`
 	IncompleteDetails *struct {
@@ -196,7 +197,9 @@ func Dialect(q string) string {
 
 // Ask sends one question through the Responses API and waits for the
 // answer. Nothing carries over between questions: no conversation and no
-// previous response is sent.
+// previous response is sent. Each request says store: false, so Foundry
+// doesn't keep the answer in the project. If Foundry turns that down, the
+// question is sent once more without it, and KeepsAnswers reports it.
 func (c *Client) Ask(ctx context.Context, t Target, question string) (*Response, error) {
 	body := map[string]any{"input": question}
 	if t.Route == RoutePrompt {
@@ -206,18 +209,33 @@ func (c *Client) Ask(ctx context.Context, t Target, question string) (*Response,
 		}
 		body["agent_reference"] = ref
 	}
-	b, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
 	path, q := t.responsesPath()
-	res, err := c.request(ctx, http.MethodPost, path, q, b, "application/json")
+	post := func() (*Response, error) {
+		if c.kept.Load() {
+			delete(body, "store")
+		} else {
+			body["store"] = false
+		}
+		b, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+		res, err := c.request(ctx, http.MethodPost, path, q, b, "application/json")
+		if err != nil {
+			return nil, err
+		}
+		return readResponse(res)
+	}
+	r, err := post()
+	if err != nil && storeRefused(err) && !c.kept.Load() {
+		c.kept.Store(true)
+		r, err = post()
+	}
 	if err != nil {
 		return nil, err
 	}
-	r, err := readResponse(res)
-	if err != nil {
-		return nil, err
+	if r.Store != nil && *r.Store {
+		c.kept.Store(true)
 	}
 	// The answer may not be ready yet (a background or queued response).
 	wait := time.Second
@@ -262,6 +280,18 @@ func (c *Client) Ask(ctx context.Context, t Target, question string) (*Response,
 	}
 	return r, nil
 }
+
+// storeRefused reports whether Foundry turned down the store setting: a
+// 400 that names it.
+func storeRefused(err error) bool {
+	var ae *APIError
+	if !errors.As(err, &ae) || ae.Status != http.StatusBadRequest {
+		return false
+	}
+	return ae.Param == "store" || storeWord.MatchString(ae.Message)
+}
+
+var storeWord = regexp.MustCompile(`(?i)\bstore\b`)
 
 // readResponse reads a response as JSON, or as a stream of Responses
 // events, which end with response.completed (or failed or incomplete).

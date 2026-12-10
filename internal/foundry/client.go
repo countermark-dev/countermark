@@ -30,6 +30,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/countermark-dev/countermark/internal/custom"
@@ -53,7 +54,15 @@ type Client struct {
 	UserAgent string
 	// Sleep waits between polls. Nil uses a timer.
 	Sleep func(ctx context.Context, d time.Duration) error
+
+	// kept is set once Foundry turns down store: false, or says it stored
+	// an answer anyway.
+	kept atomic.Bool
 }
+
+// KeepsAnswers reports whether Foundry kept any test answer in the
+// project: it turned down store: false, or stored the answer anyway.
+func (c *Client) KeepsAnswers() bool { return c.kept.Load() }
 
 // NormalizeEndpoint trims a project endpoint and checks its shape.
 func NormalizeEndpoint(s string) (string, error) {
@@ -73,6 +82,7 @@ type APIError struct {
 	Status  int
 	Code    string
 	Message string
+	Param   string
 	Path    string
 }
 
@@ -163,6 +173,7 @@ func (c *Client) request(ctx context.Context, method, path string, query url.Val
 		Error struct {
 			Code    any    `json:"code"`
 			Message string `json:"message"`
+			Param   any    `json:"param"`
 		} `json:"error"`
 	}
 	if json.Unmarshal(b, &e) == nil && (e.Error.Message != "" || e.Error.Code != nil) {
@@ -170,6 +181,9 @@ func (c *Client) request(ctx context.Context, method, path string, query url.Val
 			ae.Code = fmt.Sprint(e.Error.Code)
 		}
 		ae.Message = e.Error.Message
+		if e.Error.Param != nil {
+			ae.Param = fmt.Sprint(e.Error.Param)
+		}
 	} else {
 		ae.Message = strings.Join(strings.Fields(string(b)), " ")
 		if len(ae.Message) > 300 {
