@@ -23,6 +23,7 @@ var agentChoices = []struct{ Kind, Label, Location string }{
 	{config.KindFabric, "Fabric data agent", "Workspace"},
 	{config.KindGenie, "Databricks Genie space", "Workspace URL"},
 	{config.KindCortex, "Snowflake Cortex Analyst", "Account"},
+	{config.KindCortexAgent, "Snowflake Cortex Agent", "Account"},
 	{config.KindFoundry, "Microsoft Foundry agent", "Project endpoint"},
 	{config.KindHTTP, "Your own agent (HTTP)", "URL"},
 	{config.KindMCP, "MCP agent", "Command or URL"},
@@ -131,7 +132,7 @@ func (a *App) initCmd() *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&kind, "agent", "", "fabric, genie, cortex, foundry, http, mcp or demo, with the name after a colon: fabric:SalesAgent")
+	f.StringVar(&kind, "agent", "", "fabric, genie, cortex, cortex-agent, foundry, http, mcp or demo, with the name after a colon: fabric:SalesAgent")
 	f.StringVar(&name, "name", "", "the agent's name")
 	f.StringVar(&location, "workspace", "", "workspace, space, account or URL, depending on the agent")
 	f.StringSliceVar(&sources, "source", nil, "a source of truth: auto, model, examples, tables or file=PATH (repeat it)")

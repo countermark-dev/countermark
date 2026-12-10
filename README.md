@@ -4,7 +4,7 @@
 
 <p align="center">
   <b>Catch your data agent's wrong numbers before your CFO does.</b><br>
-  Tests for Fabric data agents, Databricks Genie, Snowflake Cortex Analyst, Microsoft Foundry agents and the agents you build yourself.
+  Tests for Fabric data agents, Databricks Genie, Snowflake Cortex Analyst and Cortex Agents, Microsoft Foundry agents and the agents you build yourself.
 </p>
 
 <p align="center">
@@ -76,6 +76,7 @@ Then open `countermark-report.html`. Start with the top cause under "Why it fail
 | Microsoft Fabric data agents | Power BI and Fabric semantic models, the agent's example queries, lakehouse and warehouse tables |
 | Databricks Genie spaces | Metric views, Genie example SQL and benchmarks, tables |
 | Snowflake Cortex Analyst | Semantic views, verified queries, tables |
+| Snowflake Cortex Agents | The semantic views its Cortex Analyst tools use, their verified queries, tables |
 | Microsoft Foundry agents (prompt agents, hosted agents, agent applications) | Any of the above, named under `engine:`, plus question files |
 | Your own agent over HTTP | Any of the above, plus CSV, Excel, YAML or JSON question files |
 | Anything that speaks MCP | Any of the above |

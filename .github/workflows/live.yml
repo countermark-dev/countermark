@@ -48,6 +48,7 @@ jobs:
           SNOWFLAKE_WAREHOUSE: ${{ secrets.SNOWFLAKE_WAREHOUSE }}
           SNOWFLAKE_ROLE: ${{ secrets.SNOWFLAKE_ROLE }}
           CM_CORTEX_TARGET: ${{ secrets.CM_CORTEX_TARGET }}
+          CM_CORTEX_AGENT: ${{ secrets.CM_CORTEX_AGENT }}
         run: go test -count=1 -v -run 'TestCortex.*Live' ./internal/platform
 
       - name: Databricks

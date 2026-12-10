@@ -588,3 +588,28 @@ func TestFoundryLoop(t *testing.T) {
 		t.Fatalf("--endpoint with http: %d", r.code)
 	}
 }
+
+// TestCortexAgentLoop: init, doctor, gen and run against a fake Cortex Agent.
+func TestCortexAgentLoop(t *testing.T) {
+	t.Chdir(t.TempDir())
+	f := snowflaketest.New(t)
+	old := platform.CortexEnv
+	platform.CortexEnv.Tokens = snowflake.StaticToken{Value: snowflaketest.Token, Kind: snowflake.TypePAT}
+	platform.CortexEnv.HTTP = f.Client()
+	platform.CortexEnv.Sleep = func(ctx context.Context, d time.Duration) error { return ctx.Err() }
+	t.Cleanup(func() { platform.CortexEnv = old })
+	r := cm(t, "init", "--yes", "--agent", "cortex-agent:"+snowflaketest.AgentName, "--workspace", f.URL, "--source", "auto")
+	if r.code != 0 || !strings.Contains(r.out, "Verified queries in") {
+		t.Fatalf("init: %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	if r = cm(t, "doctor"); r.code != 0 || !strings.Contains(r.out, "Cortex Agents allowed") || !strings.Contains(r.out, "Snowflake bills the agent by the tokens") {
+		t.Fatalf("doctor: %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	if r = cm(t, "gen", "--max", "30"); r.code != 0 {
+		t.Fatalf("gen: %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	r = cm(t, "run", "--sample", "4", "--gate", "0")
+	if r.code != 0 || len(f.AgentAsked) != 4 || !strings.Contains(r.err, "This run sends 4 questions to the Snowflake Cortex Agent") {
+		t.Fatalf("run: %d, asked %d\n%s\n%s", r.code, len(f.AgentAsked), r.out, r.err)
+	}
+}
