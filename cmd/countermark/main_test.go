@@ -29,6 +29,12 @@ func (c *capture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
+func (c *capture) all() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]string(nil), c.bodies...)
+}
+
 func (c *capture) count() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -122,8 +128,8 @@ func TestReleaseBuildTelemetry(t *testing.T) {
 	if !strings.Contains(errOut, notice) {
 		t.Fatalf("no first-run notice:\n%s", errOut)
 	}
-	if srv.count() != 1 || !strings.Contains(srv.bodies[0], `"phc_test_key"`) || !strings.Contains(srv.bodies[0], `"command":"version"`) {
-		t.Fatalf("sent: %v", srv.bodies)
+	if sent := srv.all(); len(sent) != 1 || !strings.Contains(sent[0], `"phc_test_key"`) || !strings.Contains(sent[0], `"command":"version"`) {
+		t.Fatalf("sent: %v", sent)
 	}
 	if _, errOut = runCM(t, exe, env, "version"); strings.Contains(errOut, notice) {
 		t.Error("the notice showed twice")
