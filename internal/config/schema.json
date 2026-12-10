@@ -30,9 +30,11 @@
         "dialect": {"type": "string", "description": "What the query at query: is written in: sql, dax or kql."},
         "stream": {"enum": ["auto", "join", "last"], "description": "For streamed replies: join every piece, take the last, or tell by itself (auto)."},
         "server": {"type": "string", "description": "MCP server URL."},
-        "command": {"type": "array", "items": {"type": "string"}, "description": "Command that starts a stdio MCP server."},
-        "tool": {"type": "string", "description": "MCP tool to call."},
-        "argument": {"type": "string", "description": "Name of the tool argument that takes the question."}
+        "command": {"type": ["string", "array"], "items": {"type": "string"}, "description": "Command that starts a stdio MCP server: a line, or a list of words."},
+        "env": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Extra environment for the MCP command. Use ${ENV} for secrets."},
+        "tool": {"type": "string", "description": "MCP tool to call. Optional when the server has one tool."},
+        "argument": {"type": "string", "description": "Name of the tool argument that takes the question. Optional when the tool has one required argument."},
+        "arguments": {"type": "object", "description": "Other tool arguments, sent with every call."}
       }
     },
     "sources": {
