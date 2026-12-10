@@ -67,6 +67,16 @@ func genieSettings(cfg *config.Config) (databricks.Settings, []model.TruthSource
 			return s, nil, &config.Error{What: fmt.Sprintf("a Genie space can't use a %s source", src.Kind), Fix: "use auto, metric_view:, tables: or file:"}
 		}
 	}
+	if cfg.Agent.DataOnly {
+		if s.Auto {
+			return s, nil, &config.Error{What: "auto reads a Genie space's sources, and this agent isn't one",
+				Fix: "name the sources: - metric_view: catalog.schema.view or - tables: catalog.schema"}
+		}
+		if s.Warehouse == "" {
+			return s, nil, &config.Error{What: "engine.databricks.warehouse is missing", Fix: "set it to the ID of a SQL warehouse you can use"}
+		}
+		return s, files, nil
+	}
 	if s.Space == "" {
 		return s, nil, &config.Error{What: "agent.name is missing", Fix: "set it to the Genie space's title or ID"}
 	}
@@ -185,11 +195,13 @@ func openGenie(ctx context.Context, cfg *config.Config) (*Conn, error) {
 			return s.Agent(ctx)
 		},
 		Explain: s.Explain,
-		Doctor:  func(ctx context.Context) []Check { return genieDoctor(ctx, s, cfg.Auth.Method, tokens) },
+		Doctor: func(ctx context.Context) []Check {
+			return genieDoctor(ctx, s, cfg.Auth.Method, tokens, cfg.Agent.DataOnly)
+		},
 	}, nil
 }
 
-func genieDoctor(ctx context.Context, s *databricks.Session, method string, tokens databricks.Tokens) []Check {
+func genieDoctor(ctx context.Context, s *databricks.Session, method string, tokens databricks.Tokens, dataOnly bool) []Check {
 	var out []Check
 	add := func(c Check) { out = append(out, c) }
 	if method == "" {
@@ -207,37 +219,8 @@ func genieDoctor(ctx context.Context, s *databricks.Session, method string, toke
 			add(Check{Name: "Sign-in saved", Warn: true, Detail: d, Fix: "On a server with no keychain, use a service principal: auth.method service-principal"})
 		}
 	}
-	sp, err := s.SpaceInfo(ctx)
-	if err != nil {
-		c := genieAPICheck("Genie space found", err, "Ask the space's owner to share it with you (CAN VIEW is enough to ask questions).")
-		if databricks.Unauthenticated(err) {
-			c.Code, c.Fix = "auth", genieSignInFix(method)
-		}
-		add(c)
+	if !dataOnly && !genieSpaceChecks(ctx, s, method, add) {
 		return out
-	}
-	space := Check{Name: "Genie space found", OK: true, Detail: sp.Title, Note: GenieCostNote}
-	if method == "service-principal" {
-		space.Note = GenieCostNote
-	}
-	add(space)
-	if s.S.Auto {
-		st, err := s.Setup(ctx)
-		switch {
-		case err != nil && databricks.Denied(err):
-			add(Check{Name: "Space setup readable", Warn: true, Detail: "not read: that needs CAN EDIT on the space",
-				Why: "Without it, Countermark can't see the space's example SQL, metric views and tables.",
-				Fix: "Name the sources by hand in sources:, like - metric_view: main.sales.orders_mv and - tables: main.sales"})
-		case err != nil:
-			add(genieAPICheck("Space setup readable", err, ""))
-		default:
-			ex, skipped := st.Examples()
-			d := fmt.Sprintf("%d example queries, %d metric views, %d tables", len(ex), len(st.DataSources.MetricViews), len(st.DataSources.Tables))
-			if skipped > 0 {
-				d += fmt.Sprintf(" (%d with parameters can't be checked)", skipped)
-			}
-			add(Check{Name: "Space setup readable", OK: true, Detail: d})
-		}
 	}
 	wh, err := s.WarehouseID(ctx)
 	if err != nil {
@@ -320,4 +303,42 @@ func genieAPICheck(name string, err error, permFix string) Check {
 		c.Code, c.Fix = "config", "Set agent.name to one of the spaces listed. If it's missing, ask its owner to share it with you (CAN VIEW is enough to ask questions)."
 	}
 	return c
+}
+
+// genieSpaceChecks checks the Genie space. It returns false when the rest
+// can't be checked.
+func genieSpaceChecks(ctx context.Context, s *databricks.Session, method string, add func(Check)) bool {
+	sp, err := s.SpaceInfo(ctx)
+	if err != nil {
+		c := genieAPICheck("Genie space found", err, "Ask the space's owner to share it with you (CAN VIEW is enough to ask questions).")
+		if databricks.Unauthenticated(err) {
+			c.Code, c.Fix = "auth", genieSignInFix(method)
+		}
+		add(c)
+		return false
+	}
+	space := Check{Name: "Genie space found", OK: true, Detail: sp.Title, Note: GenieCostNote}
+	if method == "service-principal" {
+		space.Note = GenieCostNote
+	}
+	add(space)
+	if s.S.Auto {
+		st, err := s.Setup(ctx)
+		switch {
+		case err != nil && databricks.Denied(err):
+			add(Check{Name: "Space setup readable", Warn: true, Detail: "not read: that needs CAN EDIT on the space",
+				Why: "Without it, Countermark can't see the space's example SQL, metric views and tables.",
+				Fix: "Name the sources by hand in sources:, like - metric_view: main.sales.orders_mv and - tables: main.sales"})
+		case err != nil:
+			add(genieAPICheck("Space setup readable", err, ""))
+		default:
+			ex, skipped := st.Examples()
+			d := fmt.Sprintf("%d example queries, %d metric views, %d tables", len(ex), len(st.DataSources.MetricViews), len(st.DataSources.Tables))
+			if skipped > 0 {
+				d += fmt.Sprintf(" (%d with parameters can't be checked)", skipped)
+			}
+			add(Check{Name: "Space setup readable", OK: true, Detail: d})
+		}
+	}
+	return true
 }

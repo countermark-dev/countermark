@@ -178,6 +178,13 @@ func fabricSettings(cfg *config.Config) (fabric.Settings, []model.TruthSource, e
 	if s.Workspace == "" {
 		return s, nil, &config.Error{What: "agent.workspace is missing", Fix: "set it to the Fabric workspace name or ID"}
 	}
+	if cfg.Agent.DataOnly {
+		if s.Auto {
+			return s, nil, &config.Error{What: "auto reads a Fabric data agent's sources, and this agent isn't one",
+				Fix: "name the sources: - model: <semantic model> or - tables: <lakehouse or warehouse>"}
+		}
+		return s, files, nil
+	}
 	if s.Agent == "" {
 		return s, nil, &config.Error{What: "agent.name is missing", Fix: "set it to the data agent's name"}
 	}
@@ -231,12 +238,12 @@ func openFabric(ctx context.Context, cfg *config.Config) (*Conn, error) {
 			return s.Agent(ctx)
 		},
 		Explain: s.Explain,
-		Doctor:  func(ctx context.Context) []Check { return fabricDoctor(ctx, s, cred) },
+		Doctor:  func(ctx context.Context) []Check { return fabricDoctor(ctx, s, cred, cfg.Agent.DataOnly) },
 		Close:   s.Close,
 	}, nil
 }
 
-func fabricDoctor(ctx context.Context, s *fabric.Session, cred *entra.Credential) []Check {
+func fabricDoctor(ctx context.Context, s *fabric.Session, cred *entra.Credential, dataOnly bool) []Check {
 	var out []Check
 	add := func(c Check) { out = append(out, c) }
 	// Sign-in.
@@ -266,51 +273,8 @@ func fabricDoctor(ctx context.Context, s *fabric.Session, cred *entra.Credential
 		return out
 	}
 	add(Check{Name: "Workspace found", OK: true, Detail: w.DisplayName})
-	it, err := s.AgentItem(ctx)
-	if err != nil {
-		add(apiCheck("Data agent found", err, "Check agent.name against the data agents in the workspace."))
+	if !dataOnly && !fabricAgentChecks(ctx, s, w.DisplayName, add) {
 		return out
-	}
-	add(Check{Name: "Data agent found", OK: true, Detail: it.DisplayName})
-	agent, err := s.Agent(ctx)
-	if err == nil {
-		_, _, err = agent.Tool(ctx)
-	}
-	if err != nil {
-		add(Check{Name: "Data agent answers over MCP", Code: "unreachable", Detail: err.Error(),
-			Why: "Only a published data agent can be called. It needs an F2 or higher (or P1 or higher) capacity and the Copilot and data agent tenant settings.",
-			Fix: "Publish the agent in Fabric, then run doctor again."})
-	} else {
-		add(Check{Name: "Data agent answers over MCP", OK: true})
-	}
-	def, err := s.Definition(ctx)
-	switch {
-	case errors.Is(err, fabric.ErrDiscoveryOff):
-		add(Check{Name: "Agent definition readable", OK: true, Detail: "not read: discovery is off, sources are named by hand"})
-	case errors.Is(err, entra.ErrConsentDeclined):
-		add(Check{Name: "Agent definition readable", Warn: true, Detail: "not read: the permission it needs wasn't granted",
-			Fix: "Name the sources by hand in sources:, or set agent.discovery: false so it isn't asked again."})
-	case err != nil && fabric.IsStatus(err, http.StatusForbidden, http.StatusUnauthorized):
-		c := Check{Name: "Agent definition readable", Code: "permission", Detail: err.Error(),
-			Why: "Auto-discovery reads the agent's definition, which needs the Contributor role; without it, list the sources by hand.",
-			Fix: "Ask for Contributor on " + w.DisplayName + ", or add `- model: <semantic model>` and `- tables: <lakehouse>` under sources: in countermark.yaml."}
-		if len(s.S.Models)+len(s.S.Tables) > 0 {
-			c.Warn = true
-			c.Detail = "using the sources listed by hand; example queries can't be read"
-		}
-		add(c)
-	case err != nil:
-		add(apiCheck("Agent definition readable", err, ""))
-	default:
-		ex, skipped := def.ExampleQueries()
-		d := fmt.Sprintf("%d sources, %d example queries", len(def.Sources), len(ex))
-		if skipped > 0 {
-			d += fmt.Sprintf(" (%d in KQL or GQL can't be checked)", skipped)
-		}
-		if !def.Published {
-			d += ", draft only"
-		}
-		add(Check{Name: "Agent definition readable", OK: true, Detail: d})
 	}
 	if _, err := s.Build(ctx); err != nil {
 		var dd *fabric.DefinitionDenied
@@ -403,4 +367,56 @@ func apiCheck(name string, err error, fix string) Check {
 		c.Fix = "Check the setting named above, then run doctor again."
 	}
 	return c
+}
+
+// fabricAgentChecks checks the data agent. It returns false when the rest
+// can't be checked.
+func fabricAgentChecks(ctx context.Context, s *fabric.Session, workspace string, add func(Check)) bool {
+	it, err := s.AgentItem(ctx)
+	if err != nil {
+		add(apiCheck("Data agent found", err, "Check agent.name against the data agents in the workspace."))
+		return false
+	}
+	add(Check{Name: "Data agent found", OK: true, Detail: it.DisplayName})
+	agent, err := s.Agent(ctx)
+	if err == nil {
+		_, _, err = agent.Tool(ctx)
+	}
+	if err != nil {
+		add(Check{Name: "Data agent answers over MCP", Code: "unreachable", Detail: err.Error(),
+			Why: "Only a published data agent can be called. It needs an F2 or higher (or P1 or higher) capacity and the Copilot and data agent tenant settings.",
+			Fix: "Publish the agent in Fabric, then run doctor again."})
+	} else {
+		add(Check{Name: "Data agent answers over MCP", OK: true})
+	}
+	def, err := s.Definition(ctx)
+	switch {
+	case errors.Is(err, fabric.ErrDiscoveryOff):
+		add(Check{Name: "Agent definition readable", OK: true, Detail: "not read: discovery is off, sources are named by hand"})
+	case errors.Is(err, entra.ErrConsentDeclined):
+		add(Check{Name: "Agent definition readable", Warn: true, Detail: "not read: the permission it needs wasn't granted",
+			Fix: "Name the sources by hand in sources:, or set agent.discovery: false so it isn't asked again."})
+	case err != nil && fabric.IsStatus(err, http.StatusForbidden, http.StatusUnauthorized):
+		c := Check{Name: "Agent definition readable", Code: "permission", Detail: err.Error(),
+			Why: "Auto-discovery reads the agent's definition, which needs the Contributor role; without it, list the sources by hand.",
+			Fix: "Ask for Contributor on " + workspace + ", or add `- model: <semantic model>` and `- tables: <lakehouse>` under sources: in countermark.yaml."}
+		if len(s.S.Models)+len(s.S.Tables) > 0 {
+			c.Warn = true
+			c.Detail = "using the sources listed by hand; example queries can't be read"
+		}
+		add(c)
+	case err != nil:
+		add(apiCheck("Agent definition readable", err, ""))
+	default:
+		ex, skipped := def.ExampleQueries()
+		d := fmt.Sprintf("%d sources, %d example queries", len(def.Sources), len(ex))
+		if skipped > 0 {
+			d += fmt.Sprintf(" (%d in KQL or GQL can't be checked)", skipped)
+		}
+		if !def.Published {
+			d += ", draft only"
+		}
+		add(Check{Name: "Agent definition readable", OK: true, Detail: d})
+	}
+	return true
 }

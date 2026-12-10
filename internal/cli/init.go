@@ -29,7 +29,7 @@ var agentChoices = []struct{ Kind, Label, Location string }{
 }
 
 func (a *App) initCmd() *cobra.Command {
-	var kind, name, location, auth string
+	var kind, name, location, auth, engine string
 	var sources []string
 	var yes, force, noDiscovery bool
 	var measures []string
@@ -74,6 +74,10 @@ func (a *App) initCmd() *cobra.Command {
 					Fixes: []ui.Fix{{Label: "Fix", Text: "for example:", Command: "countermark init --yes --agent fabric:SalesAgent --workspace \"Northwind Sales\""}}}}
 			}
 			cfg := &config.Config{Agent: config.Agent{Kind: kind, Name: name, Workspace: location}, Auth: config.Auth{Method: auth}}
+			ownAgent(cfg, location)
+			if engine != "" {
+				cfg.Engine = map[string]map[string]any{engine: {}}
+			}
 			for _, s := range sources {
 				src, err := parseSourceFlag(s)
 				if err != nil {
@@ -122,12 +126,23 @@ func (a *App) initCmd() *cobra.Command {
 	f.StringVar(&name, "name", "", "the agent's name")
 	f.StringVar(&location, "workspace", "", "workspace, space, account or URL, depending on the agent")
 	f.StringSliceVar(&sources, "source", nil, "a source of truth: auto, model, examples, tables or file=PATH (repeat it)")
+	f.StringVar(&engine, "engine", "", "for an agent you built: where right answers come from: powerbi, databricks, snowflake or demo")
 	f.StringVar(&auth, "auth", "user", "user, service-principal, keypair, token, oauth, env, azure-cli or databricks-cli")
 	f.BoolVar(&yes, "yes", false, "ask nothing; use the flags")
 	f.BoolVar(&force, "force", false, "overwrite an existing countermark.yaml")
 	f.BoolVar(&noDiscovery, "no-discovery", false, "Fabric: never read agent or model definitions, so no write permission is asked for")
 	f.StringSliceVar(&measures, "measures", nil, "Fabric: the model's measures, named by hand: Revenue,Orders")
 	return cmd
+}
+
+// ownAgent fills in the settings of an agent you built from --workspace,
+// with the defaults most agents need. Edit them in countermark.yaml.
+func ownAgent(cfg *config.Config, location string) {
+	switch cfg.Agent.Kind {
+	case config.KindHTTP:
+		cfg.Agent.Workspace = ""
+		cfg.Agent.Settings = map[string]any{"url": location, "body": map[string]any{"question": "{{question}}"}, "answer": "$.answer"}
+	}
 }
 
 // splitList splits "a, b,c" into its parts.

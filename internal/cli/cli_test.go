@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"errors"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +17,7 @@ import (
 	"github.com/countermark-dev/countermark/internal/databricks"
 	"github.com/countermark-dev/countermark/internal/databricks/databrickstest"
 	"github.com/countermark-dev/countermark/internal/entra"
+	"github.com/countermark-dev/countermark/internal/exampleagent"
 	"github.com/countermark-dev/countermark/internal/fabric/fabrictest"
 	"github.com/countermark-dev/countermark/internal/platform"
 	"github.com/countermark-dev/countermark/internal/snowflake"
@@ -485,5 +488,52 @@ func TestConfirmAsk(t *testing.T) {
 		if c.code != 0 && !strings.Contains(errb.String(), "run --sample 20") {
 			t.Errorf("no hint to try a sample:\n%s", errb.String())
 		}
+	}
+}
+
+// TestHTTPLoop: init, doctor, gen and run against the example HTTP agent,
+// with right answers from the sample data.
+func TestHTTPLoop(t *testing.T) {
+	t.Chdir(t.TempDir())
+	ex, err := exampleagent.New(context.Background(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(ex.Handler(""))
+	defer srv.Close()
+	r := cm(t, "init", "--yes", "--agent", "http", "--workspace", srv.URL+"/ask", "--engine", "demo", "--source", "auto")
+	if r.code != 0 {
+		t.Fatalf("init: %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	b, _ := os.ReadFile("countermark.yaml")
+	for _, want := range []string{"kind: http", "url: " + srv.URL + "/ask", "question: '{{question}}'", "answer: $.answer", "demo: {}"} {
+		if !strings.Contains(string(b), want) {
+			t.Fatalf("countermark.yaml has no %q:\n%s", want, b)
+		}
+	}
+	// $.answer is the whole object here, so doctor says where to point it.
+	if r = cm(t, "doctor"); r.code == 0 && !strings.Contains(r.out, "Agent answers") {
+		t.Fatalf("doctor: %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	ind := regexp.MustCompile(`(?m)^( *)answer: \$\.answer$`)
+	cfg := ind.ReplaceAllString(string(b), "${1}answer: $$.answer.text\n${1}query: $$.debug.dax\n${1}dialect: dax")
+	if err := os.WriteFile("countermark.yaml", []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r = cm(t, "doctor"); r.code != 0 || !strings.Contains(r.out, "Agent answers") || !strings.Contains(r.out, "engine: demo") {
+		t.Fatalf("doctor: %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	if r = cm(t, "gen", "--max", "40"); r.code != 0 {
+		t.Fatalf("gen: %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	r = cm(t, "run", "--gate", "0", "--json")
+	var got struct {
+		Counts struct{ Pass, Fail, Unclear, Errors int }
+	}
+	if err := json.Unmarshal([]byte(r.out), &got); err != nil {
+		t.Fatalf("%v\n%s\n%s", err, r.out, r.err)
+	}
+	if got.Counts.Pass == 0 || got.Counts.Fail+got.Counts.Unclear == 0 || got.Counts.Errors != 0 {
+		t.Fatalf("the example agent gets some right and some wrong: %+v", got.Counts)
 	}
 }

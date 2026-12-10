@@ -60,6 +60,9 @@ type Agent struct {
 	Name      string         `yaml:"name,omitempty"`
 	Workspace string         `yaml:"workspace,omitempty"`
 	Settings  map[string]any `yaml:",inline"`
+	// DataOnly is set when the platform is opened only to work out right
+	// answers for another agent (an engine: entry). It's never in the file.
+	DataOnly bool `yaml:"-"`
 }
 
 // Source is "auto" or a map with one key, like `file: tests/questions.xlsx`.
@@ -375,7 +378,9 @@ func noSecrets(c *Config) error {
 	walk = func(path string, v any) error {
 		switch t := v.(type) {
 		case string:
-			if secretish.MatchString(strings.TrimSpace(t)) {
+			// ${NAME} references are how secrets should be written, so they
+			// don't count, however long the name.
+			if secretish.MatchString(strings.TrimSpace(envRef.ReplaceAllString(t, ""))) {
 				return lineErr(0, fmt.Sprintf("%s looks like a secret written into the file", path),
 					"put it in an environment variable and write ${NAME} instead")
 			}
@@ -396,6 +401,11 @@ func noSecrets(c *Config) error {
 	}
 	if err := walk("agent", c.Agent.Settings); err != nil {
 		return err
+	}
+	for k, v := range c.Engine {
+		if err := walk("engine."+k, v); err != nil {
+			return err
+		}
 	}
 	return walk("auth", c.Auth.Settings)
 }
