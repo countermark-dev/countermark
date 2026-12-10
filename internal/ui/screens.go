@@ -76,7 +76,7 @@ type Check struct {
 	Why     string
 	Fix     string // text before the command
 	Command string
-	Note    string // what still works
+	Note    string // printed after the summary: what still works, or what it costs
 }
 
 // Doctor is the doctor screen.
@@ -91,6 +91,9 @@ func Doctor(w io.Writer, m Mode, agent string, checks []Check) (ready, warnings,
 		case c.OK:
 			ready++
 			p.Line("%s %s%s", m.Ok(), Pad(c.Name, 40), m.Grey(c.Detail))
+			if c.Note != "" {
+				notes = append(notes, c.Note)
+			}
 		default:
 			sym := m.FailSym()
 			if c.Warn {
@@ -120,8 +123,12 @@ func Doctor(w io.Writer, m Mode, agent string, checks []Check) (ready, warnings,
 		summary += fmt.Sprintf(" · %s", m.Red(plural(problems, "problem")))
 	}
 	p.Line("%s", summary)
+	seen := map[string]bool{}
 	for _, n := range notes {
-		p.Line("%s", n)
+		if !seen[n] {
+			seen[n] = true
+			p.Line("%s", n)
+		}
 	}
 	p.Blank()
 	return
