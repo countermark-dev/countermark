@@ -314,3 +314,17 @@ func TestSealedFile(t *testing.T) {
 		t.Fatal("not deleted")
 	}
 }
+
+func TestAuthErrorSummary(t *testing.T) {
+	for in, want := range map[string]string{
+		"server response error:\n expired_token\n AADSTS70020: The provided value for the input parameter 'device_code' is not valid.": "the sign-in code expired before it was used",
+		"server response error:\n invalid_client\n AADSTS65001: The user or administrator has not consented to use the application.":   "AADSTS65001: The user or administrator has not consented to use the application.",
+		"server response error:\n something went wrong": "server response error: something went wrong",
+		"one line": "one line",
+	} {
+		e := &AuthError{Method: "user", Err: errors.New(in)}
+		if got := e.Error(); got != "sign-in with auth.method user failed: "+want {
+			t.Errorf("%q: got %q", in, got)
+		}
+	}
+}

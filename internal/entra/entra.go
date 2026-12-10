@@ -162,7 +162,36 @@ type AuthError struct {
 }
 
 func (e *AuthError) Error() string {
-	return fmt.Sprintf("sign-in with auth.method %s failed: %s", e.Method, firstLine(e.Err.Error()))
+	return fmt.Sprintf("sign-in with auth.method %s failed: %s", e.Method, summary(e.Err.Error()))
+}
+
+// summary picks the useful part of a sign-in error. MSAL's errors start
+// with a header like "server response error:" and put the reason below it.
+func summary(s string) string {
+	if strings.Contains(s, "expired_token") || strings.Contains(s, "AADSTS70020") {
+		return "the sign-in code expired before it was used"
+	}
+	if strings.Contains(s, "authorization_declined") || strings.Contains(s, "AADSTS70016") {
+		return "the sign-in was declined"
+	}
+	var lines []string
+	for _, l := range strings.Split(s, "\n") {
+		if l = strings.TrimSpace(l); l != "" && !strings.HasPrefix(l, "---") {
+			lines = append(lines, l)
+		}
+	}
+	for _, l := range lines {
+		if strings.Contains(l, "AADSTS") {
+			return l
+		}
+	}
+	if len(lines) == 0 {
+		return strings.TrimSpace(s)
+	}
+	if strings.HasSuffix(lines[0], ":") && len(lines) > 1 {
+		return lines[0] + " " + lines[1]
+	}
+	return lines[0]
 }
 
 func (e *AuthError) Unwrap() error { return e.Err }
