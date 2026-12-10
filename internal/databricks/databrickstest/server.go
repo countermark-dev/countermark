@@ -61,6 +61,8 @@ type Server struct {
 	Throttle atomic.Int32
 	// RateLimit makes this many Genie questions fail as rate limited.
 	RateLimit atomic.Int32
+	// DenyDelete answers conversation deletes with 403.
+	DenyDelete atomic.Bool
 	// Values overrides the hashed answer for a statement (whitespace collapsed).
 	Values map[string]float64
 
@@ -146,6 +148,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	case reResult.MatchString(p):
 		s.queryResult(w, reResult.FindStringSubmatch(p)[3])
 	case reConv.MatchString(p) && r.Method == http.MethodDelete:
+		if s.DenyDelete.Load() {
+			apiError(w, 403, "PERMISSION_DENIED", "You can't delete this conversation.")
+			return
+		}
 		s.mu.Lock()
 		s.Deleted++
 		s.mu.Unlock()
