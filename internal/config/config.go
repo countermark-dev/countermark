@@ -28,16 +28,17 @@ var Schema []byte
 
 // Agent kinds.
 const (
-	KindFabric = "fabric"
-	KindGenie  = "genie"
-	KindCortex = "cortex"
-	KindHTTP   = "http"
-	KindMCP    = "mcp"
-	KindDemo   = "demo"
+	KindFabric  = "fabric"
+	KindGenie   = "genie"
+	KindCortex  = "cortex"
+	KindHTTP    = "http"
+	KindMCP     = "mcp"
+	KindFoundry = "foundry"
+	KindDemo    = "demo"
 )
 
 // Kinds lists every agent kind in the order people see them.
-var Kinds = []string{KindFabric, KindGenie, KindCortex, KindHTTP, KindMCP, KindDemo}
+var Kinds = []string{KindFabric, KindGenie, KindCortex, KindFoundry, KindHTTP, KindMCP, KindDemo}
 
 // Config is countermark.yaml.
 type Config struct {

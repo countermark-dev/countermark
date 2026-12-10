@@ -27,6 +27,9 @@ import (
 const (
 	ScopeFabric  = "https://api.fabric.microsoft.com/.default"
 	ScopePowerBI = "https://analysis.windows.net/powerbi/api/.default"
+	// ScopeFoundry is for Microsoft Foundry project endpoints. The Foundry
+	// REST reference (read 2026-12-10) names https://ai.azure.com/.default.
+	ScopeFoundry = "https://ai.azure.com/.default"
 )
 
 // Write scopes. Countermark only reads, but Microsoft's API for reading an

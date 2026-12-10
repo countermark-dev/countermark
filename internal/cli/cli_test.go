@@ -19,6 +19,7 @@ import (
 	"github.com/countermark-dev/countermark/internal/entra"
 	"github.com/countermark-dev/countermark/internal/exampleagent"
 	"github.com/countermark-dev/countermark/internal/fabric/fabrictest"
+	"github.com/countermark-dev/countermark/internal/foundry/foundrytest"
 	"github.com/countermark-dev/countermark/internal/platform"
 	"github.com/countermark-dev/countermark/internal/snowflake"
 	"github.com/countermark-dev/countermark/internal/snowflake/snowflaketest"
@@ -553,5 +554,37 @@ func TestInitMCP(t *testing.T) {
 	b, _ = os.ReadFile("countermark.yaml")
 	if !strings.Contains(string(b), "server: http://127.0.0.1:3333/mcp") {
 		t.Fatalf("countermark.yaml:\n%s", b)
+	}
+}
+
+// TestFoundryLoop: init, doctor, gen and run against a fake Foundry prompt
+// agent, with right answers from the sample data.
+func TestFoundryLoop(t *testing.T) {
+	t.Chdir(t.TempDir())
+	f := foundrytest.New(t)
+	old := platform.FoundryEnv
+	platform.FoundryEnv.Tokens = entra.Static(foundrytest.Token)
+	platform.FoundryEnv.HTTP = f.Client()
+	t.Cleanup(func() { platform.FoundryEnv = old })
+	r := cm(t, "init", "--yes", "--agent", "foundry:"+foundrytest.Agent, "--endpoint", f.URL, "--engine", "demo", "--source", "auto")
+	if r.code != 0 {
+		t.Fatalf("init: %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	b, _ := os.ReadFile("countermark.yaml")
+	if !strings.Contains(string(b), "endpoint: "+f.URL) || !strings.Contains(string(b), "name: "+foundrytest.Agent) {
+		t.Fatalf("countermark.yaml:\n%s", b)
+	}
+	if r = cm(t, "doctor"); r.code != 0 || !strings.Contains(r.out, "Model deployment gpt-main") || !strings.Contains(r.out, "Fabric IQ") {
+		t.Fatalf("doctor: %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	if r = cm(t, "gen", "--max", "30"); r.code != 0 {
+		t.Fatalf("gen: %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	n := len(f.Asked)
+	if r = cm(t, "run", "--sample", "5", "--gate", "0"); r.code != 0 || len(f.Asked)-n != 5 {
+		t.Fatalf("run: %d, asked %d\n%s\n%s", r.code, len(f.Asked)-n, r.out, r.err)
+	}
+	if r := cm(t, "init", "--yes", "--force", "--agent", "http", "--endpoint", f.URL); r.code != ExitConfig {
+		t.Fatalf("--endpoint with http: %d", r.code)
 	}
 }

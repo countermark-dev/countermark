@@ -23,13 +23,14 @@ var agentChoices = []struct{ Kind, Label, Location string }{
 	{config.KindFabric, "Fabric data agent", "Workspace"},
 	{config.KindGenie, "Databricks Genie space", "Workspace URL"},
 	{config.KindCortex, "Snowflake Cortex Analyst", "Account"},
+	{config.KindFoundry, "Microsoft Foundry agent", "Project endpoint"},
 	{config.KindHTTP, "Your own agent (HTTP)", "URL"},
 	{config.KindMCP, "MCP agent", "Command or URL"},
 	{config.KindDemo, "Sample agent (no account needed)", ""},
 }
 
 func (a *App) initCmd() *cobra.Command {
-	var kind, name, location, auth, engine string
+	var kind, name, location, auth, engine, endpoint string
 	var sources []string
 	var yes, force, noDiscovery bool
 	var measures []string
@@ -74,6 +75,14 @@ func (a *App) initCmd() *cobra.Command {
 					Fixes: []ui.Fix{{Label: "Fix", Text: "for example:", Command: "countermark init --yes --agent fabric:SalesAgent --workspace \"Northwind Sales\""}}}}
 			}
 			cfg := &config.Config{Agent: config.Agent{Kind: kind, Name: name, Workspace: location}, Auth: config.Auth{Method: auth}}
+			if endpoint != "" {
+				if kind != config.KindFoundry {
+					return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{What: "--endpoint is for Foundry agents",
+						Fixes: []ui.Fix{{Label: "Fix", Text: "use --workspace for the URL or command of other agents"}}}}
+				}
+				location = endpoint
+				cfg.Agent.Workspace = endpoint
+			}
 			ownAgent(cfg, location)
 			if engine != "" {
 				cfg.Engine = map[string]map[string]any{engine: {}}
@@ -122,10 +131,11 @@ func (a *App) initCmd() *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&kind, "agent", "", "fabric, genie, cortex, http, mcp or demo, with the name after a colon: fabric:SalesAgent")
+	f.StringVar(&kind, "agent", "", "fabric, genie, cortex, foundry, http, mcp or demo, with the name after a colon: fabric:SalesAgent")
 	f.StringVar(&name, "name", "", "the agent's name")
 	f.StringVar(&location, "workspace", "", "workspace, space, account or URL, depending on the agent")
 	f.StringSliceVar(&sources, "source", nil, "a source of truth: auto, model, examples, tables or file=PATH (repeat it)")
+	f.StringVar(&endpoint, "endpoint", "", "Foundry: the project endpoint, https://<resource>.services.ai.azure.com/api/projects/<project>")
 	f.StringVar(&engine, "engine", "", "for an agent you built: where right answers come from: powerbi, databricks, snowflake or demo")
 	f.StringVar(&auth, "auth", "user", "user, service-principal, keypair, token, oauth, env, azure-cli or databricks-cli")
 	f.BoolVar(&yes, "yes", false, "ask nothing; use the flags")
@@ -142,6 +152,9 @@ func ownAgent(cfg *config.Config, location string) {
 	case config.KindHTTP:
 		cfg.Agent.Workspace = ""
 		cfg.Agent.Settings = map[string]any{"url": location, "body": map[string]any{"question": "{{question}}"}, "answer": "$.answer"}
+	case config.KindFoundry:
+		cfg.Agent.Workspace = ""
+		cfg.Agent.Settings = map[string]any{"endpoint": location}
 	case config.KindMCP:
 		cfg.Agent.Workspace = ""
 		if strings.HasPrefix(location, "http://") || strings.HasPrefix(location, "https://") {
