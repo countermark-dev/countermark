@@ -279,7 +279,13 @@ func TestFoundryLive(t *testing.T) {
 	if app := os.Getenv("CM_FOUNDRY_APPLICATION"); app != "" {
 		agent = fmt.Sprintf("  application: %q\n", app)
 	}
-	cfg := parseConfig(t, "version: 1\nagent:\n  kind: foundry\n"+agent+"sources: [auto]\nengine: {demo: {}}\nauth:\n  method: env\n")
+	// CM_FOUNDRY_AUTH picks the sign-in: env (the default, for CI), user
+	// for a browser sign-in, or azure-cli.
+	method := os.Getenv("CM_FOUNDRY_AUTH")
+	if method == "" {
+		method = "env"
+	}
+	cfg := parseConfig(t, "version: 1\nagent:\n  kind: foundry\n"+agent+"sources: [auto]\nengine: {demo: {}}\nauth:\n  method: "+method+"\n")
 	ctx := context.Background()
 	conn, err := Open(ctx, cfg)
 	if err != nil {
