@@ -23,8 +23,15 @@ func init() {
 
 func openDemo(ctx context.Context, cfg *config.Config) (*Conn, error) {
 	size := demo.Quick
+	if cfg.Agent.DataOnly {
+		// engine: demo is for trying an agent you built, like the example
+		// agents in testdata/, which know the full sample's questions.
+		size = demo.Full
+	}
 	switch strings.ToLower(cfg.Agent.String("size")) {
-	case "", "quick":
+	case "":
+	case "quick":
+		size = demo.Quick
 	case "full":
 		size = demo.Full
 	default:
@@ -38,6 +45,9 @@ func openDemo(ctx context.Context, cfg *config.Config) (*Conn, error) {
 		Options: func(o *model.GenOptions) {
 			d := demo.Options(size)
 			o.Plan, o.Now = d.Plan, d.Now
+			if cfg.Agent.DataOnly {
+				o.Seed, o.Phrasings = d.Seed, d.Phrasings
+			}
 		},
 		Agent: func(ctx context.Context, tests []model.Test) (model.AgentClient, error) {
 			return demo.NewAgent(tests, demo.Plan(tests, size.Mistakes, demo.Headline), fixed), nil

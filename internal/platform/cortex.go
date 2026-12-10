@@ -82,6 +82,13 @@ func cortexSettings(cfg *config.Config) (snowflake.Settings, []model.TruthSource
 			return s, nil, &config.Error{What: fmt.Sprintf("a Cortex Analyst agent can't use a %s source", src.Kind), Fix: "use auto, semantic_view:, tables: or file:"}
 		}
 	}
+	if cfg.Agent.DataOnly {
+		if s.Auto {
+			return s, nil, &config.Error{What: "auto reads Cortex Analyst's semantic view, and this agent isn't Cortex Analyst",
+				Fix: "name the sources: - semantic_view: DB.SCHEMA.VIEW or - tables: DB.SCHEMA"}
+		}
+		return s, files, nil
+	}
 	if name == "" {
 		return s, nil, &config.Error{What: "agent.name is missing", Fix: "set it to the semantic view Cortex Analyst answers from, like SALES.PUBLIC.ORDERS_SV, or a model file on a stage, like @SALES.PUBLIC.MODELS/orders.yaml"}
 	}
@@ -209,11 +216,13 @@ func openCortex(ctx context.Context, cfg *config.Config) (*Conn, error) {
 			return s.Agent(), nil
 		},
 		Explain: s.Explain,
-		Doctor:  func(ctx context.Context) []Check { return cortexDoctor(ctx, s, cfg.Auth.Method, tokens) },
+		Doctor: func(ctx context.Context) []Check {
+			return cortexDoctor(ctx, s, cfg.Auth.Method, tokens, cfg.Agent.DataOnly)
+		},
 	}, nil
 }
 
-func cortexDoctor(ctx context.Context, s *snowflake.Session, method string, tokens snowflake.Tokens) []Check {
+func cortexDoctor(ctx context.Context, s *snowflake.Session, method string, tokens snowflake.Tokens, dataOnly bool) []Check {
 	var out []Check
 	add := func(c Check) { out = append(out, c) }
 	if _, _, err := tokens.Token(ctx); err != nil {
@@ -243,16 +252,18 @@ func cortexDoctor(ctx context.Context, s *snowflake.Session, method string, toke
 	}
 	add(Check{Name: "Warehouse", OK: true, Detail: cell(2)})
 
-	role, err := s.C.Execute(ctx, "SELECT IS_DATABASE_ROLE_IN_SESSION('SNOWFLAKE.CORTEX_USER') AS a, IS_DATABASE_ROLE_IN_SESSION('SNOWFLAKE.CORTEX_ANALYST_USER') AS b")
-	grant := "Ask an admin to run: GRANT DATABASE ROLE SNOWFLAKE.CORTEX_ANALYST_USER TO ROLE " + firstSet(cell(1), "<role>")
-	switch {
-	case err != nil:
-		add(Check{Name: "Cortex Analyst allowed", Warn: true, Detail: "can't check: " + err.Error(), Note: CortexCostNote})
-	case len(role.Rows) == 1 && len(role.Rows[0]) == 2 && (role.Rows[0][0].Text == "true" || role.Rows[0][1].Text == "true"):
-		add(Check{Name: "Cortex Analyst allowed", OK: true, Detail: "the role has a Cortex database role", Note: CortexCostNote})
-	default:
-		add(Check{Name: "Cortex Analyst allowed", Code: "permission", Detail: "the role has neither SNOWFLAKE.CORTEX_USER nor SNOWFLAKE.CORTEX_ANALYST_USER",
-			Why: "Cortex Analyst answers only roles with one of them.", Fix: grant})
+	if !dataOnly {
+		role, err := s.C.Execute(ctx, "SELECT IS_DATABASE_ROLE_IN_SESSION('SNOWFLAKE.CORTEX_USER') AS a, IS_DATABASE_ROLE_IN_SESSION('SNOWFLAKE.CORTEX_ANALYST_USER') AS b")
+		grant := "Ask an admin to run: GRANT DATABASE ROLE SNOWFLAKE.CORTEX_ANALYST_USER TO ROLE " + firstSet(cell(1), "<role>")
+		switch {
+		case err != nil:
+			add(Check{Name: "Cortex Analyst allowed", Warn: true, Detail: "can't check: " + err.Error(), Note: CortexCostNote})
+		case len(role.Rows) == 1 && len(role.Rows[0]) == 2 && (role.Rows[0][0].Text == "true" || role.Rows[0][1].Text == "true"):
+			add(Check{Name: "Cortex Analyst allowed", OK: true, Detail: "the role has a Cortex database role", Note: CortexCostNote})
+		default:
+			add(Check{Name: "Cortex Analyst allowed", Code: "permission", Detail: "the role has neither SNOWFLAKE.CORTEX_USER nor SNOWFLAKE.CORTEX_ANALYST_USER",
+				Why: "Cortex Analyst answers only roles with one of them.", Fix: grant})
+		}
 	}
 
 	if f := s.S.Target.File; f != "" {
