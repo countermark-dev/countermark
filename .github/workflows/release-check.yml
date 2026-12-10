@@ -62,11 +62,20 @@ jobs:
       - name: Binary sizes
         run: sh release/check-sizes.sh
 
-      - name: Reproducible
+      - name: Keep the first checksums and empty the Go cache
         run: |
           cp dist/checksums.txt first.txt
           go clean -cache
-          goreleaser release --snapshot --clean --skip=sign,docker
+
+      - name: Snapshot again
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          distribution: goreleaser
+          version: "~> v2"
+          args: release --snapshot --clean --skip=sign,docker
+
+      - name: Reproducible
+        run: |
           diff first.txt dist/checksums.txt
           echo "Two builds, same bytes: $(wc -l < first.txt) files"
 
