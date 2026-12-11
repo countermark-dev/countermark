@@ -1,0 +1,51 @@
+{
+  "about": "Copy of the Countermark Entra app's requiredResourceAccess (az ad app show --id 442b8782-aad0-464a-85e5-f3ec62769dd1), checked 2026-12-11. Update it in the same pull request that changes the app registration. resources maps each resource app to the identifier URIs Countermark's scopes use, from its service principal.",
+  "appId": "442b8782-aad0-464a-85e5-f3ec62769dd1",
+  "requiredResourceAccess": [
+    {
+      "resourceAppId": "022907d3-0f1b-48f7-badc-1ba6abab6d66",
+      "resourceAccess": [
+        { "id": "c39ef2d1-04ce-46dc-8b5f-e9a5c60f0fc9", "type": "Scope" }
+      ]
+    },
+    {
+      "resourceAppId": "00000009-0000-0000-c000-000000000000",
+      "resourceAccess": [
+        { "id": "b2f1b2fa-f35c-407c-979c-a858a808ba85", "type": "Scope" },
+        { "id": "13060bfd-9305-4ec6-8388-8916580f4fa9", "type": "Scope" },
+        { "id": "6f4dd5b6-1369-4aef-a71b-8a734a9e0a20", "type": "Scope" },
+        { "id": "7f33e027-4039-419b-938e-2f8ca153e68e", "type": "Scope" },
+        { "id": "c6756612-6853-4145-a661-90c1d045b2dc", "type": "Scope" }
+      ]
+    },
+    {
+      "resourceAppId": "18a66f5f-dbdf-4c17-9dd7-1634712a9cbe",
+      "resourceAccess": [
+        { "id": "1a7925b5-f871-417a-9b8b-303f9f29fa10", "type": "Scope" }
+      ]
+    }
+  ],
+  "resources": {
+    "022907d3-0f1b-48f7-badc-1ba6abab6d66": {
+      "name": "Azure SQL Database",
+      "uris": ["https://database.windows.net", "https://sql.azuresynapse.net"],
+      "scopes": { "c39ef2d1-04ce-46dc-8b5f-e9a5c60f0fc9": "user_impersonation" }
+    },
+    "00000009-0000-0000-c000-000000000000": {
+      "name": "Power BI Service",
+      "uris": ["https://analysis.windows.net/powerbi/api", "https://api.fabric.microsoft.com"],
+      "scopes": {
+        "b2f1b2fa-f35c-407c-979c-a858a808ba85": "Workspace.Read.All",
+        "13060bfd-9305-4ec6-8388-8916580f4fa9": "Lakehouse.Read.All",
+        "6f4dd5b6-1369-4aef-a71b-8a734a9e0a20": "Warehouse.Read.All",
+        "7f33e027-4039-419b-938e-2f8ca153e68e": "Dataset.Read.All",
+        "c6756612-6853-4145-a661-90c1d045b2dc": "DataAgent.Execute.All"
+      }
+    },
+    "18a66f5f-dbdf-4c17-9dd7-1634712a9cbe": {
+      "name": "Azure Machine Learning Services (Microsoft Foundry)",
+      "uris": ["https://ai.azure.com", "https://ml.azure.com"],
+      "scopes": { "1a7925b5-f871-417a-9b8b-303f9f29fa10": "user_impersonation" }
+    }
+  }
+}
