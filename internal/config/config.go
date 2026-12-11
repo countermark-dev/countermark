@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -415,6 +416,42 @@ func noSecrets(c *Config) error {
 
 // Path is the file the config came from.
 func (c *Config) Path() string { return c.path }
+
+// MissingEnv lists, in order, the environment variables that the agent and
+// auth settings name with ${NAME} but that aren't set. Engine settings are
+// left out: only gen and the refresh of relative tests read them, and they
+// report their own.
+func (c *Config) MissingEnv() []string {
+	seen := map[string]bool{}
+	var walk func(v any)
+	walk = func(v any) {
+		switch t := v.(type) {
+		case string:
+			for _, m := range envRef.FindAllStringSubmatch(t, -1) {
+				if _, ok := os.LookupEnv(m[1]); !ok {
+					seen[m[1]] = true
+				}
+			}
+		case map[string]any:
+			for _, vv := range t {
+				walk(vv)
+			}
+		case []any:
+			for _, vv := range t {
+				walk(vv)
+			}
+		}
+	}
+	walk(c.Agent.Workspace)
+	walk(c.Agent.Settings)
+	walk(c.Auth.Settings)
+	out := make([]string, 0, len(seen))
+	for k := range seen {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
 
 // Expand replaces ${NAME} with the environment variable NAME. Missing variables are an error.
 func Expand(s string) (string, error) {

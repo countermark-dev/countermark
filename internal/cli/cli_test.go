@@ -414,6 +414,45 @@ func TestCortexLoop(t *testing.T) {
 	}
 }
 
+// A secret the config names but CI didn't pass in stops the run before any
+// question, as a config problem, not as a score of 0 below the gate.
+func TestRunMissingSecret(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if r := cm(t, "init", "--yes", "--agent", "demo"); r.code != 0 {
+		t.Fatalf("init: %d %s", r.code, r.err)
+	}
+	if r := cm(t, "gen"); r.code != 0 {
+		t.Fatalf("gen: %d %s", r.code, r.err)
+	}
+	b, err := os.ReadFile("countermark.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := strings.Replace(string(b), "kind: demo", "kind: demo\n  api_key: ${CM_TEST_KEY_NOT_SET}", 1)
+	if s == string(b) {
+		t.Fatalf("no kind: demo in\n%s", b)
+	}
+	if err := os.WriteFile("countermark.yaml", []byte(s), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := cm(t, "run", "--json")
+	if r.code != ExitConfig {
+		t.Fatalf("run: %d, want %d\n%s", r.code, ExitConfig, r.err)
+	}
+	for _, want := range []string{"Environment variable CM_TEST_KEY_NOT_SET isn't set", "Nothing was asked"} {
+		if !strings.Contains(r.err, want) {
+			t.Errorf("stderr has no %q:\n%s", want, r.err)
+		}
+	}
+	if runs, _ := filepath.Glob(filepath.Join(RunsDir, "*.json")); len(runs) != 0 {
+		t.Errorf("a run was saved: %v", runs)
+	}
+	t.Setenv("CM_TEST_KEY_NOT_SET", "x")
+	if r := cm(t, "run", "--gate", "0"); r.code != 0 {
+		t.Errorf("run with the variable set: %d\n%s", r.code, r.err)
+	}
+}
+
 func TestRunSample(t *testing.T) {
 	t.Chdir(t.TempDir())
 	if r := cm(t, "init", "--yes", "--agent", "demo"); r.code != 0 {

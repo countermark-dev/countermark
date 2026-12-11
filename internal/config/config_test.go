@@ -170,6 +170,23 @@ func TestExpand(t *testing.T) {
 	}
 }
 
+func TestMissingEnv(t *testing.T) {
+	t.Setenv("CM_TEST_SET", "x")
+	c := &Config{
+		Agent: Agent{Kind: "http", Workspace: "${CM_TEST_WS_MISSING}", Settings: map[string]any{
+			"url":     "https://example.com/${CM_TEST_SET}",
+			"headers": map[string]any{"Authorization": "Bearer ${CM_TEST_KEY_MISSING}"},
+			"list":    []any{"${CM_TEST_KEY_MISSING}"},
+		}},
+		Auth:   Auth{Settings: map[string]any{"secret": "${CM_TEST_AUTH_MISSING}"}},
+		Engine: map[string]map[string]any{"powerbi": {"workspace": "${CM_TEST_ENGINE_MISSING}"}},
+	}
+	got := strings.Join(c.MissingEnv(), ",")
+	if want := "CM_TEST_AUTH_MISSING,CM_TEST_KEY_MISSING,CM_TEST_WS_MISSING"; got != want {
+		t.Errorf("MissingEnv = %s, want %s", got, want)
+	}
+}
+
 // Every key the code reads must be in the published schema.
 func TestSchemaCoversConfig(t *testing.T) {
 	var s struct {

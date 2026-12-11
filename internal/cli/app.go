@@ -217,6 +217,17 @@ func (a *App) loadConfig() (*config.Config, error) {
 // connect opens the platform in the config.
 func (a *App) connect(ctx context.Context, cfg *config.Config) (*platform.Conn, error) {
 	a.event.Platform = cfg.Agent.Kind
+	if missing := cfg.MissingEnv(); len(missing) > 0 {
+		what, it := "Environment variable "+missing[0]+" isn't set", "it"
+		if len(missing) > 1 {
+			what, it = "Environment variables "+strings.Join(missing, ", ")+" aren't set", "them"
+		}
+		return nil, &ExitError{Code: ExitConfig, ErrCode: "config", Err: errors.New(what), Problem: &ui.Problem{
+			What:  what,
+			Why:   []string{cfg.Path() + " uses " + refs(missing) + " to reach the agent. Nothing was asked."},
+			Fixes: []ui.Fix{{Label: "Fix", Text: "set " + it + " in this shell, or in CI pass " + it + " in from a secret."}},
+		}}
+	}
 	c, err := platform.Open(ctx, cfg)
 	if err == nil {
 		return c, nil
@@ -243,6 +254,15 @@ func (a *App) connect(ctx context.Context, cfg *config.Config) (*platform.Conn, 
 		Why:   []string{capital(err.Error())},
 		Fixes: []ui.Fix{{Label: "Fix", Text: "check every connection and permission:", Command: "countermark doctor"}},
 	}}
+}
+
+// refs writes names as ${A}, ${B}.
+func refs(names []string) string {
+	out := make([]string, len(names))
+	for i, n := range names {
+		out[i] = "${" + n + "}"
+	}
+	return strings.Join(out, ", ")
 }
 
 // sources finds the platform's sources, which may need the network.
