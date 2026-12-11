@@ -92,8 +92,13 @@ func fabricCredential(cfg *config.Config) (*entra.Credential, error) {
 	}
 	o.Prompt = func(msg string) { fmt.Fprintln(os.Stderr, msg) }
 	o.Consent = askConsent
+	o.DeviceCode = DeviceCode
 	return entra.New(o)
 }
+
+// DeviceCode makes Microsoft sign-in use a device code instead of the
+// browser. The CLI sets it from --device-code.
+var DeviceCode bool
 
 // ConsentAsk shows why a write permission is needed and says whether to go
 // on. The CLI sets it when it can ask; nil shows the message and goes on.
@@ -348,15 +353,16 @@ func signInFix(method string) string {
 	case "azure-cli":
 		return "Sign in first: az login"
 	}
-	return "Run the command again and finish the sign-in in your browser."
+	return "Run the command again and finish signing in. On a machine with no browser, add --device-code."
 }
 
 func apiCheck(name string, err error, fix string) Check {
 	c := Check{Name: name, Detail: err.Error(), Fix: fix, Code: "unreachable"}
 	var nf *fabric.NotFound
 	var ae *entra.AuthError
+	var te *entra.TimeoutError
 	switch {
-	case errors.As(err, &ae):
+	case errors.As(err, &ae), errors.As(err, &te):
 		c.Code = "auth"
 	case errors.As(err, &nf):
 		c.Code = "config"
