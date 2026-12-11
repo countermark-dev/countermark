@@ -277,15 +277,15 @@ func (u *UserOAuth) signIn(ctx context.Context, host string) (*tokenAnswer, erro
 	}
 	defer func() { _ = srv.Close() }()
 
-	if u.Prompt != nil {
-		u.Prompt("Sign in to " + host + " in your browser. If it doesn't open, go to:\n  " + auth)
-	}
-	if u.Open != nil {
-		_ = u.Open(auth)
-	}
 	wait := u.Wait
 	if wait == 0 {
 		wait = 5 * time.Minute
+	}
+	if u.Prompt != nil {
+		u.Prompt("Sign in to " + host + " in your browser. Finish within " + entra.Duration(wait) + ". If it doesn't open, go to:\n  " + auth)
+	}
+	if u.Open != nil {
+		_ = u.Open(auth)
 	}
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
@@ -294,7 +294,7 @@ func (u *UserOAuth) signIn(ctx context.Context, host string) (*tokenAnswer, erro
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	case <-timer.C:
-		return nil, errors.New("the browser sign-in didn't finish in time")
+		return nil, &entra.TimeoutError{After: wait}
 	case res = <-done:
 	}
 	if res.err != nil {

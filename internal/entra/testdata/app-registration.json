@@ -1,6 +1,7 @@
 {
-  "about": "Copy of the Countermark Entra app's requiredResourceAccess (az ad app show --id 442b8782-aad0-464a-85e5-f3ec62769dd1), checked 2026-12-11. Update it in the same pull request that changes the app registration. resources maps each resource app to the identifier URIs Countermark's scopes use, from its service principal.",
+  "about": "Copy of the Countermark Entra app's requiredResourceAccess and public client redirect URIs (az ad app show --id 442b8782-aad0-464a-85e5-f3ec62769dd1), checked 2026-12-11. Update it in the same pull request that changes the app registration. resources maps each resource app to the identifier URIs Countermark's scopes use, from its service principal.",
   "appId": "442b8782-aad0-464a-85e5-f3ec62769dd1",
+  "publicClient": { "redirectUris": ["http://localhost"] },
   "requiredResourceAccess": [
     {
       "resourceAppId": "022907d3-0f1b-48f7-badc-1ba6abab6d66",

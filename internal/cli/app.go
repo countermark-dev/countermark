@@ -50,6 +50,7 @@ type App struct {
 	NoColor    bool
 	Debug      string // "", "redacted" or "full"
 	Quiet      bool
+	DeviceCode bool
 
 	// Mode overrides terminal detection, for tests.
 	Mode *ui.Mode

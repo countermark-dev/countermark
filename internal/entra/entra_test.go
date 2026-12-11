@@ -129,6 +129,10 @@ type fakeEntra struct {
 	srv      *httptest.Server
 	deviceN  atomic.Int32
 	refreshN atomic.Int32
+	// pending keeps device code sign-in waiting, as if no one signed in.
+	pending atomic.Bool
+	// verifier is the PKCE code verifier sent with the last auth code.
+	verifier atomic.Value
 }
 
 func newFakeEntra(t *testing.T) *fakeEntra {
@@ -155,8 +159,17 @@ func newFakeEntra(t *testing.T) *fakeEntra {
 	})
 	mux.HandleFunc("/tid1/oauth2/v2.0/token", func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
-		if r.Form.Get("grant_type") == "refresh_token" {
+		switch r.Form.Get("grant_type") {
+		case "refresh_token":
 			f.refreshN.Add(1)
+		case "authorization_code":
+			f.verifier.Store(r.Form.Get("code_verifier"))
+		case "urn:ietf:params:oauth:grant-type:device_code", "device_code":
+			if f.pending.Load() {
+				w.WriteHeader(http.StatusBadRequest)
+				_ = json.NewEncoder(w).Encode(map[string]any{"error": "authorization_pending", "error_description": "AADSTS70016: OAuth 2.0 device flow error. Authorization is pending."})
+				return
+			}
 		}
 		claims, _ := json.Marshal(map[string]any{"aud": DefaultClientID, "iss": base + "/v2.0", "oid": "oid-1", "tid": "tid1",
 			"preferred_username": "person@example.com", "sub": "s", "iat": time.Now().Unix(), "exp": time.Now().Add(time.Hour).Unix()})
@@ -177,7 +190,7 @@ func TestDeviceCodeThenCache(t *testing.T) {
 	ring := &memRing{}
 	var prompts []string
 	opts := Options{Method: "user", TenantID: "tid1", Authority: f.srv.URL, HTTP: f.srv.Client(), CacheDir: dir, Keyring: ring,
-		Prompt: func(m string) { prompts = append(prompts, m) }}
+		Prompt: func(m string) { prompts = append(prompts, m) }, DeviceCode: true}
 	c, err := New(opts)
 	if err != nil {
 		t.Fatal(err)
@@ -259,7 +272,7 @@ func TestWriteScopeAsksFirst(t *testing.T) {
 	var asked []string
 	decline := true
 	opts := Options{Method: "user", TenantID: "tid1", Authority: f.srv.URL, HTTP: f.srv.Client(), Keyring: &memRing{},
-		Prompt: func(string) {},
+		Prompt: func(string) {}, DeviceCode: true,
 		Consent: func(scope string) error {
 			asked = append(asked, scope)
 			if decline {

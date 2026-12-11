@@ -32,6 +32,9 @@ var notThisApp = map[string]string{
 }
 
 type registration struct {
+	PublicClient struct {
+		RedirectURIs []string `json:"redirectUris"`
+	} `json:"publicClient"`
 	RequiredResourceAccess []struct {
 		ResourceAppID  string `json:"resourceAppId"`
 		ResourceAccess []struct {
@@ -141,4 +144,32 @@ func TestScopesAreInTheAppRegistration(t *testing.T) {
 			t.Errorf("%s is listed as not used with this app, but the code no longer asks for it: remove it from notThisApp", s)
 		}
 	}
+}
+
+// TestRedirectIsInTheAppRegistration: the browser sign-in sends the code
+// back to http://localhost on a free port. Entra ignores the port for
+// localhost, but the address must be a public client redirect on the app.
+func TestRedirectIsInTheAppRegistration(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("testdata", "app-registration.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reg registration
+	if err := json.Unmarshal(b, &reg); err != nil {
+		t.Fatal(err)
+	}
+	src, err := os.ReadFile("browser.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`WithRedirectURI\("([^"]+)"\)`).FindSubmatch(src)
+	if m == nil {
+		t.Fatal("no redirect URI in browser.go")
+	}
+	for _, r := range reg.PublicClient.RedirectURIs {
+		if r == string(m[1]) {
+			return
+		}
+	}
+	t.Fatalf("%s isn't a public client redirect URI on the app registration (%v)", m[1], reg.PublicClient.RedirectURIs)
 }

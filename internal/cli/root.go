@@ -47,6 +47,7 @@ func (a *App) root() *cobra.Command {
 			default:
 				platform.DebugLog = a.Err
 			}
+			platform.DeviceCode = a.DeviceCode
 			platform.ConsentAsk = nil
 			if a.mode().Animate && a.Stdin != nil && !a.JSON {
 				platform.ConsentAsk = a.askConsent
@@ -64,6 +65,7 @@ func (a *App) root() *cobra.Command {
 	f.StringVar(&a.Debug, "debug", "", "full errors and HTTP logs, with data values hidden; --debug=full keeps them")
 	f.Lookup("debug").NoOptDefVal = "redacted"
 	f.BoolVar(&a.Quiet, "quiet", false, "only the result line")
+	f.BoolVar(&a.DeviceCode, "device-code", false, "sign in to Microsoft with a code instead of the browser")
 
 	root.SetHelpFunc(func(cmd *cobra.Command, args []string) {
 		if cmd == root {
@@ -102,7 +104,7 @@ func (a *App) commandHelp(cmd *cobra.Command) {
 		}
 	}
 	p.Blank()
-	p.Line("%s", m.Grey("Global flags: --config --json --no-color --debug --quiet"))
+	p.Line("%s", m.Grey("Global flags: --config --json --no-color --debug --quiet --device-code"))
 	p.Blank()
 }
 

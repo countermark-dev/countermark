@@ -2,9 +2,11 @@
 // Fabric SQL endpoints.
 //
 // Service principals, environment credentials and the Azure CLI go through
-// azidentity. People sign in with a device code through MSAL, the library
-// azidentity is built on, so the token cache can live in the OS keychain on
-// every platform Countermark ships for (see tokencache.go).
+// azidentity. People sign in through MSAL, the library azidentity is built
+// on, so the token cache can live in the OS keychain on every platform
+// Countermark ships for (see tokencache.go). The browser sign-in is the
+// default; a device code is used with DeviceCode or when there's no browser
+// (see browser.go).
 package entra
 
 import (
@@ -89,8 +91,17 @@ type Options struct {
 	// CertPath is a PEM or PKCS#12 file for a service principal.
 	CertPath     string
 	CertPassword string
-	// Prompt shows the device code message. It must not block.
+	// Prompt shows sign-in messages: the browser link or the device code.
+	// It must not block.
 	Prompt func(msg string)
+	// DeviceCode signs in with a device code instead of the browser.
+	DeviceCode bool
+	// OpenBrowser opens a URL. Nil means the system browser.
+	OpenBrowser func(url string) error
+	// NoBrowser says why there's no browser, or "". Nil means NoBrowser.
+	NoBrowser func() string
+	// SignInTimeout limits a sign-in. Zero means DefaultSignInTimeout.
+	SignInTimeout time.Duration
 	// CacheDir holds the encrypted token cache. Empty means no cache file.
 	CacheDir string
 	// Keyring stores the cache key. Nil means the OS keychain.
@@ -123,7 +134,8 @@ func (c *Credential) Token(ctx context.Context, scope string) (string, error) {
 		scope = ScopeFabric
 	}
 	t, err := c.cred.GetToken(ctx, policy.TokenRequestOptions{Scopes: []string{scope}})
-	if errors.Is(err, ErrConsentDeclined) {
+	var te *TimeoutError
+	if errors.Is(err, ErrConsentDeclined) || errors.As(err, &te) {
 		return "", err
 	}
 	if err != nil {
@@ -277,14 +289,18 @@ type Static string
 // Token returns the fixed token.
 func (s Static) Token(context.Context, string) (string, error) { return string(s), nil }
 
-// userCred signs a person in with a device code, then reuses the cached account.
+// userCred signs a person in, then reuses the cached account.
 type userCred struct {
-	client   public.Client
-	cache    *tokenCache
-	prompt   func(string)
-	tenant   string
-	clientID string
-	consent  func(string) error
+	client     public.Client
+	cache      *tokenCache
+	prompt     func(string)
+	tenant     string
+	clientID   string
+	consent    func(string) error
+	deviceCode bool
+	open       func(string) error
+	noBrowser  func() string
+	timeout    time.Duration
 
 	mu sync.Mutex
 }
@@ -318,10 +334,21 @@ func newUser(o Options) (*userCred, error) {
 	if prompt == nil {
 		prompt = func(msg string) { fmt.Fprintln(os.Stderr, msg) }
 	}
-	return &userCred{client: c, cache: tc, prompt: prompt, tenant: tenant, clientID: id, consent: o.Consent}, nil
+	u := &userCred{client: c, cache: tc, prompt: prompt, tenant: tenant, clientID: id, consent: o.Consent,
+		deviceCode: o.DeviceCode, open: o.OpenBrowser, noBrowser: o.NoBrowser, timeout: o.SignInTimeout}
+	if u.open == nil {
+		u.open = openURL
+	}
+	if u.noBrowser == nil {
+		u.noBrowser = NoBrowser
+	}
+	if u.timeout <= 0 {
+		u.timeout = DefaultSignInTimeout
+	}
+	return u, nil
 }
 
-// GetToken tries the cached account first and falls back to a device code.
+// GetToken tries the cached account first, then asks the person to sign in.
 // The lock stops parallel questions from starting several sign-ins.
 func (u *userCred) GetToken(ctx context.Context, opts policy.TokenRequestOptions) (azcore.AccessToken, error) {
 	u.mu.Lock()
@@ -341,14 +368,7 @@ func (u *userCred) GetToken(ctx context.Context, opts policy.TokenRequestOptions
 			}
 		}
 	}
-	dc, err := u.client.AcquireTokenByDeviceCode(ctx, opts.Scopes)
-	if err != nil {
-		return azcore.AccessToken{}, err
-	}
-	u.prompt(dc.Result.Message)
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
-	defer cancel()
-	r, err := dc.AuthenticationResult(ctx)
+	r, err := u.interactive(ctx, opts.Scopes)
 	if err != nil {
 		return azcore.AccessToken{}, err
 	}
