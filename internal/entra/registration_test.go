@@ -1,0 +1,144 @@
+package entra
+
+import (
+	"encoding/json"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"testing"
+)
+
+// A person signing in with the Countermark app can only get tokens for
+// resources the app registration lists. A scope for any other resource fails
+// with AADSTS650057 at sign-in, which no fake server catches. This test finds
+// every scope in the code and checks its resource against a copy of the
+// registration in testdata/app-registration.json.
+
+// runtimeScopes are asked for with a resource the server names at run time.
+var runtimeScopes = map[string]string{
+	// The Fabric SQL endpoint names this resource during login (fabric/sql.go).
+	"https://database.windows.net//.default": "Fabric SQL endpoint login",
+}
+
+// notThisApp are scopes Countermark never asks for with its own app.
+var notThisApp = map[string]string{
+	// Azure Databricks: a person signs in through the workspace's own
+	// databricks-cli OAuth client. Entra is used only for service principals
+	// and the Azure CLI, which bring their own app (platform/genie.go).
+	"2ff814a6-3304-4ab8-85cb-cd0e6f879c1d/.default": "Databricks signs people in without the Countermark app",
+}
+
+type registration struct {
+	RequiredResourceAccess []struct {
+		ResourceAppID  string `json:"resourceAppId"`
+		ResourceAccess []struct {
+			ID   string `json:"id"`
+			Type string `json:"type"`
+		} `json:"resourceAccess"`
+	} `json:"requiredResourceAccess"`
+	Resources map[string]struct {
+		Name   string            `json:"name"`
+		URIs   []string          `json:"uris"`
+		Scopes map[string]string `json:"scopes"`
+	} `json:"resources"`
+}
+
+var scopeLiteral = regexp.MustCompile(`"((?:https://[a-z0-9.\-]+(?:/[A-Za-z0-9_\-]+)*|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/(?:\.default|user_impersonation|[A-Z][A-Za-z]*(?:\.[A-Za-z]+)+))"`)
+
+// codeScopes returns every scope string literal in the module's non-test
+// code, with the files it appears in.
+func codeScopes(t *testing.T) map[string][]string {
+	t.Helper()
+	root := filepath.Join("..", "..")
+	found := map[string][]string{}
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			n := d.Name()
+			if p != root && (strings.HasPrefix(n, ".") || n == "testdata" || n == "dist" || n == "node_modules" || strings.HasSuffix(n, "test")) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
+			return nil
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		for _, m := range scopeLiteral.FindAllStringSubmatch(string(b), -1) {
+			found[m[1]] = append(found[m[1]], filepath.ToSlash(p))
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return found
+}
+
+func TestScopesAreInTheAppRegistration(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("testdata", "app-registration.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reg registration
+	if err := json.Unmarshal(b, &reg); err != nil {
+		t.Fatal(err)
+	}
+	// Which registered resource app each URI or app ID belongs to.
+	listed := map[string]bool{}
+	for _, r := range reg.RequiredResourceAccess {
+		for _, a := range r.ResourceAccess {
+			if a.Type != "Scope" {
+				t.Errorf("%s: %s is an application permission; the app asks for delegated scopes only", r.ResourceAppID, a.ID)
+			}
+		}
+		listed[r.ResourceAppID] = true
+	}
+	owner := map[string]string{}
+	for id, res := range reg.Resources {
+		owner[id] = id
+		for _, u := range res.URIs {
+			owner[strings.TrimSuffix(u, "/")] = id
+		}
+	}
+
+	scopes := codeScopes(t)
+	if len(scopes) < 4 {
+		t.Fatalf("found only %d scopes in the code; the search is probably broken: %v", len(scopes), scopes)
+	}
+	for s, why := range runtimeScopes {
+		scopes[s] = append(scopes[s], why)
+	}
+	var names []string
+	for s := range scopes {
+		names = append(names, s)
+	}
+	sort.Strings(names)
+	for _, s := range names {
+		if _, ok := notThisApp[s]; ok {
+			continue
+		}
+		resource := strings.TrimSuffix(s[:strings.LastIndex(s, "/")], "/")
+		app, ok := owner[resource]
+		if !ok {
+			t.Errorf("%s (in %s): resource %s isn't in testdata/app-registration.json. Look up its service principal, add its delegated scope to the Countermark app, then add it here", s, strings.Join(scopes[s], ", "), resource)
+			continue
+		}
+		if !listed[app] {
+			t.Errorf("%s (in %s): %s (%s) isn't in the app's required resource access, so sign-in fails with AADSTS650057", s, strings.Join(scopes[s], ", "), reg.Resources[app].Name, app)
+		}
+	}
+	for s := range notThisApp {
+		if _, ok := scopes[s]; !ok {
+			t.Errorf("%s is listed as not used with this app, but the code no longer asks for it: remove it from notThisApp", s)
+		}
+	}
+}
