@@ -214,7 +214,7 @@ func genieDoctor(ctx context.Context, s *databricks.Session, method string, toke
 		method = "user"
 	}
 	if _, err := tokens.Token(ctx); err != nil {
-		add(Check{Name: "Signed in to Databricks", Code: "auth", Detail: err.Error(), Fix: genieSignInFix(method)})
+		add(Check{Name: "Signed in to Databricks", Code: "auth", Detail: ErrText(err), Fix: genieSignInFix(method)})
 		return out
 	}
 	add(Check{Name: "Signed in to Databricks", OK: true, Detail: "auth.method " + method})
@@ -230,7 +230,7 @@ func genieDoctor(ctx context.Context, s *databricks.Session, method string, toke
 	}
 	wh, err := s.WarehouseID(ctx)
 	if err != nil {
-		add(Check{Name: "SQL warehouse", Code: "config", Detail: err.Error(), Fix: "Set agent.warehouse to a SQL warehouse ID."})
+		add(Check{Name: "SQL warehouse", Code: "config", Detail: ErrText(err), Fix: "Set agent.warehouse to a SQL warehouse ID."})
 		return out
 	}
 	w, err := s.C.Warehouse(ctx, wh)
@@ -292,7 +292,7 @@ func genieSignInFix(method string) string {
 }
 
 func genieAPICheck(name string, err error, permFix string) Check {
-	c := Check{Name: name, Detail: err.Error()}
+	c := Check{Name: name, Detail: ErrText(err)}
 	var se *databricks.SQLError
 	switch {
 	case databricks.Denied(err) || (errors.As(err, &se) && se.PermissionDenied()):

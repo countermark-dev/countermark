@@ -254,7 +254,7 @@ func fabricDoctor(ctx context.Context, s *fabric.Session, cred *entra.Credential
 	// Sign-in.
 	if cred != nil {
 		if _, err := cred.Token(ctx, entra.ScopeFabric); err != nil {
-			c := Check{Name: "Signed in to Microsoft Entra ID", Code: "auth", Detail: err.Error(), Fix: signInFix(cred.Method())}
+			c := Check{Name: "Signed in to Microsoft Entra ID", Code: "auth", Detail: ErrText(err), Fix: signInFix(cred.Method())}
 			if cred.Method() == "user" && entra.AppBlocked(err) && cred.ClientID() == entra.DefaultClientID {
 				c.Why = "Your tenant doesn't allow the Countermark app yet: an admin has to consent to it, or it's blocked."
 				c.Fix = "Ask an admin to consent to Countermark, or sign in through the Azure CLI's app: set auth.client_id: " + entra.FallbackClientID
@@ -305,7 +305,7 @@ func fabricDoctor(ctx context.Context, s *fabric.Session, cred *entra.Credential
 		}
 		_, qerr := m.Engine.Execute(ctx, `EVALUATE ROW("ok", 1)`)
 		if qerr != nil {
-			add(Check{Name: name + " answers DAX queries", Code: "permission", Detail: qerr.Error(),
+			add(Check{Name: name + " answers DAX queries", Code: "permission", Detail: ErrText(qerr),
 				Why: "The executeQueries API needs the tenant setting \"Dataset Execute Queries REST API\" and both Read and Build permission on the model.",
 				Fix: "In the Power BI admin portal, turn on Integration settings > Dataset Execute Queries REST API, and give your account Read and Build on " + m.Name + "."})
 		} else {
@@ -315,7 +315,7 @@ func fabricDoctor(ctx context.Context, s *fabric.Session, cred *entra.Credential
 			ds, err := s.C.Dataset(ctx, m.Workspace, m.ID)
 			switch {
 			case err != nil:
-				add(Check{Name: name + " row-level security", Warn: true, Detail: "can't tell: " + err.Error(),
+				add(Check{Name: name + " row-level security", Warn: true, Detail: "can't tell: " + ErrText(err),
 					Fix: "Service principals also need the tenant setting \"Allow service principals to use Power BI APIs\"."})
 			case ds.HasRLS():
 				add(Check{Name: name + " row-level security", Warn: true, Detail: "the model uses RLS, and executeQueries doesn't support service principals on RLS models",
@@ -357,7 +357,7 @@ func signInFix(method string) string {
 }
 
 func apiCheck(name string, err error, fix string) Check {
-	c := Check{Name: name, Detail: err.Error(), Fix: fix, Code: "unreachable"}
+	c := Check{Name: name, Detail: ErrText(err), Fix: fix, Code: "unreachable"}
 	var nf *fabric.NotFound
 	var ae *entra.AuthError
 	var te *entra.TimeoutError
@@ -389,7 +389,7 @@ func fabricAgentChecks(ctx context.Context, s *fabric.Session, workspace string,
 		_, _, err = agent.Tool(ctx)
 	}
 	if err != nil {
-		add(Check{Name: "Data agent answers over MCP", Code: "unreachable", Detail: err.Error(),
+		add(Check{Name: "Data agent answers over MCP", Code: "unreachable", Detail: ErrText(err),
 			Why: "Only a published data agent can be called. It needs an F2 or higher (or P1 or higher) capacity and the Copilot and data agent tenant settings.",
 			Fix: "Publish the agent in Fabric, then run doctor again."})
 	} else {
@@ -403,7 +403,7 @@ func fabricAgentChecks(ctx context.Context, s *fabric.Session, workspace string,
 		add(Check{Name: "Agent definition readable", Warn: true, Detail: "not read: the permission it needs wasn't granted",
 			Fix: "Name the sources by hand in sources:, or set agent.discovery: false so it isn't asked again."})
 	case err != nil && fabric.IsStatus(err, http.StatusForbidden, http.StatusUnauthorized):
-		c := Check{Name: "Agent definition readable", Code: "permission", Detail: err.Error(),
+		c := Check{Name: "Agent definition readable", Code: "permission", Detail: ErrText(err),
 			Why: "Auto-discovery reads the agent's definition, which needs the Contributor role; without it, list the sources by hand.",
 			Fix: "Ask for Contributor on " + workspace + ", or add `- model: <semantic model>` and `- tables: <lakehouse>` under sources: in countermark.yaml."}
 		if len(s.S.Models)+len(s.S.Tables) > 0 {

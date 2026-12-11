@@ -191,7 +191,7 @@ func cortexDoctor(ctx context.Context, s *snowflake.Session, method string, toke
 	var out []Check
 	add := func(c Check) { out = append(out, c) }
 	if _, _, err := tokens.Token(ctx); err != nil {
-		add(Check{Name: "Signed in to Snowflake", Code: "auth", Detail: err.Error(), Fix: cortexSignInFix(method)})
+		add(Check{Name: "Signed in to Snowflake", Code: "auth", Detail: ErrText(err), Fix: cortexSignInFix(method)})
 		return out
 	}
 	t, err := s.C.Execute(ctx, "SELECT CURRENT_USER() AS u, CURRENT_ROLE() AS r, CURRENT_WAREHOUSE() AS w")
@@ -275,7 +275,7 @@ func cortexSignInFix(method string) string {
 }
 
 func cortexAPICheck(name string, err error, permFix string) Check {
-	c := Check{Name: name, Detail: err.Error()}
+	c := Check{Name: name, Detail: ErrText(err)}
 	var ce *config.Error
 	var nt *snowflake.NothingToTest
 	switch {
@@ -360,7 +360,7 @@ func analystChecks(ctx context.Context, s *snowflake.Session, roleName string, a
 	grant := "Ask an admin to run: GRANT DATABASE ROLE SNOWFLAKE.CORTEX_ANALYST_USER TO ROLE " + roleName
 	switch {
 	case err != nil:
-		add(Check{Name: "Cortex Analyst allowed", Warn: true, Detail: "can't check: " + err.Error(), Note: CortexCostNote})
+		add(Check{Name: "Cortex Analyst allowed", Warn: true, Detail: "can't check: " + ErrText(err), Note: CortexCostNote})
 	case len(role.Rows) == 1 && len(role.Rows[0]) == 2 && (role.Rows[0][0].Text == "true" || role.Rows[0][1].Text == "true"):
 		add(Check{Name: "Cortex Analyst allowed", OK: true, Detail: "the role has a Cortex database role", Note: CortexCostNote})
 	default:
