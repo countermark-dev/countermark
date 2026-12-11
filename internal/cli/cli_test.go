@@ -726,3 +726,28 @@ func TestGenQuestionFileMissingColumn(t *testing.T) {
 		t.Errorf("points at doctor for a file problem:\n%s", r.err)
 	}
 }
+
+// While doctor waits for the agent's answer it says so. In plain mode and
+// CI that's one line on stderr, with no spinner.
+func TestDoctorShowsSlowStep(t *testing.T) {
+	t.Chdir(t.TempDir())
+	f := foundrytest.New(t)
+	old := platform.FoundryEnv
+	platform.FoundryEnv.Tokens = entra.Static(foundrytest.Token)
+	platform.FoundryEnv.HTTP = f.Client()
+	t.Cleanup(func() { platform.FoundryEnv = old })
+	if r := cm(t, "init", "--yes", "--agent", "foundry:"+foundrytest.Agent, "--endpoint", f.URL, "--engine", "demo", "--source", "auto"); r.code != 0 {
+		t.Fatalf("init: %d\n%s", r.code, r.err)
+	}
+	r := cm(t, "doctor")
+	if r.code != 0 {
+		t.Fatalf("doctor: %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	line := "[....] " + platform.AskingNote + "\n"
+	if strings.Count(r.err, line) != 1 || strings.Contains(r.err, "\r") || strings.Contains(r.out, platform.AskingNote) {
+		t.Errorf("stderr:\n%q\nstdout:\n%s", r.err, r.out)
+	}
+	if r := cm(t, "doctor", "--quiet"); strings.Contains(r.err, platform.AskingNote) {
+		t.Errorf("--quiet showed progress: %q", r.err)
+	}
+}
