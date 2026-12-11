@@ -16,6 +16,16 @@ inputs:
       can run the commands its pages show.
     required: false
     default: ''
+  wasm:
+    description: >-
+      Optional. A folder to also write the browser demo into:
+      countermark.wasm (cmd/countermark-web) and the wasm_exec.js that loads it.
+    required: false
+    default: ''
+  version:
+    description: Optional. The version the browser demo's report shows.
+    required: false
+    default: ''
 
 runs:
   using: composite
@@ -30,10 +40,20 @@ runs:
         DO_NOT_TRACK: "1"
         OUT: ${{ inputs.out }}
         BIN: ${{ inputs.binary }}
+        WASM: ${{ inputs.wasm }}
+        VERSION: ${{ inputs.version }}
+        ACTION_REF: ${{ github.action_ref }}
       run: |
         case "$OUT" in /*) ;; *) OUT="$GITHUB_WORKSPACE/$OUT" ;; esac
         go run ./tools/siteref -out "$OUT"
         if [ -n "$BIN" ]; then
           case "$BIN" in /*) ;; *) BIN="$GITHUB_WORKSPACE/$BIN" ;; esac
           go build -o "$BIN" ./cmd/countermark
+        fi
+        if [ -n "$WASM" ]; then
+          case "$WASM" in /*) ;; *) WASM="$GITHUB_WORKSPACE/$WASM" ;; esac
+          mkdir -p "$WASM"
+          V="${VERSION:-0.0.1-${ACTION_REF:-dev}}"
+          GOOS=js GOARCH=wasm go build -trimpath -ldflags "-s -w -X main.version=$V" -o "$WASM/countermark.wasm" ./cmd/countermark-web
+          cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" "$WASM/wasm_exec.js"
         fi
