@@ -3,7 +3,7 @@ name: release-check
 # A snapshot release: every target builds, builds are reproducible,
 # binaries haven't grown more than 15%, the snapshot has no usage data key,
 # the image runs as non-root, and the install scripts work against the
-# snapshot on Linux (Ubuntu, Debian, Alpine), Windows and, on main or by
+# snapshot on Linux (Ubuntu, Debian, Alpine), Windows and, when run by
 # hand, macOS. Nothing is signed or published.
 #
 # It builds everything twice, so pull requests run it only when they touch
@@ -153,10 +153,10 @@ jobs:
           docker run --rm --network host -v "$PWD:/src:ro" -w /src "${{ matrix.image }}" \
             sh -c "$setup && sh install/test/test.sh $VERSION 8765"
 
-  # macOS minutes count ten times, so this runs on main and by hand only.
+  # macOS minutes count ten times, so this runs by hand only.
   install-sh-macos:
     needs: snapshot
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'workflow_dispatch'
     name: install.sh (macos)
     runs-on: macos-15-intel
     steps:

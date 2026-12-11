@@ -12,7 +12,7 @@ Semantic versioning. Before 1.0:
 
 ## Checklist
 
-1. **Main is green.** CI passes on Linux, macOS and Windows.
+1. **Main is green.** CI passes on Linux and Windows. Pushes to main skip macOS to save minutes, so run `ci` and `release-check` by hand on main (Actions, then Run workflow) and check that the macOS jobs pass.
 2. **Changelog.** Move everything under **Unreleased** in `CHANGELOG.md` into a new version heading with today's date. Thank contributors by GitHub handle.
 3. **Docs.** Any new flag or config key is on the docs site.
 4. **Usage data.** If `internal/telemetry/telemetry.go` changed, the Usage data page matches it.
