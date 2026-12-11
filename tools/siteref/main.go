@@ -1,7 +1,8 @@
 // Command siteref writes the facts the website's reference pages are built
 // from: commands and flags, config keys, exit codes, failure causes, the
 // usage data event, every message doctor and the other commands can print,
-// a full demo run with the badge for its score, and the install scripts.
+// a full demo run with the badge for its score, every CLI screen from the
+// golden tests, and the install scripts.
 //
 // The website copies its output at build time and fails CI when its copy
 // differs, so the docs can't drift from the code.
@@ -98,12 +99,38 @@ func write(root, out string) error {
 	if err := demoRun(out); err != nil {
 		return fmt.Errorf("demo run: %w", err)
 	}
+	if err := screens(root, out); err != nil {
+		return err
+	}
 	for _, f := range []string{"install.sh", "install.ps1"} {
 		b, err := os.ReadFile(filepath.Join(root, "install", f))
 		if err != nil {
 			return err
 		}
 		if err := os.WriteFile(filepath.Join(out, f), b, 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// screens copies the golden files of every CLI screen, in colour and plain,
+// for the "Reading the output" page.
+func screens(root, out string) error {
+	dir := filepath.Join(out, "screens")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	files, err := filepath.Glob(filepath.Join(root, "testdata", "golden", "ui", "*.txt"))
+	if err != nil || len(files) == 0 {
+		return fmt.Errorf("no golden screens found: %v", err)
+	}
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(dir, filepath.Base(f)), b, 0o644); err != nil {
 			return err
 		}
 	}
