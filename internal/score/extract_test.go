@@ -115,6 +115,9 @@ var extractCases = []extractCase{
 	{"**$4,812,336.52**", []float64{4812336.52}, false, "$"},
 	{"| Bikes | 4812336.52 |", []float64{4812336.52}, false, ""},
 	{"Revenue: 4 812 336", []float64{4, 812, 336}, false, ""},
+	{"The change was 0.0525.", []float64{0.0525}, false, ""},
+	{"A ratio of 1.2345", []float64{1.2345}, false, ""},
+	{"Revenue was 1,234.5678", []float64{1234.5678}, false, ""},
 }
 
 func TestExtract(t *testing.T) {
