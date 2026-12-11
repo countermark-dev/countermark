@@ -693,3 +693,36 @@ func TestCortexAgentLoop(t *testing.T) {
 		t.Fatalf("run: %d, asked %d\n%s\n%s", r.code, len(f.AgentAsked), r.out, r.err)
 	}
 }
+
+// A question file without an answer column is a problem in the file:
+// exit code 2, and a fix that names the column. It used to be exit code 3
+// with "check every connection and permission".
+func TestGenQuestionFileMissingColumn(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.MkdirAll("tests", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg := "version: 1\nagent:\n  kind: http\n  url: http://127.0.0.1:9/ask\nsources:\n  - file: tests/questions.csv\n"
+	if err := os.WriteFile("countermark.yaml", []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("tests/questions.csv", []byte("question,expected\nHow many?,5\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := cm(t, "gen")
+	if r.code != ExitConfig {
+		t.Fatalf("gen: %d, want %d\n%s", r.code, ExitConfig, r.err)
+	}
+	for _, want := range []string{
+		"Problem in tests/questions.csv",
+		"The first row has no column named answer (found: question, expected).",
+		"Fix: Add a column named answer to the first row.",
+	} {
+		if !strings.Contains(r.err, want) {
+			t.Errorf("stderr has no %q:\n%s", want, r.err)
+		}
+	}
+	if strings.Contains(r.err, "doctor") {
+		t.Errorf("points at doctor for a file problem:\n%s", r.err)
+	}
+}

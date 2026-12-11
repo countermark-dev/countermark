@@ -256,6 +256,20 @@ func (a *App) connect(ctx context.Context, cfg *config.Config) (*platform.Conn, 
 	}}
 }
 
+// fileProblem turns a problem in a file the user wrote into exit code 2,
+// with the file's own fix. It returns nil for any other error.
+func fileProblem(err error) *ExitError {
+	var fe *model.FileError
+	if !errors.As(err, &fe) {
+		return nil
+	}
+	return &ExitError{Code: ExitConfig, ErrCode: "file", Err: err, Problem: &ui.Problem{
+		What:  "Problem in " + fe.Path,
+		Why:   []string{capital(fe.Problem) + "."},
+		Fixes: []ui.Fix{{Label: "Fix", Text: capital(fe.Fix) + "."}},
+	}}
+}
+
 // refs writes names as ${A}, ${B}.
 func refs(names []string) string {
 	out := make([]string, len(names))
@@ -273,6 +287,9 @@ func (a *App) sources(ctx context.Context, cfg *config.Config, conn *platform.Co
 	}
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
+	}
+	if fe := fileProblem(err); fe != nil {
+		return nil, fe
 	}
 	return nil, &ExitError{Code: ExitUnreachable, ErrCode: "unreachable", Err: err, Problem: &ui.Problem{
 		What:  "Can't read the sources of the " + platform.Label(cfg.Agent.Kind),
