@@ -97,10 +97,13 @@ func TestOff(t *testing.T) {
 	if on, why := c.Enabled(); on || !strings.Contains(why, "telemetry off") {
 		t.Errorf("enabled %v: %s", on, why)
 	}
-	nokey := client(t, DefaultEndpoint, nil)
-	nokey.Key = ""
-	if on, _ := nokey.Enabled(); on {
-		t.Error("a build with no key sends to PostHog")
+	for _, ep := range []string{DefaultEndpoint, srv.URL} {
+		nokey := client(t, ep, nil)
+		nokey.Key = ""
+		if on, _ := nokey.Enabled(); on {
+			t.Errorf("a build with no key sends to %s", ep)
+		}
+		Wait(nokey.Send(every()))
 	}
 	if len(f.bodies) != 0 {
 		t.Errorf("%d requests sent while off", len(f.bodies))

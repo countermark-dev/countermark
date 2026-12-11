@@ -26,6 +26,17 @@ import (
 // Repo is where releases come from.
 const Repo = "countermark-dev/countermark"
 
+// CheckTimeout is the longest the lookup of the latest release may take.
+const CheckTimeout = time.Second
+
+// Reasons a lookup of the latest release fails. Each is short enough to
+// print as it is.
+var (
+	ErrNoRelease   = errors.New("no public release was found")
+	ErrRateLimited = errors.New("GitHub's rate limit was reached; try again later")
+	ErrUnreachable = errors.New("GitHub didn't answer in time")
+)
+
 // maxArchive caps a download, so a bad server can't fill the disk.
 const maxArchive = 200 << 20
 
@@ -69,8 +80,12 @@ func ArchiveName(version, goos, arch string) string {
 	return fmt.Sprintf("countermark_%s_%s_%s%s", version, goos, arch, ext)
 }
 
-// Latest returns the newest release.
+// Latest returns the newest release. It gives up after CheckTimeout. A
+// private repo, no network and GitHub's rate limit each give one of the
+// errors above.
 func (u *Updater) Latest(ctx context.Context) (*Release, error) {
+	ctx, cancel := context.WithTimeout(ctx, CheckTimeout)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/repos/%s/releases/latest", u.API, u.Repo), nil)
 	if err != nil {
 		return nil, err
@@ -82,14 +97,25 @@ func (u *Updater) Latest(ctx context.Context) (*Release, error) {
 	}
 	resp, err := u.HTTP.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("can't reach GitHub: %w", err)
+		return nil, ErrUnreachable
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
+	switch {
+	case resp.StatusCode == http.StatusOK:
+	case resp.StatusCode == http.StatusNotFound:
+		// What GitHub says for a private repo, or one with no releases.
+		return nil, ErrNoRelease
+	case resp.StatusCode == http.StatusTooManyRequests,
+		resp.StatusCode == http.StatusForbidden && resp.Header.Get("X-RateLimit-Remaining") == "0":
+		return nil, ErrRateLimited
+	default:
 		return nil, fmt.Errorf("GitHub said %s when asked for the latest release", resp.Status)
 	}
 	var r Release
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&r); err != nil {
+		if ctx.Err() != nil {
+			return nil, ErrUnreachable
+		}
 		return nil, fmt.Errorf("can't read the release from GitHub: %w", err)
 	}
 	if r.Tag == "" {

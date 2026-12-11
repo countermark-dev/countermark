@@ -1,0 +1,208 @@
+name: release-check
+
+# A snapshot release: every target builds, builds are reproducible,
+# binaries haven't grown more than 15%, the snapshot has no usage data key,
+# the image runs as non-root, and the install scripts work against the
+# snapshot on Linux (Ubuntu, Debian, Alpine), Windows and, on main or by
+# hand, macOS. Nothing is signed or published.
+#
+# It builds everything twice, so pull requests run it only when they touch
+# the release itself. Every push to main runs it, which also catches size
+# growth from ordinary code changes.
+
+on:
+  pull_request:
+    paths:
+      - .goreleaser.yaml
+      - release/**
+      - install/**
+      - Dockerfile
+      - go.mod
+      - go.sum
+      - .github/workflows/release-check.yml
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-check-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DO_NOT_TRACK: "1"
+  VERSION: 0.0.1-snapshot
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Snapshot
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          distribution: goreleaser
+          version: "~> v2"
+          args: release --snapshot --clean --skip=sign
+
+      - name: Binary sizes
+        run: sh release/check-sizes.sh
+
+      - name: Keep the first checksums and empty the Go cache
+        run: |
+          cp dist/checksums.txt "$RUNNER_TEMP/first.txt"
+          go clean -cache
+
+      - name: Snapshot again
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          distribution: goreleaser
+          version: "~> v2"
+          args: release --snapshot --clean --skip=sign,docker
+
+      - name: Reproducible
+        run: |
+          diff "$RUNNER_TEMP/first.txt" dist/checksums.txt
+          echo "Two builds, same bytes: $(wc -l < "$RUNNER_TEMP/first.txt") files"
+
+      - name: No usage data key in a snapshot
+        run: |
+          bin=dist/countermark_linux_amd64_v1/countermark
+          "$bin" version
+          env -u DO_NOT_TRACK "$bin" telemetry status | tee status.txt
+          grep -q "this build has no usage data key" status.txt
+          grep -q '"api_key": "(none in this build)"' status.txt
+
+      - name: The image runs as non-root
+        run: |
+          image=ghcr.io/countermark-dev/countermark:${VERSION}-amd64
+          [ "$(docker image inspect "$image" --format '{{.Config.User}}')" = "nonroot:nonroot" ]
+          docker run --rm "$image" version
+          docker run --rm --tmpfs /work:uid=65532,gid=65532 "$image" --no-color demo --no-open | tail -1 | grep -qx "score=77 pass=37 fail=8 unclear=3 gate=0"
+          docker run --rm --platform linux/arm64 "ghcr.io/countermark-dev/countermark:${VERSION}-arm64" version
+
+      - name: Packages
+        run: |
+          sudo dpkg -i dist/countermark_${VERSION}_linux_amd64.deb
+          countermark version
+          sudo dpkg -r countermark
+          test -f dist/homebrew/Casks/countermark.rb && grep -q com.apple.quarantine dist/homebrew/Casks/countermark.rb
+          test -f dist/scoop/countermark.json
+          ls dist/winget/manifests/c/Countermark/Countermark/${VERSION}/
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: snapshot
+          retention-days: 3
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/checksums.txt
+            dist/winget
+
+  install-sh:
+    needs: snapshot
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: ubuntu, os: ubuntu-latest, image: "" }
+          - { name: debian, os: ubuntu-latest, image: "debian:bookworm-slim" }
+          - { name: alpine, os: ubuntu-latest, image: "alpine:3.21" }
+    name: install.sh (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: snapshot
+          path: dist
+      - name: ShellCheck
+        if: matrix.name == 'ubuntu'
+        run: shellcheck -s sh install/install.sh install/test/test.sh release/check-sizes.sh
+      - name: Serve the snapshot like GitHub Releases
+        run: |
+          python3 install/test/serve.py dist "$VERSION" 8765 &
+          sleep 1
+      - name: Test install.sh
+        if: matrix.image == ''
+        run: sh install/test/test.sh "$VERSION" 8765
+      - name: Test install.sh in ${{ matrix.image }}
+        if: matrix.image != ''
+        run: |
+          # Debian slim has no curl or wget: install curl, as a user would.
+          # Alpine has BusyBox wget, which the script uses.
+          setup=true
+          case "${{ matrix.image }}" in debian*) setup="apt-get update -qq && apt-get install -qq -y curl >/dev/null" ;; esac
+          docker run --rm --network host -v "$PWD:/src:ro" -w /src "${{ matrix.image }}" \
+            sh -c "$setup && sh install/test/test.sh $VERSION 8765"
+
+  # macOS minutes count ten times, so this runs on main and by hand only.
+  install-sh-macos:
+    needs: snapshot
+    if: github.event_name != 'pull_request'
+    name: install.sh (macos)
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: snapshot
+          path: dist
+      - name: Serve the snapshot like GitHub Releases
+        run: |
+          python3 install/test/serve.py dist "$VERSION" 8765 &
+          sleep 1
+      - name: Test install.sh
+        run: sh install/test/test.sh "$VERSION" 8765
+
+  install-ps1:
+    needs: snapshot
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: snapshot
+          path: dist
+      - name: Serve the snapshot like GitHub Releases
+        shell: pwsh
+        run: |
+          Start-Process python -ArgumentList 'install/test/serve.py', 'dist', $env:VERSION, '8765' -WindowStyle Hidden
+          Start-Sleep -Seconds 2
+      - name: Test install.ps1 in Windows PowerShell
+        shell: powershell
+        run: ./install/test/test.ps1 -Version $env:VERSION -Port 8765
+      - name: Validate the winget manifest
+        shell: pwsh
+        run: |
+          if (Get-Command winget -ErrorAction SilentlyContinue) {
+            # An older winget than the manifest schema warns about the schema
+            # header and exits non-zero; only a failed validation fails here.
+            $out = winget validate --manifest "dist/winget/manifests/c/Countermark/Countermark/$env:VERSION" | Out-String
+            Write-Host $out
+            if ($out -notmatch 'Manifest validation succeeded') { exit 1 }
+            exit 0
+          } else {
+            Write-Host "winget isn't on this runner; the manifest is validated by hand before release (see the runbook)."
+          }

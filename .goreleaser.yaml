@@ -1,0 +1,198 @@
+# GoReleaser config. Try it with: goreleaser release --snapshot --clean
+#
+# A snapshot has no usage data key and publishes nothing. Run it with
+# --skip=sign: keyless signing writes to Sigstore's public logs.
+# A release build (a v* tag, .github/workflows/release.yml) needs
+# POSTHOG_KEY. It updates the tap and bucket only when CM_PUBLISH_PACKAGES=1,
+# and release.yml skips the image unless that's set too.
+# The release runbook in the internal repo has the order.
+version: 2
+project_name: countermark
+
+before:
+  hooks:
+    - go mod download
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-snapshot"
+
+builds:
+  - id: countermark
+    main: ./cmd/countermark
+    binary: countermark
+    env:
+      - CGO_ENABLED=0
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -buildid=
+      - -X main.version={{ .Version }}
+      - -X main.commit={{ .Commit }}
+      - -X main.date={{ .CommitDate }}
+      # The usage data key goes into release builds only. A release without
+      # the secret fails here instead of shipping a build that sends nothing.
+      - '{{ if not .IsSnapshot }}-X github.com/countermark-dev/countermark/internal/telemetry.Key={{ .Env.POSTHOG_KEY }}{{ end }}'
+    # Same commit, same bytes.
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - id: default
+    ids: [countermark]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - src: LICENSE
+        info: { mtime: "{{ .CommitDate }}" }
+      - src: NOTICE
+        info: { mtime: "{{ .CommitDate }}" }
+      - src: README.md
+        info: { mtime: "{{ .CommitDate }}" }
+    builds_info:
+      mtime: "{{ .CommitDate }}"
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+# One SPDX SBOM per archive. syft stamps the time and a random ID into
+# each, so release/sbom runs it and makes the result reproducible.
+sboms:
+  - id: archives
+    artifacts: archive
+    cmd: go
+    args: ["run", "../release/sbom", "$artifact", "$document"]
+    documents: ["${artifact}.sbom.json"]
+    env:
+      - SOURCE_DATE_EPOCH={{ .CommitTimestamp }}
+
+# Keyless signature of checksums.txt, through GitHub's OIDC token. The
+# checksums cover every archive, package and SBOM.
+signs:
+  - id: checksums
+    cmd: cosign
+    signature: "${artifact}.sigstore.json"
+    args:
+      - sign-blob
+      - "--bundle=${signature}"
+      - "${artifact}"
+      - --yes
+    artifacts: checksum
+    output: true
+
+nfpms:
+  - id: packages
+    ids: [countermark]
+    package_name: countermark
+    file_name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    vendor: Countermark
+    homepage: https://countermark.sh
+    maintainer: Countermark <hello@countermark.sh>
+    description: Tests for data agents, scored against your own sources of truth.
+    license: Apache-2.0
+    formats: [deb, rpm]
+    bindir: /usr/bin
+    mtime: "{{ .CommitDate }}"
+
+homebrew_casks:
+  - name: countermark
+    ids: [default]
+    directory: Casks
+    homepage: https://countermark.sh
+    description: Tests for data agents, scored against your own sources of truth
+    license: Apache-2.0
+    repository:
+      owner: countermark-dev
+      name: homebrew-tap
+      token: '{{ envOrDefault "TAP_GITHUB_TOKEN" "" }}'
+    commit_author:
+      name: Abdulrafiu Izuafa
+      email: 108173781+Ramseyxlil@users.noreply.github.com
+    skip_upload: '{{ if eq (envOrDefault "CM_PUBLISH_PACKAGES" "") "1" }}false{{ else }}true{{ end }}'
+    # The binary isn't notarized, so macOS would block it. Taking the
+    # quarantine flag off after install lets it run.
+    hooks:
+      post:
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/countermark"]
+          end
+
+scoops:
+  - name: countermark
+    ids: [default]
+    homepage: https://countermark.sh
+    description: Tests for data agents, scored against your own sources of truth.
+    license: Apache-2.0
+    repository:
+      owner: countermark-dev
+      name: scoop-bucket
+      token: '{{ envOrDefault "TAP_GITHUB_TOKEN" "" }}'
+    commit_author:
+      name: Abdulrafiu Izuafa
+      email: 108173781+Ramseyxlil@users.noreply.github.com
+    skip_upload: '{{ if eq (envOrDefault "CM_PUBLISH_PACKAGES" "") "1" }}false{{ else }}true{{ end }}'
+
+# Manifests are written to dist/winget. Submitting them to winget-pkgs is
+# off until it's approved.
+winget:
+  - name: Countermark
+    ids: [default]
+    package_identifier: Countermark.Countermark
+    publisher: Countermark
+    publisher_url: https://countermark.sh
+    publisher_support_url: https://github.com/countermark-dev/countermark/issues
+    homepage: https://countermark.sh
+    short_description: Tests for data agents, scored against your own sources of truth.
+    license: Apache-2.0
+    license_url: https://github.com/countermark-dev/countermark/blob/main/LICENSE
+    copyright: Copyright Abdulrafiu Izuafa
+    release_notes_url: https://github.com/countermark-dev/countermark/releases/tag/v{{ .Version }}
+    tags: [data, agents, testing, cli]
+    skip_upload: true
+    repository:
+      owner: countermark-dev
+      name: winget-pkgs
+      branch: "Countermark.Countermark-{{ .Version }}"
+      token: '{{ envOrDefault "WINGET_GITHUB_TOKEN" "" }}'
+      pull_request:
+        enabled: true
+        base:
+          owner: microsoft
+          name: winget-pkgs
+          branch: master
+
+# A multi-arch image. Built in snapshots; release.yml pushes it only when
+# CM_PUBLISH_PACKAGES=1.
+dockers_v2:
+  - id: image
+    ids: [countermark]
+    images:
+      - ghcr.io/countermark-dev/countermark
+    tags:
+      - "{{ .Version }}"
+      - '{{ if not .Prerelease }}latest{{ end }}'
+    dockerfile: Dockerfile
+    platforms: [linux/amd64, linux/arm64]
+    labels:
+      org.opencontainers.image.title: countermark
+      org.opencontainers.image.source: https://github.com/countermark-dev/countermark
+      org.opencontainers.image.version: "{{ .Version }}"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
+      org.opencontainers.image.created: "{{ .CommitDate }}"
+      org.opencontainers.image.licenses: Apache-2.0
+
+changelog:
+  disable: true
+
+release:
+  github:
+    owner: countermark-dev
+    name: countermark
+  draft: true
+  prerelease: auto
+  name_template: "v{{ .Version }}"

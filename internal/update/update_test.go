@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +17,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func archive(t *testing.T, goos string, bin []byte) []byte {
@@ -122,7 +124,7 @@ func TestLatestErrors(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	defer srv.Close()
 	u := &Updater{API: srv.URL, Repo: Repo, Current: "0.1.0", HTTP: srv.Client()}
-	if _, err := u.Latest(context.Background()); err == nil || !strings.Contains(err.Error(), "404") {
+	if _, err := u.Latest(context.Background()); err == nil || !errors.Is(err, ErrNoRelease) {
 		t.Errorf("err = %v", err)
 	}
 }
@@ -149,5 +151,48 @@ func TestManaged(t *testing.T) {
 	}
 	if Managed("/usr/local/bin/countermark") != "" {
 		t.Error("plain install treated as managed")
+	}
+}
+
+func TestLatestFailsQuietlyAndFast(t *testing.T) {
+	slow := make(chan struct{})
+	defer close(slow)
+	for _, c := range []struct {
+		name string
+		h    http.HandlerFunc
+		want error
+	}{
+		{"private repo", func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) }, ErrNoRelease},
+		{"rate limit 403", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("X-RateLimit-Remaining", "0")
+			w.WriteHeader(http.StatusForbidden)
+		}, ErrRateLimited},
+		{"rate limit 429", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTooManyRequests) }, ErrRateLimited},
+		{"slow", func(w http.ResponseWriter, r *http.Request) {
+			select {
+			case <-slow:
+			case <-r.Context().Done():
+			}
+		}, ErrUnreachable},
+	} {
+		srv := httptest.NewServer(c.h)
+		u := &Updater{API: srv.URL, Repo: Repo, Current: "0.1.0", HTTP: srv.Client()}
+		start := time.Now()
+		_, err := u.Latest(context.Background())
+		if took := time.Since(start); took > CheckTimeout+300*time.Millisecond {
+			t.Errorf("%s: took %s", c.name, took)
+		}
+		if !errors.Is(err, c.want) {
+			t.Errorf("%s: err = %v", c.name, err)
+		}
+		srv.Close()
+	}
+	// Offline: nothing listens.
+	srv := httptest.NewServer(http.NotFoundHandler())
+	addr := srv.URL
+	srv.Close()
+	u := &Updater{API: addr, Repo: Repo, Current: "0.1.0", HTTP: http.DefaultClient}
+	if _, err := u.Latest(context.Background()); !errors.Is(err, ErrUnreachable) {
+		t.Errorf("offline: err = %v", err)
 	}
 }

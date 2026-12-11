@@ -323,6 +323,9 @@ func (a *App) telemetryCmd() *cobra.Command {
 	return cmd
 }
 
+// UpdateAPI overrides the GitHub API address for self-update, for tests.
+var UpdateAPI = ""
+
 func (a *App) selfUpdateCmd() *cobra.Command {
 	var check bool
 	return func() *cobra.Command {
@@ -342,10 +345,14 @@ func (a *App) selfUpdateCmd() *cobra.Command {
 					return nil
 				}
 				u := update.New(a.Build.Version)
+				if UpdateAPI != "" {
+					u.API = UpdateAPI
+				}
 				rel, err := u.Latest(ctx)
 				if err != nil {
-					return &ExitError{Code: ExitUnreachable, ErrCode: "update", Err: err, Problem: &ui.Problem{
-						What: "Can't check for updates", Why: []string{capital(err.Error()) + "."}}}
+					// A failed check isn't a problem with this copy: one line, and exit 0.
+					p.Line("%s Can't check for updates right now: %s. countermark %s still works.", p.M.Arrow(), err, a.Build.Version)
+					return nil
 				}
 				if !update.Newer(rel.Version(), a.Build.Version) {
 					p.Line("%s countermark %s is the latest.", p.M.Ok(), a.Build.Version)
