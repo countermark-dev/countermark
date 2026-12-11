@@ -20,7 +20,12 @@ const (
 	CauseUnits        = "units"
 	CauseDoubleCount  = "double-count"
 	CauseRounding     = "rounding"
-	CauseUnknown      = "unknown"
+	// CauseChangeCount: a percent change answered as a count. Unclear, not
+	// fail: the question can be read either way.
+	CauseChangeCount = "change-count"
+	// CausePeriod: "last month" answered for another month.
+	CausePeriod  = "other-period"
+	CauseUnknown = "unknown"
 )
 
 // Cause explains one failure.
@@ -32,7 +37,22 @@ type Cause struct {
 }
 
 // GroupKey groups failures with the same cause and the same mix-up.
-func (c Cause) GroupKey() string { return c.Key + "|" + c.Agent + "|" + c.Right }
+// Mistakes about periods group by kind and direction, not by the periods.
+func (c Cause) GroupKey() string {
+	switch {
+	case c.Key == CauseFiscal && c.periods():
+		if c.calendarAsked() {
+			return c.Key + "|fiscal|calendar"
+		}
+		return c.Key + "|calendar|fiscal"
+	case c.Key == CausePeriod, c.Key == CauseChangeCount:
+		return c.Key
+	}
+	return c.Key + "|" + c.Agent + "|" + c.Right
+}
+
+// calendarAsked reports whether the question asked about the calendar year.
+func (c Cause) calendarAsked() bool { return strings.HasPrefix(c.Right, "calendar") }
 
 // Short is the terminal form: `wrong measure (Sales Amount ≠ Revenue)`.
 func (c Cause) Short() string {
@@ -42,7 +62,14 @@ func (c Cause) Short() string {
 	case CauseFilterValue:
 		return fmt.Sprintf("filter value (%q ≠ %q)", c.Agent, c.Right)
 	case CauseFiscal:
+		if c.periods() {
+			return fmt.Sprintf("answered for %s, asked about %s", c.Agent, c.Right)
+		}
 		return "fiscal year read as calendar year"
+	case CausePeriod:
+		return fmt.Sprintf("answered for %s, not %s", c.Agent, c.Right)
+	case CauseChangeCount:
+		return "change as a count, not a percent"
 	case CauseMissedFilter:
 		return fmt.Sprintf("missed a filter (%s)", c.Right)
 	case CauseUnits:
@@ -67,7 +94,14 @@ func (c Cause) Long() string {
 	case CauseFilterValue:
 		return fmt.Sprintf("Filter value: %q vs %q", c.Agent, c.Right)
 	case CauseFiscal:
+		if c.periods() && c.calendarAsked() {
+			return "Calendar year read as fiscal year"
+		}
 		return "Fiscal year read as calendar year"
+	case CausePeriod:
+		return "Answered for a different period"
+	case CauseChangeCount:
+		return "Answered the change as a count, not a percent"
 	case CauseMissedFilter:
 		return fmt.Sprintf("Missed a filter on %s", c.Right)
 	case CauseUnits:
@@ -93,6 +127,10 @@ func (c Cause) Label() string {
 		return "missed filter"
 	case CauseDoubleCount:
 		return "double count"
+	case CausePeriod:
+		return "different period"
+	case CauseChangeCount:
+		return "change as a count"
 	default:
 		return strings.ReplaceAll(c.Key, "-", " ")
 	}
@@ -108,8 +146,21 @@ func (c Cause) Explain() (why, fix string) {
 		return fmt.Sprintf("The agent filtered on %q, but the data says %q.", c.Agent, c.Right),
 			fmt.Sprintf("tell the agent that %q is written %q in the data.", c.Agent, c.Right)
 	case CauseFiscal:
+		if c.periods() {
+			why = fmt.Sprintf("The agent answered for %s, but the question asks about %s.", c.Agent, c.Right)
+			if c.calendarAsked() {
+				return why, "tell the agent that a year on its own means the calendar year, and to answer for the fiscal year only when the question says fiscal."
+			}
+			return why, "tell the agent which month the fiscal year starts in, and that quarters mean fiscal quarters."
+		}
 		return "The agent used calendar dates where the business uses a fiscal year.",
 			"tell the agent which month the fiscal year starts in, and that quarters mean fiscal quarters."
+	case CausePeriod:
+		return fmt.Sprintf("The agent answered for %s, but the question means %s.", c.Agent, c.Right),
+			`tell the agent that "last month" and "last quarter" mean the full period before the one today is in.`
+	case CauseChangeCount:
+		return "The question asks for a percent change. The agent gave the difference as a count.",
+			"tell the agent to give changes as a percent, or ask for the count in the question."
 	case CauseMissedFilter:
 		return fmt.Sprintf("The agent's query has no filter on %s.", c.Right),
 			"add an example query that filters this way."
@@ -122,6 +173,12 @@ func (c Cause) Explain() (why, fix string) {
 	default:
 		return "The agent didn't share its query, so the cause can't be worked out.", "look at the reply, then add an example query for this question."
 	}
+}
+
+// periods reports whether Agent and Right name periods ("fiscal 2026"),
+// not just "calendar" and "fiscal".
+func (c Cause) periods() bool {
+	return strings.ContainsAny(c.Agent, "0123456789") && strings.ContainsAny(c.Right, "0123456789")
 }
 
 func lowerFirst(s string) string {
