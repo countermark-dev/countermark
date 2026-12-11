@@ -44,7 +44,7 @@ func (a *App) reportCmd() *cobra.Command {
 			} else if r = st.latest(nil); r == nil {
 				return noRuns()
 			}
-			in := report.Input{Run: r, Previous: st.before(r.ID), Currency: r.SourceInfo["currency"]}
+			in := report.Input{Run: r, Previous: st.before(r.ID), Currency: r.SourceInfo["currency"], Sample: r.SourceInfo["data"] == "sample"}
 			if out == "-" {
 				return report.Write(a.Out, f, in)
 			}
