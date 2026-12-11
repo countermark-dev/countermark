@@ -3,8 +3,10 @@ package platform
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os/exec"
@@ -12,12 +14,14 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/countermark-dev/countermark/internal/config"
 	"github.com/countermark-dev/countermark/internal/exampleagent"
 	"github.com/countermark-dev/countermark/internal/httplog"
+	"github.com/countermark-dev/countermark/internal/netx/netxtest"
 )
 
 // mcpServer serves an MCP server over streamable HTTP on /mcp. With token
@@ -287,5 +291,48 @@ func TestMCPDebugLogRedacted(t *testing.T) {
 	}
 	if !strings.Contains(out, "/mcp") {
 		t.Fatalf("log:\n%s", out)
+	}
+}
+
+// rpcMethod reads the JSON-RPC method of an MCP request, leaving the body
+// for the handler.
+func rpcMethod(r *http.Request) string {
+	if r.Body == nil {
+		return ""
+	}
+	b, _ := io.ReadAll(r.Body)
+	r.Body = io.NopCloser(bytes.NewReader(b))
+	var m struct {
+		Method string `json:"method"`
+	}
+	_ = json.Unmarshal(b, &m)
+	return m.Method
+}
+
+// An MCP agent's tool list is fetched again after a dropped connection.
+// A tool call runs your server's code, so it isn't sent again.
+func TestMCPAgentDroppedConnection(t *testing.T) {
+	old := HTTPEnv
+	HTTPEnv.Sleep = func(ctx context.Context, d time.Duration) error { return ctx.Err() }
+	t.Cleanup(func() { HTTPEnv = old })
+	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return exampleMCP(t) }, nil)
+	list := &netxtest.Dropper{Next: h, Drops: 1, Match: func(r *http.Request) bool { return rpcMethod(r) == "tools/list" }}
+	call := &netxtest.Dropper{Next: list, Drops: 1, Match: func(r *http.Request) bool { return rpcMethod(r) == "tools/call" }}
+	srv := httptest.NewServer(call)
+	t.Cleanup(srv.Close)
+	conn, err := Open(context.Background(), parseConfig(t, "version: 1\nagent:\n  kind: mcp\n  server: "+srv.URL+"/mcp\nsources: [auto]\nengine: {demo: {}}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_, _, err = ask(t, conn, "How many orders were there in 2025?")
+	if want := "The connection to the MCP server was cut off. This is usually the network. Run it again."; err == nil || err.Error() != want {
+		t.Fatalf("err = %v, want %q", err, want)
+	}
+	if list.Seen() != 2 {
+		t.Errorf("tools/list sent %d times, want 2 (dropped, then again)", list.Seen())
+	}
+	if call.Seen() != 1 {
+		t.Errorf("tools/call sent %d times, want 1", call.Seen())
 	}
 }

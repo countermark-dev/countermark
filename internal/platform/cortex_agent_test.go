@@ -220,3 +220,28 @@ func TestCortexAgentLive(t *testing.T) {
 	}
 	t.Logf("question: %s\nanswer: %s\nsql: %s", out.Tests[0].Question, r.Text, r.Query)
 }
+
+// An agent run whose connection drops is sent again when every tool only
+// reads, and not when a custom tool could run a stored procedure.
+func TestCortexAgentDroppedConnection(t *testing.T) {
+	isRun := func(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, ":run") }
+	for _, custom := range []bool{false, true} {
+		f := fakeCortex(t)
+		f.CustomTool = custom
+		conn := openCortexAgentTest(t, f, "sources:\n  - auto\n")
+		if _, err := conn.TruthSources(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		f.Drops.Set(1, isRun)
+		_, _, err := ask(t, conn, "How many orders were there in 2025?")
+		switch {
+		case !custom && (err != nil || len(f.AgentAsked) != 1):
+			t.Errorf("read-only tools: %v, asked %d", err, len(f.AgentAsked))
+		case custom && (err == nil || err.Error() != "The connection to Snowflake was cut off. This is usually the network. Run it again." || len(f.AgentAsked) != 0):
+			t.Errorf("custom tool: %v, asked %d", err, len(f.AgentAsked))
+		}
+		if f.Drops.Dropped() != 1 {
+			t.Errorf("custom %v: dropped %d", custom, f.Drops.Dropped())
+		}
+	}
+}

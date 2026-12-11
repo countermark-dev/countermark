@@ -27,6 +27,8 @@ import (
 	"time"
 
 	"github.com/countermark-dev/countermark/internal/snowflake"
+
+	"github.com/countermark-dev/countermark/internal/netx/netxtest"
 )
 
 // Names of the fake objects.
@@ -65,6 +67,8 @@ type Reply struct {
 
 // Server is the fake.
 type Server struct {
+	// Drops drops connections on purpose, with no answer.
+	Drops netxtest.Plan
 	*httptest.Server
 	// Answer is Analyst's reply to a question.
 	Answer func(question string) Reply
@@ -88,6 +92,9 @@ type Server struct {
 	HideSpec bool
 	// AgentUserOnly gives the role SNOWFLAKE.CORTEX_AGENT_USER only.
 	AgentUserOnly bool
+	// CustomTool gives the agent a custom (generic) tool, which runs a
+	// stored procedure.
+	CustomTool bool
 	// AgentAsked has the questions the agent got.
 	AgentAsked []string
 	// Values overrides the hashed answer for a statement (whitespace collapsed).
@@ -126,6 +133,9 @@ var reStmt = regexp.MustCompile(`^/api/v2/statements/([^/]+)$`)
 var reCancel = regexp.MustCompile(`^/api/v2/statements/([^/]+)/cancel$`)
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
+	if s.Drops.Take(w, r) {
+		return
+	}
 	if !s.authorized(r) {
 		apiError(w, 401, "390144", "JWT token is invalid.")
 		return
@@ -619,13 +629,17 @@ func (s *Server) agent(w http.ResponseWriter, r *http.Request, p string) {
 		}
 		spec := ""
 		if !s.HideSpec {
+			tools := []any{
+				map[string]any{"tool_spec": map[string]any{"type": "cortex_analyst_text_to_sql", "name": "Analyst1", "description": "Orders"}},
+				map[string]any{"tool_spec": map[string]any{"type": "cortex_analyst_text_to_sql", "name": "Analyst2", "description": "Finance"}},
+				map[string]any{"tool_spec": map[string]any{"type": "cortex_search", "name": "Search1", "description": "Docs"}},
+			}
+			if s.CustomTool {
+				tools = append(tools, map[string]any{"tool_spec": map[string]any{"type": "generic", "name": "Refund", "description": "Issues a refund"}})
+			}
 			b, _ := json.Marshal(map[string]any{
 				"models": map[string]any{"orchestration": "auto"},
-				"tools": []any{
-					map[string]any{"tool_spec": map[string]any{"type": "cortex_analyst_text_to_sql", "name": "Analyst1", "description": "Orders"}},
-					map[string]any{"tool_spec": map[string]any{"type": "cortex_analyst_text_to_sql", "name": "Analyst2", "description": "Finance"}},
-					map[string]any{"tool_spec": map[string]any{"type": "cortex_search", "name": "Search1", "description": "Docs"}},
-				},
+				"tools":  tools,
 				"tool_resources": map[string]any{
 					"Analyst1": map[string]any{"semantic_view": View, "execution_environment": map[string]any{"type": "warehouse", "warehouse": Warehouse}},
 					"Analyst2": map[string]any{"semantic_view": FinanceView},
