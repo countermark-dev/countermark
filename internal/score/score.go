@@ -9,7 +9,7 @@ import (
 
 // InScore reports whether a test counts towards the score.
 func InScore(t model.Test, headline []model.Grade) bool {
-	if t.Status == model.StatusConflict {
+	if t.Status == model.StatusConflict || t.Status == model.StatusStale {
 		return false
 	}
 	for _, g := range headline {
@@ -36,6 +36,10 @@ func Summarize(tests []model.Test, results []model.Result, headline []model.Grad
 				a, b = b, a
 			}
 			conflictPairs[a+"|"+b] = true
+			continue
+		}
+		if t.Status == model.StatusStale {
+			c.Skipped++
 			continue
 		}
 		if !InScore(t, headline) {
