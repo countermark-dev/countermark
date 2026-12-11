@@ -1,0 +1,24 @@
+name: Countermark snapshot
+description: >-
+  Builds countermark from the commit this action is pinned to, as a release
+  archive with checksums.txt. Other repositories in the organization use it to
+  test setup-countermark without a release. It isn't for users.
+
+outputs:
+  dir:
+    description: The folder with the archive and checksums.txt. Pass it to setup-countermark as archive-dir.
+    value: ${{ steps.build.outputs.dir }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: ${{ github.action_path }}/../../../go.mod
+        cache: false
+    - id: build
+      shell: bash
+      env:
+        DO_NOT_TRACK: "1"
+        CM_COMMIT: ${{ github.action_ref }}
+      run: bash "$GITHUB_ACTION_PATH/build.sh"
