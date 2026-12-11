@@ -76,11 +76,14 @@ type candidate struct {
 	top     int
 	dimPl   string
 	from    string
+	alts    []model.Alternate
+	rel     *model.Relative
 }
 
 type period struct {
-	long  string // "in 2025"
+	long  string // "in 2025", or "in calendar year 2025" when there's a fiscal calendar
 	short string // "2025"
+	bare  string // "in 2025": kept as one phrasing, to see how the agent reads a bare year
 }
 
 type filterPhrase struct {
@@ -129,13 +132,19 @@ func candidates(cat *model.Catalog, kind string, opt model.GenOptions) []candida
 	}
 	yearRef := cal.Table + "[" + cal.Year + "]"
 	years := fullYears(cal)
+	yearPeriod := func(y string) period {
+		if cal.HasFiscal() {
+			return period{long: "in calendar year " + y, short: y, bare: "in " + y}
+		}
+		return period{long: "in " + y, short: y, bare: "in " + y}
+	}
 	var out []candidate
 	switch kind {
 	case KindSingle:
 		for _, m := range cat.Measures {
 			for _, y := range years {
-				out = append(out, candidate{kind: kind, measure: m, period: yearPeriod(y),
-					query: model.Query{Measure: m.Name, Filters: map[string]string{yearRef: y}}})
+				q := model.Query{Measure: m.Name, Filters: map[string]string{yearRef: y}}
+				out = append(out, candidate{kind: kind, measure: m, period: yearPeriod(y), query: q, alts: yearAlternate(cal, q, y)})
 			}
 		}
 	case KindFiltered:
@@ -143,9 +152,10 @@ func candidates(cat *model.Catalog, kind string, opt model.GenOptions) []candida
 			for _, d := range cat.Dimensions {
 				for _, v := range opt.Values[d.Ref()] {
 					for _, y := range years {
+						q := model.Query{Measure: m.Name, Filters: map[string]string{d.Ref(): v, yearRef: y}}
 						out = append(out, candidate{kind: kind, measure: m, period: yearPeriod(y),
 							filter: &filterPhrase{value: v, long: prepFor(d) + " " + withArticle(v)},
-							query:  model.Query{Measure: m.Name, Filters: map[string]string{d.Ref(): v, yearRef: y}}})
+							query:  q, alts: yearAlternate(cal, q, y)})
 					}
 				}
 			}
@@ -157,7 +167,8 @@ func candidates(cat *model.Catalog, kind string, opt model.GenOptions) []candida
 			}
 			for i := 1; i < len(years); i++ {
 				out = append(out, candidate{kind: kind, measure: m, period: yearPeriod(years[i]), from: years[i-1],
-					query: model.Query{Measure: m.Name, Change: &model.Change{On: yearRef, From: years[i-1], To: years[i]}}})
+					query: model.Query{Measure: m.Name, Change: &model.Change{On: yearRef, From: years[i-1], To: years[i]}},
+					alts:  append(changeAlternate(m, yearRef, years[i-1], years[i]), fiscalChangeAlternate(cal, m.Name, years[i-1], years[i])...)})
 			}
 		}
 	case KindTop:
@@ -183,7 +194,8 @@ func candidates(cat *model.Catalog, kind string, opt model.GenOptions) []candida
 				for q := 1; q <= 4; q++ {
 					p := period{long: fmt.Sprintf("in Q%d of fiscal %d", q, fy), short: fmt.Sprintf("fiscal Q%d %d", q, fy)}
 					out = append(out, candidate{kind: kind, measure: m, period: p,
-						query: model.Query{Measure: m.Name, Filters: map[string]string{fyRef: cal.FiscalYearValue(fy), fqRef: cal.FiscalQtrValue(q)}}})
+						query: model.Query{Measure: m.Name, Filters: map[string]string{fyRef: cal.FiscalYearValue(fy), fqRef: cal.FiscalQtrValue(q)}},
+						alts:  fiscalAlternate(cal, m.Name, fy, q)})
 				}
 			}
 		}
@@ -192,32 +204,27 @@ func candidates(cat *model.Catalog, kind string, opt model.GenOptions) []candida
 		if now.IsZero() {
 			now = time.Now().UTC()
 		}
-		lm := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -1, 0)
-		cq := (int(now.Month())-1)/3 + 1
-		lqYear, lq := now.Year(), cq-1
-		if lq == 0 {
-			lqYear, lq = now.Year()-1, 4
-		}
+		asOf := now.UTC().Format("2006-01-02")
 		for _, m := range cat.Measures {
-			if cal.Quarter != "" {
-				out = append(out, candidate{kind: kind, measure: m, period: period{long: "last quarter", short: "last quarter"},
-					query: model.Query{Measure: m.Name, Filters: map[string]string{
-						yearRef: strconv.Itoa(lqYear), cal.Table + "[" + cal.Quarter + "]": cal.QuarterValue(lq)}}})
-			}
-			if cal.Month != "" && !lm.Before(cal.First) {
-				f := map[string]string{cal.Table + "[" + cal.Month + "]": cal.MonthValue(lm)}
-				if !cal.MonthHasYear() {
-					f[yearRef] = strconv.Itoa(lm.Year())
+			for _, r := range []struct{ unit, words string }{{PeriodQuarter, "last quarter"}, {PeriodMonth, "last month"}} {
+				start := PeriodStart(r.unit, now, -1)
+				if r.unit == PeriodMonth && start.Before(cal.First) {
+					continue
 				}
-				out = append(out, candidate{kind: kind, measure: m, period: period{long: "last month", short: "last month"},
-					query: model.Query{Measure: m.Name, Filters: f}})
+				f, ok := periodFilters(cal, r.unit, start)
+				if !ok {
+					continue
+				}
+				calCopy := *cal
+				out = append(out, candidate{kind: kind, measure: m, period: period{long: r.words, short: r.words, bare: r.words},
+					query: model.Query{Measure: m.Name, Filters: f},
+					alts:  relativeAlternates(cal, m.Name, r.unit, start),
+					rel:   &model.Relative{Unit: r.unit, Offset: -1, Period: PeriodKey(r.unit, start), AsOf: asOf, Calendar: &calCopy}})
 			}
 		}
 	}
 	return out
 }
-
-func yearPeriod(y string) period { return period{long: "in " + y, short: y} }
 
 // fullYears lists calendar years with data for every month.
 func fullYears(c *model.Calendar) []string {
@@ -323,7 +330,10 @@ func capFirst(s string) string {
 func (c candidate) phrasings() []string {
 	m := Spoken(c.measure)
 	isCount := c.measure.Unit == model.UnitCount
-	p, ps := c.period.long, c.period.short
+	p, ps, pb := c.period.long, c.period.short, c.period.bare
+	if pb == "" {
+		pb = p
+	}
 	switch c.kind {
 	case KindSingle, KindFiscal, KindRelative:
 		if isCount {
@@ -331,19 +341,19 @@ func (c candidate) phrasings() []string {
 				return []string{
 					fmt.Sprintf("How many %s did we sell %s?", thing, p),
 					fmt.Sprintf("%s %s?", capFirst(m), ps),
-					fmt.Sprintf("how many %s %s", m, p),
+					fmt.Sprintf("how many %s %s", m, pb),
 				}
 			}
 			return []string{
 				fmt.Sprintf("How many %s did we have %s?", m, p),
 				fmt.Sprintf("%s %s?", capFirst(m), ps),
-				fmt.Sprintf("how many %s %s", m, p),
+				fmt.Sprintf("how many %s %s", m, pb),
 			}
 		}
 		return []string{
 			fmt.Sprintf("What was %s %s?", the(m), p),
 			fmt.Sprintf("%s %s?", capFirst(m), ps),
-			fmt.Sprintf("what's our %s %s", m, p),
+			fmt.Sprintf("what's our %s %s", m, pb),
 		}
 	case KindFiltered:
 		f, v := c.filter.long, c.filter.value
@@ -351,25 +361,29 @@ func (c candidate) phrasings() []string {
 			return []string{
 				fmt.Sprintf("How many %s %s %s?", m, f, p),
 				fmt.Sprintf("%s %s %s?", ps, v, m),
-				fmt.Sprintf("number of %s %s %s", m, f, p),
+				fmt.Sprintf("number of %s %s %s", m, f, pb),
 			}
 		}
 		return []string{
 			fmt.Sprintf("What was %s %s %s?", the(m), f, p),
 			fmt.Sprintf("%s %s %s?", ps, v, m),
-			fmt.Sprintf("what's %s %s %s", m, f, p),
+			fmt.Sprintf("what's %s %s %s", m, f, pb),
 		}
 	case KindChange:
+		from := c.from
+		if strings.HasPrefix(p, "in calendar year ") {
+			from = "calendar year " + c.from
+		}
 		return []string{
-			fmt.Sprintf("How much did %s change %s compared with %s?", changeSubject(m, isCount), p, c.from),
-			fmt.Sprintf("%s change, %s to %s?", capFirst(m), c.from, ps),
-			fmt.Sprintf("is %s up or down %s vs %s, and by how much", changeSubject(m, isCount), p, c.from),
+			fmt.Sprintf("By what percent did %s change from %s to %s?", changeSubject(m, isCount), from, ps),
+			fmt.Sprintf("Percent change in %s, %s to %s?", m, c.from, ps),
+			fmt.Sprintf("by what percent is %s up or down %s vs %s", changeSubject(m, isCount), pb, c.from),
 		}
 	case KindTop:
 		return []string{
 			fmt.Sprintf("What were the top %d %s by %s %s?", c.top, c.dimPl, m, p),
 			fmt.Sprintf("Top %d %s by %s, %s?", c.top, c.dimPl, m, ps),
-			fmt.Sprintf("which %d %s had the highest %s %s", c.top, c.dimPl, m, p),
+			fmt.Sprintf("which %d %s had the highest %s %s", c.top, c.dimPl, m, pb),
 		}
 	}
 	return nil
@@ -393,6 +407,8 @@ func (c candidate) test(source string, phrasings int) model.Test {
 	t.Phrasings = append([]string(nil), ph[1:phrasings]...)
 	q := c.query
 	t.Query = &q
+	t.Alternates = c.alts
+	t.Relative = c.rel
 	switch c.kind {
 	case KindChange:
 		t.Unit = model.UnitPercent
