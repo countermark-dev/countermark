@@ -13,6 +13,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"go/ast"
@@ -122,8 +123,11 @@ func screens(root, out string) error {
 		return err
 	}
 	files, err := filepath.Glob(filepath.Join(root, "testdata", "golden", "ui", "*.txt"))
-	if err != nil || len(files) == 0 {
-		return fmt.Errorf("no golden screens found: %v", err)
+	if err != nil {
+		return fmt.Errorf("finding golden screens: %w", err)
+	}
+	if len(files) == 0 {
+		return errors.New("no golden screens found")
 	}
 	for _, f := range files {
 		b, err := os.ReadFile(f)
