@@ -13,7 +13,7 @@
       "description": "The agent being tested.",
       "required": ["kind"],
       "properties": {
-        "kind": {"enum": ["fabric", "genie", "cortex", "cortex-agent", "foundry", "http", "mcp", "demo"]},
+        "kind": {"enum": ["fabric", "genie", "cortex", "cortex-agent", "foundry", "http", "mcp", "demo"], "description": "Which platform the agent runs on: fabric, genie, cortex (Cortex Analyst), cortex-agent, foundry, http, mcp, or demo for the built-in sample."},
         "name": {"type": "string", "description": "The agent's name, for example SalesAgent."},
         "workspace": {"type": "string", "description": "Fabric workspace name or ID."},
         "space": {"type": "string", "description": "Databricks Genie space ID."},
@@ -75,24 +75,24 @@
     "auth": {
       "type": "object",
       "properties": {
-        "method": {"enum": ["user", "service-principal", "keypair", "token", "oauth", "env", "azure-cli"]}
+        "method": {"enum": ["user", "service-principal", "keypair", "token", "oauth", "env", "azure-cli", "databricks-cli"], "default": "user", "description": "How to sign in. Each platform takes some of these, with its own settings next to method: tenant, client_id, client_secret, user, private_key, token and so on. Use ${ENV} for secrets."}
       }
     },
     "gen": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "max": {"type": "integer", "minimum": 1, "maximum": 5000, "default": 200},
-        "phrasings": {"type": "integer", "minimum": 1, "maximum": 3, "default": 3},
-        "seed": {"type": "integer", "default": 7},
-        "tests": {"type": "string", "default": "tests/countermark.tests.yaml"}
+        "max": {"type": "integer", "minimum": 1, "maximum": 5000, "default": 200, "description": "Most tests gen writes from a model."},
+        "phrasings": {"type": "integer", "minimum": 1, "maximum": 3, "default": 3, "description": "Ways gen writes each question."},
+        "seed": {"type": "integer", "default": 7, "description": "Seed for picking questions. The same seed writes the same tests."},
+        "tests": {"type": "string", "default": "tests/countermark.tests.yaml", "description": "Where gen writes the tests and run reads them."}
       }
     },
     "score": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "headline_grades": {"type": "array", "items": {"enum": ["A", "B", "C"]}, "default": ["A", "B"]},
+        "headline_grades": {"type": "array", "items": {"enum": ["A", "B", "C"]}, "default": ["A", "B"], "description": "Grades whose tests count in the score."},
         "tolerance": {"type": "string", "default": "0.5%", "description": "Relative like 0.5%, or absolute like 2."},
         "gate": {"type": "integer", "minimum": 0, "maximum": 100, "description": "run exits with 1 below this score."}
       }
@@ -101,18 +101,18 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "concurrency": {"type": "integer", "minimum": 1, "maximum": 64, "default": 4},
-        "timeout": {"type": "string", "default": "60s"},
-        "retries": {"type": "integer", "minimum": 0, "default": 5},
-        "rate_per_minute": {"type": "integer", "minimum": 0}
+        "concurrency": {"type": "integer", "minimum": 1, "maximum": 64, "default": 4, "description": "Questions asked at the same time."},
+        "timeout": {"type": "string", "default": "60s", "description": "Longest wait for one answer, like 60s or 5m."},
+        "retries": {"type": "integer", "minimum": 0, "default": 5, "description": "Times to ask a question again after a rate limit, a server error or a timeout."},
+        "rate_per_minute": {"type": "integer", "minimum": 0, "description": "Most questions a minute. 0 uses the platform's own limit."}
       }
     },
     "report": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "out": {"type": "string", "default": "./countermark-report.html"},
-        "badge": {"type": "string", "default": "./countermark-badge.svg"}
+        "out": {"type": "string", "default": "./countermark-report.html", "description": "Where run writes the HTML report."},
+        "badge": {"type": "string", "default": "./countermark-badge.svg", "description": "Where run --badge writes the badge."}
       }
     }
   }

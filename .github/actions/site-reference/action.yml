@@ -1,0 +1,28 @@
+name: Countermark site reference
+description: >-
+  Writes the facts the website's reference pages are built from (commands,
+  flags, config keys, exit codes, failure causes, usage data, every doctor
+  and error message, a full demo run, its badge and the install scripts),
+  from the commit this action is used at. The website uses it to copy them at
+  build time and to fail CI when its copy is stale. It isn't for users.
+
+inputs:
+  out:
+    description: The folder to write into.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: ${{ github.action_path }}/../../../go.mod
+        cache: false
+    - shell: bash
+      working-directory: ${{ github.action_path }}/../../..
+      env:
+        DO_NOT_TRACK: "1"
+        OUT: ${{ inputs.out }}
+      run: |
+        case "$OUT" in /*) ;; *) OUT="$GITHUB_WORKSPACE/$OUT" ;; esac
+        go run ./tools/siteref -out "$OUT"
