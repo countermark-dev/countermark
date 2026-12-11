@@ -6,7 +6,7 @@ Dates are targets, not promises.
 
 ## Now: v0.1 (January 2027)
 
-- Fabric data agents, Databricks Genie, Snowflake Cortex Analyst, and any HTTP or MCP agent
+- Fabric data agents, Databricks Genie, Snowflake Cortex Analyst and Cortex Agents, Microsoft Foundry agents, and any HTTP or MCP agent
 - Sources of truth: Power BI and Fabric semantic models, Databricks metric views, Snowflake semantic views, example and verified queries, CSV, Excel, YAML and JSON question files, tables
 - Commands: `demo`, `init`, `doctor`, `gen`, `run`, `report`, `diff`, `telemetry`, `self-update`, `version`
 - HTML, Markdown, JSON and JUnit reports, a README badge, and a GitHub Action with pull request comments

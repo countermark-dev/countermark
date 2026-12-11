@@ -240,6 +240,7 @@ type RunView struct {
 	lines               int
 	now                 func() time.Time
 	agent               string
+	sample              bool // the demo: answers come at once, so no note about slow agents
 	stop, stopped       chan struct{}
 }
 
@@ -247,14 +248,18 @@ type RunView struct {
 const FirstAnswerNote = "Waiting for the first answer. Agents that run code can take 30 seconds or more."
 
 // NewRunView starts the live view of a run. In a terminal it redraws every
-// second, so the time keeps moving while the agent is slow to answer.
-func NewRunView(w io.Writer, m Mode, agent string, total, concurrency int) *RunView {
-	v := &RunView{p: Printer{w, m}, total: total, conc: concurrency, start: time.Now(), now: time.Now, agent: agent}
+// second, so the time keeps moving while the agent is slow to answer. sample
+// is true for the demo, whose answers come at once: it leaves out the note
+// about agents that run code.
+func NewRunView(w io.Writer, m Mode, agent string, total, concurrency int, sample bool) *RunView {
+	v := &RunView{p: Printer{w, m}, total: total, conc: concurrency, start: time.Now(), now: time.Now, agent: agent, sample: sample}
 	if m.Animate {
 		v.p.Blank()
 		v.p.Line("Asking %s %d questions · %d at a time", m.Bold(agent), total, concurrency)
 		v.p.Blank()
 		v.tick(time.Second)
+	} else if sample {
+		v.p.Raw("[....] asking %d questions.", total)
 	} else {
 		v.p.Raw("[....] asking %d questions. Agents that run code can take 30 seconds or more each.", total)
 	}
@@ -321,7 +326,9 @@ func (v *RunView) draw() {
 	line("%s %d  %s %d  %s %d%s", m.Ok(), v.pass, m.FailSym(), v.fail, m.Unclear(), v.unclear, m.Grey(fmt.Sprintf(" · %d waiting", waiting)))
 	v.p.Blank()
 	n++
-	if done == 0 {
+	if done == 0 && v.sample {
+		line("%s", m.Grey("Waiting for the first answer."))
+	} else if done == 0 {
 		line("%s", m.Grey(FirstAnswerNote))
 	} else {
 		line("%s", m.Grey("latest"))
