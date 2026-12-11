@@ -3,6 +3,7 @@ package file
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -86,11 +87,24 @@ func TestFileErrors(t *testing.T) {
 	}
 	for name, body := range cases {
 		s := &Source{Path: name, Open: open([]byte(body))}
-		if _, err := s.Tests(context.Background(), nil, model.GenOptions{}); err == nil {
-			t.Errorf("%s accepted", name)
+		_, err := s.Tests(context.Background(), nil, model.GenOptions{})
+		var fe *model.FileError
+		if !errors.As(err, &fe) || fe.Path != name || fe.Fix == "" {
+			t.Errorf("%s: %v, want a FileError with a fix", name, err)
 		}
 	}
-	if _, err := New(filepath.Join(t.TempDir(), "missing.csv")).Read(); err == nil || !os.IsNotExist(err) {
+
+	// A missing column is named, in the problem and in the fix.
+	s0 := &Source{Path: "q.csv", Open: open([]byte("question,expected\nHow many?,5\n"))}
+	_, err := s0.Read()
+	var fe *model.FileError
+	if !errors.As(err, &fe) {
+		t.Fatalf("missing answer column: %v", err)
+	}
+	if !strings.Contains(fe.Problem, "no column named answer (found: question, expected)") || !strings.Contains(fe.Fix, "add a column named answer") {
+		t.Errorf("missing answer column: %q / %q", fe.Problem, fe.Fix)
+	}
+	if _, err := New(filepath.Join(t.TempDir(), "missing.csv")).Read(); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("missing file: %v", err)
 	}
 	s := New("tests/q.csv")
