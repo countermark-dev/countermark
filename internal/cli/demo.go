@@ -26,7 +26,7 @@ func (a *App) demoCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "demo",
 		Short: "Full run on built-in sample data",
-		Long:  "Runs everything on a built-in sales model and a sample agent that makes the\nmistakes real agents make. No accounts, no setup.",
+		Long:  "Runs everything on a built-in sales model and a sample agent built to make\ncommon mistakes. No accounts, no setup.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()

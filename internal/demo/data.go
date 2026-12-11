@@ -1,6 +1,6 @@
 // Package demo is the built-in sample: a sales model, its data, example
-// queries, a question file, an in-process engine and a sample agent that makes
-// the mistakes real agents make. It needs no network and no accounts.
+// queries, a question file, an in-process engine and a sample agent built to
+// make common mistakes. It needs no network and no accounts.
 package demo
 
 import (
