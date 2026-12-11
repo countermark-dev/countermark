@@ -25,15 +25,15 @@ type Failed struct {
 // Answer compiles each test's query, runs it on the engine and stores the result.
 // Tests that already have an expected answer (from a question file) are left alone.
 // Tests whose query fails or returns nothing are dropped and reported.
+// Alternates are worked out in the same batches; one that fails is dropped
+// quietly, because it only helps name a mistake.
 func Answer(ctx context.Context, eng model.QueryEngine, computedBy string, now time.Time, tests []model.Test, progress Progress) ([]model.Test, []Failed, error) {
-	type job struct {
-		res *model.ResultTable
-		err error
-		run bool
-	}
+	type ref struct{ test, alt, part int } // alt -1 is the test itself; part 1 is an alternate's Less
+	var texts []string
+	var refs []ref
+	compileErr := map[int]error{}
+	run := map[int]bool{}
 	tests = append([]model.Test(nil), tests...)
-	jobs := make([]job, len(tests))
-	var todo []int
 	for i := range tests {
 		t := &tests[i]
 		if !t.Expected.IsZero() {
@@ -42,62 +42,80 @@ func Answer(ctx context.Context, eng model.QueryEngine, computedBy string, now t
 		if t.QueryText == "" && t.Query != nil {
 			text, err := eng.Compile(*t.Query)
 			if err != nil {
-				jobs[i].err = err
+				compileErr[i] = err
 				continue
 			}
 			t.QueryText = text
 		}
-		jobs[i].run = true
-		todo = append(todo, i)
-	}
-	need, done := len(todo), 0
-	batch, canBatch := eng.(model.BatchEngine)
-	step := 1
-	if canBatch {
-		step = 100
-	}
-	for k := 0; k < len(todo); k += step {
-		if err := ctx.Err(); err != nil {
-			return nil, nil, err
-		}
-		part := todo[k:min(k+step, len(todo))]
-		if canBatch {
-			texts := make([]string, len(part))
-			for j, i := range part {
-				texts[j] = tests[i].QueryText
+		run[i] = true
+		texts, refs = append(texts, t.QueryText), append(refs, ref{i, -1, 0})
+		t.Alternates = append([]model.Alternate(nil), t.Alternates...)
+		for a := range t.Alternates {
+			alt := &t.Alternates[a]
+			alt.Value = nil
+			parts := []struct {
+				q    *model.Query
+				text *string
+			}{{alt.Query, &alt.QueryText}, {alt.Less, &alt.LessText}}
+			for k, p := range parts {
+				if p.q == nil {
+					continue
+				}
+				if *p.text == "" {
+					text, err := eng.Compile(*p.q)
+					if err != nil {
+						continue
+					}
+					*p.text = text
+				}
+				texts, refs = append(texts, *p.text), append(refs, ref{i, a, k})
 			}
-			res, errs := batch.ExecuteBatch(ctx, texts)
-			for j, i := range part {
-				jobs[i].res, jobs[i].err = res[j], errs[j]
-			}
-		} else {
-			i := part[0]
-			jobs[i].res, jobs[i].err = eng.Execute(ctx, tests[i].QueryText)
-		}
-		if ctx.Err() != nil {
-			return nil, nil, ctx.Err()
-		}
-		done += len(part)
-		if progress != nil {
-			progress(done, need)
 		}
 	}
+
+	res, errs, err := executeAll(ctx, eng, texts, progress)
+	if err != nil {
+		return nil, nil, err
+	}
+	type got struct {
+		table *model.ResultTable
+		err   error
+		ran   bool
+	}
+	main := map[int]got{}
+	altVals := map[[3]int]float64{}
+	for k, r := range refs {
+		if r.alt < 0 {
+			main[r.test] = got{res[k], errs[k], true}
+			continue
+		}
+		if errs[k] != nil {
+			continue
+		}
+		if a, ok := fromTable(res[k], model.UnitNumber); ok && a.Num != nil {
+			altVals[[3]int{r.test, r.alt, r.part}] = *a.Num
+		}
+	}
+
 	var out []model.Test
 	var failed []Failed
 	for i, t := range tests {
-		j := jobs[i]
+		j := main[i]
 		switch {
 		case !t.Expected.IsZero():
 			out = append(out, t)
 			continue
+		case compileErr[i] != nil:
+			failed = append(failed, Failed{t, compileErr[i]})
+			continue
+		case !run[i]:
+			failed = append(failed, Failed{t, fmt.Errorf("the test has no query")})
+			continue
 		case j.err != nil:
 			failed = append(failed, Failed{t, j.err})
 			continue
-		case !j.run:
-			failed = append(failed, Failed{t, fmt.Errorf("the test has no query")})
-			continue
 		}
-		ans, ok := fromTable(j.res, t.Unit)
+		ans, ok := fromTable(j.table, t.Unit)
 		if !ok {
 			failed = append(failed, Failed{t, fmt.Errorf("the query returned nothing")})
 			continue
@@ -108,9 +126,68 @@ func Answer(ctx context.Context, eng model.QueryEngine, computedBy string, now t
 		t.Expected = ans
 		t.ComputedBy = computedBy
 		t.ComputedAt = now.UTC().Truncate(time.Second)
+		t.Alternates = keptAlternates(t, i, altVals)
 		out = append(out, t)
 	}
 	return out, failed, nil
+}
+
+// keptAlternates keeps the alternates whose values were worked out and that
+// differ from the right answer: a mistake that gives the right number can't
+// be told apart from a right answer.
+func keptAlternates(t model.Test, i int, vals map[[3]int]float64) []model.Alternate {
+	var kept []model.Alternate
+	for a, alt := range t.Alternates {
+		v, ok := vals[[3]int{i, a, 0}]
+		if !ok {
+			continue
+		}
+		if alt.Less != nil {
+			less, ok := vals[[3]int{i, a, 1}]
+			if !ok {
+				continue
+			}
+			v -= less
+		}
+		if t.Expected.Num != nil && alt.Unit == "" && math.Abs(v-*t.Expected.Num) <= 1e-9*math.Max(1, math.Abs(v)) {
+			continue
+		}
+		alt.Value = &v
+		kept = append(kept, alt)
+	}
+	return kept
+}
+
+// executeAll runs queries in batches when the engine can, one at a time
+// otherwise. Each query gets its own result or error.
+func executeAll(ctx context.Context, eng model.QueryEngine, texts []string, progress Progress) ([]*model.ResultTable, []error, error) {
+	res := make([]*model.ResultTable, len(texts))
+	errs := make([]error, len(texts))
+	batch, canBatch := eng.(model.BatchEngine)
+	step := 1
+	if canBatch {
+		step = 100
+	}
+	for k := 0; k < len(texts); k += step {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+		end := min(k+step, len(texts))
+		if canBatch {
+			r, e := batch.ExecuteBatch(ctx, texts[k:end])
+			copy(res[k:end], r)
+			copy(errs[k:end], e)
+		} else {
+			res[k], errs[k] = eng.Execute(ctx, texts[k])
+		}
+		if ctx.Err() != nil {
+			return nil, nil, ctx.Err()
+		}
+		if progress != nil {
+			progress(end, len(texts))
+		}
+	}
+	return res, errs, nil
 }
 
 // fromTable reads a one-value result or a one-column list.
@@ -262,6 +339,9 @@ func Merge(old, fresh []model.Test) ([]model.Test, []Change) {
 		seen[k] = true
 		if o, ok := oldBy[k]; ok {
 			if o.SourceHash == t.SourceHash && o.Status == t.Status {
+				// Kept as it was, hand edits and all, but the mistakes to
+				// look for and the period are worked out fresh each time.
+				o.Alternates, o.Relative = t.Alternates, t.Relative
 				posToID[i] = o.ID
 				out = append(out, o)
 				continue

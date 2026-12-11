@@ -107,10 +107,60 @@ func Judge(t model.Test, r *model.Reply, tol Tolerance) model.Result {
 	}
 	if diff <= allowed {
 		res.Verdict = model.Pass
-	} else {
-		res.Verdict = model.Fail
+		return res
+	}
+	res.Verdict = model.Fail
+	if alt, ok := matchAlternate(t, got, tol); ok {
+		res.Cause, res.CauseAgent, res.CauseRight = alt.Cause, alt.Agent, alt.Right
+		if alt.Cause == CauseChangeCount {
+			// "How much did it change" can fairly be answered with a count.
+			res.Verdict = model.Unclear
+			res.CauseText = ChangeCountText
+		}
+	} else if year, ok := fiscalInReply(t.Question, r.Text); ok {
+		res.Cause, res.CauseAgent, res.CauseRight = CauseFiscal, "fiscal "+year, "calendar "+year
 	}
 	return res
+}
+
+var (
+	yearWord   = regexp.MustCompile(`\b(19|20)\d\d\b`)
+	fiscalWord = regexp.MustCompile(`(?i)\bfiscal\b|\bFY\s?'?\d`)
+)
+
+// fiscalInReply finds a reply that says it answered for a fiscal year when
+// the question named that year and didn't say fiscal: "in FY2026" for "in 2026".
+func fiscalInReply(question, reply string) (string, bool) {
+	if fiscalWord.MatchString(question) {
+		return "", false
+	}
+	for _, y := range yearWord.FindAllString(question, -1) {
+		re := regexp.MustCompile(`(?i)\b(?:FY\s?'?(?:` + y + `|` + y[2:] + `)|fiscal(?:\s+year)?\s+` + y + `)\b`)
+		if re.MatchString(reply) {
+			return y, true
+		}
+	}
+	return "", false
+}
+
+// ChangeCountText is the reason given when a percent change was answered as a count.
+const ChangeCountText = "answered the change as a count, not a percent"
+
+// matchAlternate finds the mistake whose answer the agent gave.
+func matchAlternate(t model.Test, got float64, tol Tolerance) (model.Alternate, bool) {
+	for _, a := range t.Alternates {
+		if a.Value == nil {
+			continue
+		}
+		unit := a.Unit
+		if unit == "" {
+			unit = t.Unit
+		}
+		if math.Abs(got-*a.Value) <= tol.Allowed(*a.Value, unit) {
+			return a, true
+		}
+	}
+	return model.Alternate{}, false
 }
 
 // pickNumber chooses the number in a reply that answers the question.

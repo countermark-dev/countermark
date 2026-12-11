@@ -322,6 +322,12 @@ type Test struct {
 	Notes      string    `json:"notes,omitempty" yaml:"notes,omitempty"`
 	// Hash of what the test was built from, so gen can tell what changed.
 	SourceHash string `json:"source_hash,omitempty" yaml:"source_hash,omitempty"`
+	// Alternates are the answers common mistakes give. A wrong answer that
+	// matches one is labelled with that mistake.
+	Alternates []Alternate `json:"alternates,omitempty" yaml:"alternates,omitempty"`
+	// Relative is set on questions like "last month", whose right answer
+	// depends on today's date.
+	Relative *Relative `json:"relative,omitempty" yaml:"relative,omitempty"`
 }
 
 // MeasureName returns the measure the test is about, if any.
@@ -465,4 +471,35 @@ type BatchEngine interface {
 type AgentClient interface {
 	Describe(ctx context.Context) (*AgentInfo, error)
 	Ask(ctx context.Context, question string) (*Reply, error)
+}
+
+// Alternate is the answer a common mistake gives: the other calendar, the
+// change given as a count, the period before or after.
+type Alternate struct {
+	// Cause is the score package's cause key for the mistake.
+	Cause string `json:"cause" yaml:"cause"`
+	// Agent and Right name what was mixed up: "fiscal 2026" for "calendar 2026".
+	Agent string `json:"agent" yaml:"agent"`
+	Right string `json:"right" yaml:"right"`
+	// Query gives the value; when Less is set, the value is Query minus Less.
+	Query     *Query `json:"query,omitempty" yaml:"query,omitempty"`
+	Less      *Query `json:"less,omitempty" yaml:"less,omitempty"`
+	QueryText string `json:"query_text,omitempty" yaml:"query_text,omitempty"`
+	LessText  string `json:"less_text,omitempty" yaml:"less_text,omitempty"`
+	// Unit is the value's unit when it differs from the test's.
+	Unit  Unit     `json:"unit,omitempty" yaml:"unit,omitempty"`
+	Value *float64 `json:"value,omitempty" yaml:"value,omitempty"`
+}
+
+// Relative says which period a relative question was answered for.
+type Relative struct {
+	// Unit is "month" or "quarter"; Offset is -1 for "last".
+	Unit   string `json:"unit" yaml:"unit"`
+	Offset int    `json:"offset" yaml:"offset"`
+	// Period is the one the right answer is for: "2027-01", "2026-Q4".
+	Period string `json:"period" yaml:"period"`
+	// AsOf is the date the period was worked out from.
+	AsOf string `json:"as_of" yaml:"as_of"`
+	// Calendar is the date table, so the query can be rebuilt for another period.
+	Calendar *Calendar `json:"calendar,omitempty" yaml:"calendar,omitempty"`
 }

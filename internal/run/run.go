@@ -171,7 +171,7 @@ func askOne(ctx context.Context, agent model.AgentClient, t model.Test, opt Opti
 		if err == nil {
 			res := score.Judge(t, reply, tolFor(t, opt.Tolerance))
 			res.Duration = took
-			if res.Verdict == model.Fail && opt.Explain != nil {
+			if res.Verdict == model.Fail && res.Cause == "" && opt.Explain != nil {
 				c := opt.Explain(t, res)
 				res.Cause, res.CauseAgent, res.CauseRight, res.Diff = c.Key, c.Agent, c.Right, c.Spans
 			}

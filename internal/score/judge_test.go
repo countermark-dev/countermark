@@ -320,3 +320,22 @@ func TestBareNumberOnPercentTest(t *testing.T) {
 		}
 	}
 }
+
+func TestFiscalInReply(t *testing.T) {
+	for _, c := range []struct {
+		q, reply string
+		want     bool
+	}{
+		{"Revenue in 2026", "Revenue was $5M in FY2026.", true},
+		{"Revenue in 2026", "Revenue was $5M in FY26.", true},
+		{"Revenue in 2026", "Revenue for fiscal year 2026 was $5M.", true},
+		{"Revenue in 2026", "Revenue was $5M in 2026.", false},
+		{"Revenue in 2026", "Revenue was $5M; FY2025 was $4M.", false},
+		{"Revenue in fiscal 2026", "Revenue was $5M in FY2026.", false},
+		{"Revenue in FY2026", "Revenue was $5M in FY2026.", false},
+	} {
+		if _, got := fiscalInReply(c.q, c.reply); got != c.want {
+			t.Errorf("%q / %q: %v", c.q, c.reply, got)
+		}
+	}
+}
