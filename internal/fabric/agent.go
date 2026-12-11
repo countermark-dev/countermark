@@ -49,7 +49,10 @@ type Agent struct {
 
 // NewAgent connects to a data agent's MCP endpoint.
 func NewAgent(c *Client, ws, agentID string, info model.AgentInfo, version string) *Agent {
+	// A Fabric data agent only reads, so a question is safe to send again
+	// after a dropped connection.
 	m := &mcp.Client{URL: c.MCPURL(ws, agentID), HTTP: c.HTTP, Name: "countermark", Version: version,
+		To: "Fabric", RepeatableCalls: true, Sleep: c.Sleep,
 		Header: func(ctx context.Context) (http.Header, error) {
 			tok, err := c.Tokens.Token(ctx, entra.ScopeFabric)
 			if err != nil {

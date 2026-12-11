@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/countermark-dev/countermark/internal/entra"
+	"github.com/countermark-dev/countermark/internal/netx"
 )
 
 // Default API roots.
@@ -184,8 +185,15 @@ type response struct {
 	body   []byte
 }
 
-// call sends one request with a bearer token, retrying throttling and server errors.
+// call sends one request with a bearer token, retrying throttling, server
+// errors and dropped connections. Every call here only reads: GETs, DAX
+// queries (executeQueries) and getDefinition, which starts an operation
+// that changes nothing. So a dropped connection is always retried.
 func (c *Client) call(ctx context.Context, scope, method, u string, in any) (*response, error) {
+	to := "Fabric"
+	if scope == entra.ScopePowerBI {
+		to = "Power BI"
+	}
 	var body []byte
 	if in != nil {
 		var err error
@@ -208,22 +216,22 @@ func (c *Client) call(ctx context.Context, scope, method, u string, in any) (*re
 			req.Header.Set("Content-Type", "application/json")
 		}
 		res, err := c.http().Do(req)
+		var b []byte
+		if err == nil {
+			b, err = io.ReadAll(io.LimitReader(res.Body, 64<<20))
+			_ = res.Body.Close()
+		}
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
-			if attempt < c.retries() {
+			if netx.Retry(ctx, err, true) && attempt < c.retries() {
 				if err := c.sleep(ctx, backoff(attempt)); err != nil {
 					return nil, err
 				}
 				continue
 			}
-			return nil, err
-		}
-		b, err := io.ReadAll(io.LimitReader(res.Body, 64<<20))
-		_ = res.Body.Close()
-		if err != nil {
-			return nil, err
+			return nil, netx.Plain(to, err)
 		}
 		if res.StatusCode == http.StatusTooManyRequests || res.StatusCode >= 500 {
 			ae := errorBody(res.StatusCode, u, res.Header, b)
