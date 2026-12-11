@@ -1,7 +1,7 @@
 // Command siteref writes the facts the website's reference pages are built
 // from: commands and flags, config keys, exit codes, failure causes, the
 // usage data event, every message doctor and the other commands can print,
-// a full demo run, and the install scripts.
+// a full demo run with the badge for its score, and the install scripts.
 //
 // The website copies its output at build time and fails CI when its copy
 // differs, so the docs can't drift from the code.
@@ -28,6 +28,7 @@ import (
 
 	"github.com/countermark-dev/countermark/internal/cli"
 	"github.com/countermark-dev/countermark/internal/config"
+	"github.com/countermark-dev/countermark/internal/report"
 	"github.com/countermark-dev/countermark/internal/score"
 	"github.com/countermark-dev/countermark/internal/telemetry"
 	"github.com/countermark-dev/countermark/internal/ui"
@@ -227,7 +228,15 @@ func demoRun(out string) error {
 		return err
 	}
 	delete(v, "duration_seconds") // changes every run
-	return writeJSON(filepath.Join(out, "demo-full.json"), v)
+	if err := writeJSON(filepath.Join(out, "demo-full.json"), v); err != nil {
+		return err
+	}
+	s, ok := v["score"].(float64)
+	if !ok {
+		return fmt.Errorf("no score in the demo's JSON")
+	}
+	// The badge `countermark run --badge` writes for this score.
+	return os.WriteFile(filepath.Join(out, "badge.svg"), report.Badge(int(s)), 0o644)
 }
 
 // A message is one problem the CLI can print: a failed doctor check, a
