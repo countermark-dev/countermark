@@ -16,15 +16,14 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/countermark-dev/countermark/internal/config"
 	"github.com/countermark-dev/countermark/internal/custom"
 	"github.com/countermark-dev/countermark/internal/model"
-
 	"github.com/countermark-dev/countermark/internal/netx"
-	"time"
 )
 
 // Agent is one MCP agent.

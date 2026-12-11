@@ -72,11 +72,12 @@ func TestCutOffErrorMessage(t *testing.T) {
 	if !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Error("the raw error isn't kept")
 	}
-	if Plain("Foundry", err) != err {
+	// Plain hands back the very same error in these two cases.
+	if again := Plain("Foundry", err); again != err { //nolint:errorlint // the same value is the point
 		t.Error("wrapped twice")
 	}
 	other := errors.New("HTTP 404")
-	if Plain("Foundry", other) != other {
+	if got := Plain("Foundry", other); got != other { //nolint:errorlint // the same value is the point
 		t.Error("an ordinary error was changed")
 	}
 }

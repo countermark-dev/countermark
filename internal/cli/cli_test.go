@@ -709,7 +709,9 @@ func TestDoctorDroppedConnection(t *testing.T) {
 	if r := cm(t, "init", "--yes", "--agent", "foundry:"+foundrytest.Agent, "--endpoint", f.URL, "--engine", "demo", "--source", "auto"); r.code != 0 {
 		t.Fatalf("init: %d\n%s", r.code, r.err)
 	}
-	isAsk := func(r *http.Request) bool { return r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/responses") }
+	isAsk := func(r *http.Request) bool {
+		return r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/responses")
+	}
 	plain := "The connection to Foundry was cut off. This is usually the network. Run it again."
 	for _, debug := range []bool{false, true} {
 		f.Drops.Set(1, isAsk)

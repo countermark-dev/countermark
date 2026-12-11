@@ -11,12 +11,11 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/countermark-dev/countermark/internal/config"
 	"github.com/countermark-dev/countermark/internal/custom"
 	"github.com/countermark-dev/countermark/internal/model"
-	"time"
-
 	"github.com/countermark-dev/countermark/internal/netx"
 )
 
