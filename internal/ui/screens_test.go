@@ -51,7 +51,7 @@ func TestHelp(t *testing.T) {
 
 func TestInitFound(t *testing.T) {
 	forModes(t, "03-init-found", func(w *bytes.Buffer, m Mode) {
-		InitFound(w, m, "analyst@example.com", "Found workspace Northwind Sales, agent SalesAgent", []FoundSource{
+		InitFound(w, m, "analyst@contoso.com", "Found workspace Northwind Sales, agent SalesAgent", []FoundSource{
 			{"A", "Sales semantic model", "41 measures · 18 columns"},
 			{"A", "Example queries on agent", "12 queries"},
 			{"C", "SalesLakehouse.orders", "table mode (not scored)"},

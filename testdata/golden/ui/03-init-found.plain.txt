@@ -1,5 +1,5 @@
 
-  [ok] Signed in as analyst@example.com
+  [ok] Signed in as analyst@contoso.com
   [ok] Found workspace Northwind Sales, agent SalesAgent
 
   Sources of truth I found

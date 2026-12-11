@@ -14,7 +14,7 @@
 #   CM_ARCH          the CPU build to get, amd64 or arm64 (default: detected)
 #   CM_DOWNLOAD_URL  where releases are (default: GitHub), for mirrors
 #
-# The source of this script: https://github.com/countermark-dev/countermark/blob/main/install/install.ps1
+# The source of this script is install/install.ps1 in the countermark repository.
 
 function Install-Countermark {
     $ErrorActionPreference = 'Stop'
@@ -74,7 +74,7 @@ function Install-Countermark {
         if ($loc -match '/tag/v([^/]+)$') {
             $version = $Matches[1]
         } else {
-            Stop-Install "couldn't find the latest release at $base/latest." 'Check your network, or pick a version: $env:CM_VERSION = "0.1.0"'
+            Stop-Install "couldn't find the latest release at $base/latest." 'If there is no release yet, see https://countermark.sh/download. Otherwise check your network, or pick a version: $env:CM_VERSION = "0.1.0"'
         }
     }
 
@@ -97,7 +97,7 @@ function Install-Countermark {
             }
             & cosign verify-blob --bundle "$tmp\checksums.txt.sigstore.json" --certificate-identity-regexp $signer --certificate-oidc-issuer $issuer "$tmp\checksums.txt" *> $null
             if ($LASTEXITCODE -ne 0) {
-                Stop-Install "the signature on checksums.txt doesn't check out." "Nothing was installed. Please tell us: https://github.com/$repo/security"
+                Stop-Install "the signature on checksums.txt doesn't check out." "Nothing was installed. Please report it: https://countermark.sh/security"
             }
             Write-Host '  signature checked with cosign'
         }
@@ -110,7 +110,7 @@ function Install-Countermark {
         if (-not $want) { Stop-Install "checksums.txt has no line for $archive." 'Nothing was installed.' }
         $got = (Get-FileHash -Algorithm SHA256 "$tmp\$archive").Hash.ToLower()
         if ($got -ne $want) {
-            Stop-Install "the checksum of $archive doesn't match checksums.txt." "Nothing was installed. Try again; if it happens again, please tell us: https://github.com/$repo/security"
+            Stop-Install "the checksum of $archive doesn't match checksums.txt." "Nothing was installed. Try again; if it happens again, please report it: https://countermark.sh/security"
         }
         Write-Host '  checksum matches'
 
@@ -127,7 +127,7 @@ function Install-Countermark {
             Stop-Install "couldn't write to $dir." 'Pick another folder: $env:CM_INSTALL_DIR = "C:\some\dir"'
         }
         & $exe version *> $null
-        if ($LASTEXITCODE -ne 0) { Stop-Install "the installed countermark doesn't run on this machine." "Please tell us: https://github.com/$repo/issues" }
+        if ($LASTEXITCODE -ne 0) { Stop-Install "the installed countermark doesn't run on this machine." "Please report it: https://countermark.sh/community" }
 
         Write-Host "Installed $exe"
         $onPath = ($env:Path -split ';') | Where-Object { $_.TrimEnd('\') -ieq $dir.TrimEnd('\') }

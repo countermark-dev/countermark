@@ -10,6 +10,12 @@ inputs:
   out:
     description: The folder to write into.
     required: true
+  binary:
+    description: >-
+      Optional. Where to also build the countermark binary, so the website
+      can run the commands its pages show.
+    required: false
+    default: ''
 
 runs:
   using: composite
@@ -23,6 +29,11 @@ runs:
       env:
         DO_NOT_TRACK: "1"
         OUT: ${{ inputs.out }}
+        BIN: ${{ inputs.binary }}
       run: |
         case "$OUT" in /*) ;; *) OUT="$GITHUB_WORKSPACE/$OUT" ;; esac
         go run ./tools/siteref -out "$OUT"
+        if [ -n "$BIN" ]; then
+          case "$BIN" in /*) ;; *) BIN="$GITHUB_WORKSPACE/$BIN" ;; esac
+          go build -o "$BIN" ./cmd/countermark
+        fi
