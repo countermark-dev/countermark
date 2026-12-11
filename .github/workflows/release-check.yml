@@ -197,7 +197,12 @@ jobs:
         shell: pwsh
         run: |
           if (Get-Command winget -ErrorAction SilentlyContinue) {
-            winget validate --manifest "dist/winget/manifests/c/Countermark/Countermark/$env:VERSION"
+            # An older winget than the manifest schema warns about the schema
+            # header and exits non-zero; only a failed validation fails here.
+            $out = winget validate --manifest "dist/winget/manifests/c/Countermark/Countermark/$env:VERSION" | Out-String
+            Write-Host $out
+            if ($out -notmatch 'Manifest validation succeeded') { exit 1 }
+            exit 0
           } else {
             Write-Host "winget isn't on this runner; the manifest is validated by hand before release (see the runbook)."
           }
