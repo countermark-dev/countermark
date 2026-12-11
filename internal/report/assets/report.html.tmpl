@@ -12,7 +12,7 @@
 <filter id="ink"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="3" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.2"/></filter>
 <symbol id="mark" viewBox="0 0 64 64"><circle cx="27" cy="27" r="20" fill="none" stroke="currentColor" stroke-width="6"/><g transform="rotate(-10 44 44)"><rect x="30" y="30" width="28" height="28" rx="8" fill="#0B6E4F" stroke="#FBFAF7" stroke-width="4"/><path d="M37.5 44.5l5 5 9-10" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g></symbol>
 </defs></svg>
-<div class="top">countermark-report.html · made on your machine · nothing in this file was sent anywhere{{if .V.Sample}} · sample data{{end}}</div>
+<header class="top">countermark-report.html · made on your machine · nothing in this file was sent anywhere{{if .V.Sample}} · sample data{{end}}</header>
 <div class="ledger"><main class="wrap">
 
 <div class="rhead">
@@ -32,12 +32,12 @@
 </section>
 
 <div class="two">
-<section class="card"><h3>Why it failed</h3>
+<section class="card"><h2>Why it failed</h2>
 {{if .V.Causes}}<p class="note">Fix the top cause first. One fix often clears ten failures.</p>
 <div class="bars">{{range .V.Causes}}
 <div class="row"><div>{{.Text}}<div class="bar"><b style="width:{{.Width}}%"></b></div></div><b class="mono">{{.Count}}</b></div>{{end}}
 </div>{{else}}<p class="note">Nothing failed.</p>{{end}}</section>
-<section class="card"><h3>Weakest measures</h3>
+<section class="card"><h2>Weakest measures</h2>
 {{if .V.Weakest}}<div class="bars" style="margin-top:10px">{{range .V.Weakest}}
 <div class="row"><div>{{.Measure}} <span style="color:var(--muted)">· {{.Tests}} {{if eq .Tests 1}}test{{else}}tests{{end}}</span><div class="bar"><b class="bg-{{.Color}}" style="width:{{.Percent}}%"></b></div></div><b class="mono">{{.Percent}}%</b></div>{{end}}
 </div>{{else}}<p class="note">No tests are tied to a measure.</p>{{end}}</section>
@@ -59,13 +59,13 @@
 {{end}}{{if gt (len .V.Failures) .Shown}}<button class="btn light more" id="more-failures" type="button" hidden>Show {{sub (len .V.Failures) .Shown}} more failures</button>{{end}}
 {{end}}
 
-{{if .V.Conflicts}}<section class="card conflict"><h3>{{len .V.Conflicts}} source {{if eq (len .V.Conflicts) 1}}conflict{{else}}conflicts{{end}}, left out of the score</h3>
+{{if .V.Conflicts}}<section class="card conflict"><h2>{{len .V.Conflicts}} source {{if eq (len .V.Conflicts) 1}}conflict{{else}}conflicts{{end}}, left out of the score</h2>
 {{range .V.Conflicts}}<p>{{.}}</p>{{end}}</section>{{end}}
 
 <h2 class="sec">All tests</h2>
 <div class="tools"><input id="search" type="search" placeholder="Search questions, IDs, sources" aria-label="Search tests">
 <select id="verdict" aria-label="Show"><option value="">All results</option><option value="pass">Pass</option><option value="fail">Fail</option><option value="unclear">Unclear</option><option value="error">Not answered</option><option value="conflict">Conflict</option></select></div>
-<div class="card tablecard"><table class="sym" id="tests"><thead><tr><th>ID</th><th>Question</th><th>Result</th><th>Agent said</th><th>Right answer</th><th>Note</th></tr></thead><tbody>
+<div class="card tablecard" tabindex="0" role="region" aria-label="All tests"><table class="sym" id="tests"><thead><tr><th>ID</th><th>Question</th><th>Result</th><th>Agent said</th><th>Right answer</th><th>Note</th></tr></thead><tbody>
 {{range .V.Tests}}<tr data-v="{{.Verdict}}"><td class="mono">{{.ID}} <span class="grade g{{.Grade}}">{{.Grade}}</span></td><td>{{.Question}}<div class="lbl">{{.Source}}{{if not .InScore}} · not in score{{end}}</div></td><td class="v-{{.Verdict}}">{{verdictText .Verdict}}</td><td class="mono">{{.Said}}</td><td class="mono">{{.Right}}</td><td>{{.Note}}</td></tr>
 {{end}}<tr id="no-match" hidden><td colspan="6" class="empty">No tests match.</td></tr>
 </tbody></table></div>
