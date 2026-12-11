@@ -28,6 +28,18 @@ type Check struct {
 	Code string
 }
 
+// ErrText is an error as a check shows it. With --debug it also shows the
+// raw error under a plain one, such as the network error under "The
+// connection to Foundry was cut off."
+func ErrText(err error) string {
+	if DebugLog != nil {
+		if s := fmt.Sprintf("%+v", err); s != err.Error() {
+			return s
+		}
+	}
+	return err.Error()
+}
+
 // Conn is a connected platform.
 type Conn struct {
 	Kind       string

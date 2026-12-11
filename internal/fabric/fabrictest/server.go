@@ -22,6 +22,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+
+	"github.com/countermark-dev/countermark/internal/netx/netxtest"
 )
 
 // IDs of the fake items.
@@ -35,6 +37,8 @@ const (
 
 // Server is the fake.
 type Server struct {
+	// Drops drops connections on purpose, with no answer.
+	Drops netxtest.Plan
 	*httptest.Server
 	// Answer is what the data agent says to a question.
 	Answer func(question string) string
@@ -90,6 +94,9 @@ var (
 )
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
+	if s.Drops.Take(w, r) {
+		return
+	}
 	if r.Header.Get("Authorization") != "Bearer "+s.Token {
 		writeJSON(w, 401, map[string]any{"errorCode": "TokenExpired", "message": "Access token has expired, resubmit with a new access token"})
 		return

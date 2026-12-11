@@ -378,3 +378,48 @@ func TestFoundryRetiredAndUnsupported(t *testing.T) {
 		t.Fatalf("fabric tool: %+v", checks)
 	}
 }
+
+func isResponses(r *http.Request) bool {
+	return r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/responses")
+}
+
+// A question whose connection drops is sent again when the agent's tools
+// only read: the fake drops the first two, and the third is answered.
+func TestFoundryDroppedConnectionIsRetried(t *testing.T) {
+	f := fakeFoundry(t)
+	f.Drops.Set(2, isResponses)
+	conn := foundryConn(t, f, "  name: "+foundrytest.Agent+"\n")
+	text, _, err := ask(t, conn, "How many orders?")
+	if err != nil {
+		t.Fatalf("ask: %v", err)
+	}
+	if text == "" || f.Drops.Dropped() != 2 || len(f.Asked) != 1 {
+		t.Errorf("text %q, dropped %d, answered %d", text, f.Drops.Dropped(), len(f.Asked))
+	}
+
+	// Reads are retried too.
+	f.Drops.Set(1, func(r *http.Request) bool { return r.Method == http.MethodGet })
+	if checks := conn.Doctor(context.Background()); checkNamed(checks, "Agent found") == nil || !checkNamed(checks, "Agent found").OK {
+		t.Errorf("reading the agent after a dropped connection: %+v", checks)
+	}
+}
+
+// With a tool that can change things outside Foundry, a question that may
+// have been sent isn't sent again, and the error says so plainly.
+func TestFoundryDroppedConnectionNotRepeatedForWritingTools(t *testing.T) {
+	f := fakeFoundry(t)
+	f.PromptTools = []string{"code_interpreter", "openapi"}
+	f.Drops.Set(1, isResponses)
+	conn := foundryConn(t, f, "  name: "+foundrytest.Agent+"\n")
+	_, _, err := ask(t, conn, "How many orders?")
+	want := "The connection to Foundry was cut off. This is usually the network. Run it again."
+	if err == nil || err.Error() != want {
+		t.Fatalf("err = %v, want %q", err, want)
+	}
+	if f.Drops.Dropped() != 1 || len(f.Asked) != 0 {
+		t.Errorf("sent again: dropped %d, answered %d", f.Drops.Dropped(), len(f.Asked))
+	}
+	if s := fmt.Sprintf("%+v", err); !strings.Contains(s, want) || s == want {
+		t.Errorf("--debug shows no raw error: %s", s)
+	}
+}

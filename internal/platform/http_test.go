@@ -15,6 +15,7 @@ import (
 	"github.com/countermark-dev/countermark/internal/custom"
 	"github.com/countermark-dev/countermark/internal/exampleagent"
 	"github.com/countermark-dev/countermark/internal/httplog"
+	"github.com/countermark-dev/countermark/internal/netx/netxtest"
 	"github.com/countermark-dev/countermark/internal/run"
 )
 
@@ -240,5 +241,28 @@ engine: {demo: {}}
 	}
 	if !strings.Contains(out, "/ask") {
 		t.Fatalf("log:\n%s", out)
+	}
+}
+
+// An HTTP agent is your own code, so a question whose connection drops
+// after it was sent isn't sent again. The error says what happened.
+func TestHTTPAgentDroppedConnection(t *testing.T) {
+	a, err := exampleagent.New(context.Background(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &netxtest.Dropper{Next: a.Handler(""), Drops: 1}
+	s := httptest.NewServer(d)
+	t.Cleanup(s.Close)
+	conn, err := Open(context.Background(), parseConfig(t, "version: 1\nagent:\n  kind: http\n  url: "+s.URL+"/ask\n  body: { question: \"{{question}}\" }\n  answer: $.answer.text\nsources: [auto]\nengine: {demo: {}}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = ask(t, conn, "How many orders were there in 2025?")
+	if want := "The connection to the agent was cut off. This is usually the network. Run it again."; err == nil || err.Error() != want {
+		t.Fatalf("err = %v, want %q", err, want)
+	}
+	if d.Seen() != 1 {
+		t.Errorf("the question was sent %d times", d.Seen())
 	}
 }

@@ -240,19 +240,45 @@ type RunView struct {
 	lines               int
 	now                 func() time.Time
 	agent               string
+	stop, stopped       chan struct{}
 }
 
-// NewRunView starts the live view of a run.
+// FirstAnswerNote is shown until the first answer of a run comes back.
+const FirstAnswerNote = "Waiting for the first answer. Agents that run code can take 30 seconds or more."
+
+// NewRunView starts the live view of a run. In a terminal it redraws every
+// second, so the time keeps moving while the agent is slow to answer.
 func NewRunView(w io.Writer, m Mode, agent string, total, concurrency int) *RunView {
 	v := &RunView{p: Printer{w, m}, total: total, conc: concurrency, start: time.Now(), now: time.Now, agent: agent}
 	if m.Animate {
 		v.p.Blank()
 		v.p.Line("Asking %s %d questions · %d at a time", m.Bold(agent), total, concurrency)
 		v.p.Blank()
+		v.tick(time.Second)
 	} else {
-		v.p.Raw("[....] asking %d questions", total)
+		v.p.Raw("[....] asking %d questions. Agents that run code can take 30 seconds or more each.", total)
 	}
 	return v
+}
+
+// tick redraws the view every interval until Finish.
+func (v *RunView) tick(every time.Duration) {
+	v.stop, v.stopped = make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(v.stopped)
+		t := time.NewTicker(every)
+		defer t.Stop()
+		for {
+			select {
+			case <-v.stop:
+				return
+			case <-t.C:
+				v.mu.Lock()
+				v.draw()
+				v.mu.Unlock()
+			}
+		}
+	}()
 }
 
 // Add records one answer and redraws.
@@ -295,9 +321,13 @@ func (v *RunView) draw() {
 	line("%s %d  %s %d  %s %d%s", m.Ok(), v.pass, m.FailSym(), v.fail, m.Unclear(), v.unclear, m.Grey(fmt.Sprintf(" · %d waiting", waiting)))
 	v.p.Blank()
 	n++
-	line("%s", m.Grey("latest"))
-	for _, l := range v.latest {
-		line("%s", latestLine(m, l))
+	if done == 0 {
+		line("%s", m.Grey(FirstAnswerNote))
+	} else {
+		line("%s", m.Grey("latest"))
+		for _, l := range v.latest {
+			line("%s", latestLine(m, l))
+		}
 	}
 	v.lines = n
 }
@@ -322,6 +352,11 @@ func latestLine(m Mode, l Latest) string {
 
 // Finish clears the live lines and prints how long it took.
 func (v *RunView) Finish() time.Duration {
+	if v.stop != nil {
+		close(v.stop)
+		<-v.stopped
+		v.stop = nil
+	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	el := v.now().Sub(v.start)

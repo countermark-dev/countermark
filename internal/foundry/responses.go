@@ -226,7 +226,9 @@ func (c *Client) Ask(ctx context.Context, t Target, question string) (*Response,
 		if err != nil {
 			return nil, err
 		}
-		res, err := c.request(ctx, http.MethodPost, path, q, b, "application/json")
+		// With store: false and read-only tools, asking twice changes
+		// nothing in the project.
+		res, err := c.request(ctx, http.MethodPost, path, q, b, "application/json", c.AsksRepeatable.Load() && !c.kept.Load())
 		if err != nil {
 			return nil, err
 		}
@@ -255,7 +257,7 @@ func (c *Client) Ask(ctx context.Context, t Target, question string) (*Response,
 		if wait < 8*time.Second {
 			wait *= 2
 		}
-		res, err := c.request(ctx, http.MethodGet, path+"/"+url.PathEscape(r.ID), q, nil, "")
+		res, err := c.request(ctx, http.MethodGet, path+"/"+url.PathEscape(r.ID), q, nil, "", true)
 		if err != nil {
 			return nil, err
 		}
@@ -370,8 +372,10 @@ func decode(m map[string]any) (*Response, error) {
 // Invoke sends a body to a hosted agent's invocations endpoint. With no
 // session ID, Foundry starts a new session, so nothing carries over.
 func (c *Client) Invoke(ctx context.Context, agent string, body []byte, contentType string) ([]custom.Event, error) {
+	// A hosted agent is your own code, so a question is sent again only if
+	// it never reached Foundry.
 	res, err := c.request(ctx, http.MethodPost, "/agents/"+url.PathEscape(agent)+"/endpoint/protocols/invocations",
-		url.Values{"api-version": {APIVersion}}, body, contentType)
+		url.Values{"api-version": {APIVersion}}, body, contentType, false)
 	if err != nil {
 		return nil, err
 	}

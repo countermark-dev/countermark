@@ -21,6 +21,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+
+	"github.com/countermark-dev/countermark/internal/netx/netxtest"
 )
 
 // IDs of the fake objects.
@@ -44,6 +46,8 @@ type Reply struct {
 
 // Server is the fake.
 type Server struct {
+	// Drops drops connections on purpose, with no answer.
+	Drops netxtest.Plan
 	*httptest.Server
 	// Answer is Genie's reply to a question.
 	Answer func(question string) Reply
@@ -115,6 +119,9 @@ var (
 )
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
+	if s.Drops.Take(w, r) {
+		return
+	}
 	p := r.URL.Path
 	if p == "/oidc/v1/token" {
 		s.token(w, r)

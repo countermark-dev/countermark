@@ -101,6 +101,19 @@ func (a *App) mode() ui.Mode {
 
 func (a *App) printer() ui.Printer { return ui.Printer{W: a.Out, M: a.mode()} }
 
+// withProgress shows slow steps, like waiting for an agent's answer, on
+// stderr while they run: a spinner with the seconds so far in a terminal,
+// one line in plain mode and CI. --quiet shows nothing.
+func (a *App) withProgress(ctx context.Context) context.Context {
+	if a.Quiet {
+		return ctx
+	}
+	m := a.mode()
+	return platform.WithProgress(ctx, func(text string) func() {
+		return ui.StartWaiting(a.Err, m, text).Stop
+	})
+}
+
 // say prints a line unless --quiet or --json.
 func (a *App) say(format string, args ...any) {
 	if a.Quiet || a.JSON {
