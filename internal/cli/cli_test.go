@@ -729,6 +729,7 @@ func TestDoctorDroppedConnection(t *testing.T) {
 			t.Errorf("debug %v: raw error shown %v\n%s", debug, raw, all)
 		}
 	}
+}
 
 // A question file without an answer column is a problem in the file:
 // exit code 2, and a fix that names the column. It used to be exit code 3
