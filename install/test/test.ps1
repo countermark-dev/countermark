@@ -68,3 +68,4 @@ try {
 
 if ($failures -ne 0) { Write-Host "$failures failed"; exit 1 }
 Write-Host 'all passed'
+exit 0
