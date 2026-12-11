@@ -145,6 +145,12 @@ func ExplainFailure(t model.Test, expectedQuery string, res model.Result, measur
 	}
 	exp := features(expectedQuery)
 	got := features(res.AgentQuery)
+	if !queryDialect(res.AgentDialect) || len(got.aggs) == 0 {
+		// The agent's query isn't DAX or SQL, for example Python from a code
+		// interpreter, where .max() and .sum() look like aggregations.
+		// Comparing it would only invent a cause, so look at the numbers alone.
+		return numberCause(t, res)
+	}
 
 	// The measure or aggregation.
 	if !sameStrings(exp.aggKeys(), got.aggKeys()) && !writtenOut(exp, got, measures) {
@@ -169,7 +175,7 @@ func ExplainFailure(t model.Test, expectedQuery string, res model.Result, measur
 		if g.span.End > 0 {
 			c.Spans = []model.Span{g.span}
 		}
-		if isRate(t, e) && !isRate(t, g) && t.Unit == model.UnitPercent {
+		if isRate(t, e) && !isRate(t, g) && t.Unit == model.UnitPercent && !answeredAsRate(res) {
 			c.Key = CauseUnits
 			c.Agent, c.Right = "a count", "a rate"
 		}
@@ -199,6 +205,28 @@ func ExplainFailure(t model.Test, expectedQuery string, res model.Result, measur
 	}
 
 	// Same query shape: look at the numbers.
+	return numberCause(t, res)
+}
+
+// queryDialect reports whether Countermark can compare a query in this
+// dialect with the expected one. Unknown (empty) is tried.
+func queryDialect(d string) bool {
+	d = strings.ToLower(d)
+	return d == "" || d == "dax" || strings.Contains(d, "sql")
+}
+
+// answeredAsRate reports whether the agent's number reads as a rate: written
+// with a percent sign, or a fraction between -1 and 1.
+func answeredAsRate(res model.Result) bool {
+	if strings.Contains(res.GotText, "%") {
+		return true
+	}
+	return res.Got.Num != nil && math.Abs(*res.Got.Num) <= 1
+}
+
+// numberCause labels a failure from the numbers alone: off by a power of
+// ten is units, a few percent is rounding.
+func numberCause(t model.Test, res model.Result) Cause {
 	if res.Got.Num != nil && t.Expected.Num != nil {
 		g, e := *res.Got.Num, *t.Expected.Num
 		if e != 0 && g != 0 {

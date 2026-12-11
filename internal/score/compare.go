@@ -72,6 +72,7 @@ func Judge(t model.Test, r *model.Reply, tol Tolerance) model.Result {
 	}
 	res.Reply = r.Text
 	res.AgentQuery = r.Query
+	res.AgentDialect = r.Dialect
 	if len(t.Expected.List) > 0 {
 		return judgeList(t, r, res)
 	}
@@ -177,16 +178,11 @@ func fitsUnit(n Number, u model.Unit) bool {
 }
 
 // toUnit turns what was written into the unit of the expected answer.
-// Percent answers are stored as fractions: "38.9%" and "0.389" both give 0.389,
-// and a bare "38.9" for a percent question reads as 38.9%.
+// Percent answers are stored as fractions: "38.9%" gives 0.389. A bare number
+// is read as written, never scaled: "0.389" is 0.389, and "345" stays 345,
+// because a bare 345 is more often a count than 345 percent.
 func toUnit(n Number, u model.Unit) float64 {
-	if u == model.UnitPercent {
-		if n.Percent {
-			return n.Value / 100
-		}
-		if math.Abs(n.Value) <= 1 {
-			return n.Value
-		}
+	if u == model.UnitPercent && n.Percent {
 		return n.Value / 100
 	}
 	return n.Value

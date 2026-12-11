@@ -56,6 +56,29 @@ var magnitudes = []magnitude{
 // Indian grouping (1,20,000) is tried first.
 var numCore = regexp.MustCompile(`^(?:\d{1,2}(?:,\d{2})+,\d{3}(?:\.\d+)?|\d{1,3}(?:(?:,|\.|'|’| | | )\d{3})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?|[.,]\d+)`)
 
+// numWhole is numCore for a whole string; numRun is the digits and
+// separators a number can be made of.
+var (
+	numWhole = regexp.MustCompile(`^(?:` + strings.TrimPrefix(numCore.String(), "^") + `)$`)
+	numRun   = regexp.MustCompile(`^[\d.,'\x{2019}\x{00a0}\x{202f}\x{2009}]+`)
+)
+
+// matchNumber returns the longest start of s that is a whole number and
+// isn't followed by a digit. A plain leftmost match can stop inside a number:
+// in "0.0525", ".052" looks like a thousands group, which would leave 0.052.
+func matchNumber(s string) string {
+	run := numRun.FindString(s)
+	for l := len(run); l > 0; l-- {
+		if l < len(s) && (!utf8.RuneStart(s[l]) || isASCIIDigit(s[l])) {
+			continue // inside a separator's bytes, or the number goes on
+		}
+		if numWhole.MatchString(s[:l]) {
+			return s[:l]
+		}
+	}
+	return ""
+}
+
 // Extract finds every number in text, in order.
 func Extract(text string) []Number {
 	var out []Number
@@ -103,7 +126,7 @@ func parseAt(text string, start int) (Number, int, bool) {
 			return Number{}, 0, false // dates and times: 1/31, 09:14
 		}
 	}
-	m := numCore.FindString(text[start:])
+	m := matchNumber(text[start:])
 	if m == "" {
 		return Number{}, 0, false
 	}

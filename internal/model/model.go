@@ -381,21 +381,24 @@ const (
 
 // Result is one asked question.
 type Result struct {
-	TestID     string        `json:"test_id"`
-	Question   string        `json:"question"`
-	Verdict    Verdict       `json:"verdict"`
-	Got        Answer        `json:"got"`
-	GotText    string        `json:"got_text,omitempty"` // the number as the agent wrote it
-	Reply      string        `json:"reply"`
-	AgentQuery string        `json:"agent_query,omitempty"`
-	Cause      string        `json:"cause,omitempty"`
-	CauseAgent string        `json:"cause_agent,omitempty"` // what the agent used
-	CauseRight string        `json:"cause_right,omitempty"` // what it should have used
-	CauseText  string        `json:"cause_detail,omitempty"`
-	Diff       []Span        `json:"diff,omitempty"` // parts of the agent's query that differ
-	OffBy      float64       `json:"off_by,omitempty"`
-	Error      string        `json:"error,omitempty"`
-	Duration   time.Duration `json:"duration_ns"`
+	TestID     string  `json:"test_id"`
+	Question   string  `json:"question"`
+	Verdict    Verdict `json:"verdict"`
+	Got        Answer  `json:"got"`
+	GotText    string  `json:"got_text,omitempty"` // the number as the agent wrote it
+	Reply      string  `json:"reply"`
+	AgentQuery string  `json:"agent_query,omitempty"`
+	// AgentDialect is the agent query's language: "dax", "snowflake-sql",
+	// "python". Empty when the agent didn't say.
+	AgentDialect string        `json:"agent_dialect,omitempty"`
+	Cause        string        `json:"cause,omitempty"`
+	CauseAgent   string        `json:"cause_agent,omitempty"` // what the agent used
+	CauseRight   string        `json:"cause_right,omitempty"` // what it should have used
+	CauseText    string        `json:"cause_detail,omitempty"`
+	Diff         []Span        `json:"diff,omitempty"` // parts of the agent's query that differ
+	OffBy        float64       `json:"off_by,omitempty"`
+	Error        string        `json:"error,omitempty"`
+	Duration     time.Duration `json:"duration_ns"`
 }
 
 // Span marks a byte range in a query.

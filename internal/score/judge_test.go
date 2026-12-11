@@ -1,6 +1,7 @@
 package score
 
 import (
+	"math"
 	"strings"
 	"testing"
 
@@ -250,5 +251,72 @@ func TestRateIsNotWrittenOut(t *testing.T) {
 	tt := model.Test{Unit: model.UnitPercent, Expected: num(0.04155)}
 	if c := ExplainFailure(tt, right, model.Result{AgentQuery: agent, Got: num(387)}, measures); c.Key != CauseUnits {
 		t.Errorf("cause %s, want units", c.Key)
+	}
+}
+
+// Two replies from a live Foundry run, whose code interpreter writes Python.
+// Both answers are rates, so neither is a units mistake, and nothing in
+// Python can show a wrong measure.
+func TestLiveRateRepliesAreNotUnits(t *testing.T) {
+	measures := map[string]string{
+		"Returns Rate":   "DIVIDE(SUM(Sales[ReturnQty]), SUM(Sales[Quantity]))",
+		"Gross Margin %": "DIVIDE([Revenue] - [Cost], [Revenue])",
+	}
+	cases := []struct {
+		name, right, agent, reply string
+		test                      model.Test
+	}{
+		{
+			name:  "returns rate for clothing in 2026",
+			right: "EVALUATE ROW(\"v\",\n  CALCULATE([Returns Rate],\n    'Product'[Category] = \"Clothing\",\n    'Date'[Year] = 2026))",
+			agent: "import pandas as pd, os, glob, numpy as np\nsales=pd.read_csv('/mnt/data/assistant-2njciJTa2wJofB5jd8R7Ud-sales.csv')\ncust=pd.read_csv('/mnt/data/assistant-3wUF77ytnm7FzJxZGV1Pq7-customer.csv')\nprod=pd.read_csv('/mnt/data/assistant-9zY99EKmzhUx51SAxJuvTS-product.csv')\nsales.head(), cust.head(), prod.head(), sales.columns, cust.columns, prod.columns\n",
+			reply: "3.78%",
+			test:  model.Test{ID: "t-0006", Question: "What was the returns rate for clothing in 2026?", Unit: model.UnitPercent, Expected: num(0.04155)},
+		},
+		{
+			name:  "gross margin last month",
+			right: "EVALUATE ROW(\"v\",\n  CALCULATE([Gross Margin %],\n    'Date'[Month] = \"2027-01\"))",
+			agent: "import pandas as pd, os, json, numpy as np\nsales=pd.read_csv('/mnt/data/assistant-2njciJTa2wJofB5jd8R7Ud-sales.csv')\nsales['OrderDate']=pd.to_datetime(sales['OrderDate'])\nsales.head(), sales['OrderDate'].max(), sales['OrderDate'].min(), sales.columns.tolist()\n",
+			reply: "39.0% was the gross margin last month.",
+			test:  model.Test{ID: "t-0152", Question: "What was the gross margin last month?", Unit: model.UnitPercent, Expected: num(0.363022)},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			c.test.QueryText = c.right
+			res := Judge(c.test, &model.Reply{Text: c.reply, Query: c.agent, Dialect: "python"}, DefaultTolerance)
+			if res.Verdict != model.Fail {
+				t.Fatalf("verdict %s, want fail", res.Verdict)
+			}
+			cause := ExplainFailure(c.test, c.right, res, measures)
+			if cause.Key == CauseUnits || cause.Key == CauseWrongMeasure {
+				t.Errorf("cause %s (%s, not %s), but the agent answered with a rate and its query is Python", cause.Key, cause.Agent, cause.Right)
+			}
+		})
+	}
+
+	// The same mistake in DAX, answered with a rate, is a wrong measure, not units.
+	right := "EVALUATE ROW(\"v\", CALCULATE([Returns Rate], 'Date'[Year] = 2026))"
+	agent := "EVALUATE ROW(\"v\", CALCULATE(SUM(Sales[ReturnQty]), 'Date'[Year] = 2026))"
+	tt := model.Test{Unit: model.UnitPercent, Expected: num(0.04155)}
+	if c := ExplainFailure(tt, right, model.Result{AgentQuery: agent, Got: num(0.0378), GotText: "3.78%"}, measures); c.Key == CauseUnits {
+		t.Errorf("cause units for an answer written as a rate")
+	}
+}
+
+// A bare number on a percent test is read as written, never scaled.
+func TestBareNumberOnPercentTest(t *testing.T) {
+	tt := model.Test{ID: "t-0121", Question: "How much did the number of customers change in 2025 compared with 2024?",
+		Unit: model.UnitPercent, Expected: num(0.052511)}
+	for reply, want := range map[string]float64{
+		"345 more customers in 2025 than in 2024 (6,915 vs 6,570).": 345,
+		"The change was 0.0525.":                                    0.0525,
+		"Up 5.25%.":                                                 0.0525,
+		"Up 5.25 percent.":                                          0.0525,
+	} {
+		res := Judge(tt, &model.Reply{Text: reply}, DefaultTolerance)
+		if res.Got.Num == nil || math.Abs(*res.Got.Num-want) > 1e-12 {
+			t.Errorf("%q read as %v (%q), want %v", reply, res.Got, res.GotText, want)
+		}
 	}
 }
