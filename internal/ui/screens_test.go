@@ -93,7 +93,7 @@ func TestGenSteps(t *testing.T) {
 
 func TestRunLive(t *testing.T) {
 	forModes(t, "06-run-live", func(w *bytes.Buffer, m Mode) {
-		v := NewRunView(w, m, "SalesAgent", 6, 4)
+		v := NewRunView(w, m, "SalesAgent", 6, 4, false)
 		start := time.Date(2027, 1, 12, 9, 14, 0, 0, time.UTC)
 		v.start = start
 		v.now = func() time.Time { return start.Add(3 * time.Second) }

@@ -51,7 +51,7 @@ func (a *App) ask(ctx context.Context, j askJob) (*model.Run, error) {
 	}
 	var view *ui.RunView
 	if !a.Quiet && !a.JSON {
-		view = ui.NewRunView(a.Out, m, j.Info.Name, len(j.Asked), conc)
+		view = ui.NewRunView(a.Out, m, j.Info.Name, len(j.Asked), conc, j.Sample)
 		j.Opts.OnResult = func(r model.Result) {
 			t := byID[r.TestID]
 			l := ui.Latest{Verdict: string(r.Verdict), Question: r.Question, Got: r.GotText,
