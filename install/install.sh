@@ -15,7 +15,7 @@
 #   CM_ARCH          the CPU build to get, amd64 or arm64 (default: detected)
 #   CM_DOWNLOAD_URL  where releases are (default: GitHub), for mirrors
 #
-# The source of this script: https://github.com/countermark-dev/countermark/blob/main/install/install.sh
+# The source of this script is install/install.sh in the countermark repository.
 
 set -eu
 
@@ -113,7 +113,7 @@ main() {
 	version="${CM_VERSION:-}"
 	version="${version#v}"
 	if [ -z "$version" ]; then
-		version=$(latest_version) || fail "couldn't find the latest release at $BASE_URL/latest." "Check your network, or pick a version: CM_VERSION=0.1.0"
+		version=$(latest_version) || fail "couldn't find the latest release at $BASE_URL/latest." "If there is no release yet, see https://countermark.sh/download. Otherwise check your network, or pick a version: CM_VERSION=0.1.0"
 	fi
 
 	archive="countermark_${version}_${os}_${arch}.tar.gz"
@@ -133,14 +133,14 @@ main() {
 		cosign verify-blob --bundle "$tmp/checksums.txt.sigstore.json" \
 			--certificate-identity-regexp "$SIGNER" --certificate-oidc-issuer "$ISSUER" \
 			"$tmp/checksums.txt" >/dev/null 2>&1 ||
-			fail "the signature on checksums.txt doesn't check out." "Nothing was installed. Please tell us: https://github.com/$REPO/security"
+			fail "the signature on checksums.txt doesn't check out." "Nothing was installed. Please report it: https://countermark.sh/security"
 		say "  signature checked with cosign"
 	fi
 
 	want=$(awk -v f="$archive" '$2 == f || $2 == "*" f { print $1 }' "$tmp/checksums.txt")
 	[ -n "$want" ] || fail "checksums.txt has no line for $archive." "Nothing was installed."
 	got=$(sha256_of "$tmp/$archive")
-	[ "$got" = "$want" ] || fail "the checksum of $archive doesn't match checksums.txt." "Nothing was installed. Try again; if it happens again, please tell us: https://github.com/$REPO/security"
+	[ "$got" = "$want" ] || fail "the checksum of $archive doesn't match checksums.txt." "Nothing was installed. Try again; if it happens again, please report it: https://countermark.sh/security"
 	say "  checksum matches"
 
 	tar -xzf "$tmp/$archive" -C "$tmp" countermark || fail "couldn't unpack $archive."
@@ -150,7 +150,7 @@ main() {
 	chmod 755 "$INSTALL_DIR/.countermark.new"
 	mv -f "$INSTALL_DIR/.countermark.new" "$INSTALL_DIR/countermark" || fail "couldn't write $INSTALL_DIR/countermark."
 
-	"$INSTALL_DIR/countermark" version >/dev/null 2>&1 || fail "the installed countermark doesn't run on this machine." "Please tell us: https://github.com/$REPO/issues"
+	"$INSTALL_DIR/countermark" version >/dev/null 2>&1 || fail "the installed countermark doesn't run on this machine." "Please report it: https://countermark.sh/community"
 
 	say "Installed $INSTALL_DIR/countermark"
 	case ":$PATH:" in

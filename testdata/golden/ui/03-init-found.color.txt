@@ -1,5 +1,5 @@
 
-  [32m✓[0m Signed in as analyst@example.com
+  [32m✓[0m Signed in as analyst@contoso.com
   [32m✓[0m Found workspace Northwind Sales, agent SalesAgent
 
   [1mSources of truth I found[0m

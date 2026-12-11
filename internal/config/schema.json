@@ -40,7 +40,11 @@
         "env": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Extra environment for the MCP command. Use ${ENV} for secrets."},
         "tool": {"type": "string", "description": "MCP tool to call. Optional when the server has one tool."},
         "argument": {"type": "string", "description": "Name of the tool argument that takes the question. Optional when the tool has one required argument."},
-        "arguments": {"type": "object", "description": "Other tool arguments, sent with every call."}
+        "arguments": {"type": "object", "description": "Other tool arguments, sent with every call."},
+        "discovery": {"type": "boolean", "description": "Fabric: false stops Countermark reading the agent's and models' definitions. Name the sources instead."},
+        "impersonate": {"type": "string", "description": "Fabric: the user whose row-level security the right answers use, passed to executeQueries."},
+        "model_file": {"type": "string", "description": "Cortex Analyst: a local copy of the semantic model file named in name, when the model is a file on a stage."},
+        "fiscal_start_month": {"type": "integer", "minimum": 1, "maximum": 12, "description": "The month the fiscal year starts in, when Countermark can't tell."}
       }
     },
     "sources": {
@@ -50,11 +54,11 @@
         "oneOf": [
           {"const": "auto"},
           {"type": "object", "properties": {"file": {"type": "string", "description": "CSV, Excel, YAML or JSON with question and answer columns."}}, "required": ["file"]},
-          {"type": "object", "properties": {"model": {"type": "string"}}, "required": ["model"]},
+          {"type": "object", "properties": {"model": {"type": "string"}, "workspace": {"type": "string", "description": "Another workspace than the agent's."}, "measures": {"type": ["array", "string"], "items": {"type": "string"}, "description": "The measures to test, when the model's definition can't be read."}, "fiscal_start_month": {"type": "integer", "minimum": 1, "maximum": 12}, "max": {"type": "integer", "description": "Most tests from this source."}}, "required": ["model"]},
           {"type": "object", "properties": {"examples": {}}, "required": ["examples"]},
           {"type": "object", "properties": {"tables": {}}, "required": ["tables"]},
-          {"type": "object", "properties": {"metric_view": {"type": "string"}}, "required": ["metric_view"]},
-          {"type": "object", "properties": {"semantic_view": {"type": "string"}}, "required": ["semantic_view"]},
+          {"type": "object", "properties": {"metric_view": {"type": "string"}, "fiscal_start_month": {"type": "integer", "minimum": 1, "maximum": 12}, "max": {"type": "integer", "description": "Most tests from this source."}}, "required": ["metric_view"]},
+          {"type": "object", "properties": {"semantic_view": {"type": "string"}, "fiscal_start_month": {"type": "integer", "minimum": 1, "maximum": 12}, "max": {"type": "integer", "description": "Most tests from this source."}}, "required": ["semantic_view"]},
           {"type": "object", "properties": {"space": {"type": "string"}}, "required": ["space"]}
         ]
       }
@@ -75,7 +79,19 @@
     "auth": {
       "type": "object",
       "properties": {
-        "method": {"enum": ["user", "service-principal", "keypair", "token", "oauth", "env", "azure-cli", "databricks-cli"], "default": "user", "description": "How to sign in. Each platform takes some of these, with its own settings next to method: tenant, client_id, client_secret, user, private_key, token and so on. Use ${ENV} for secrets."}
+        "method": {"enum": ["user", "service-principal", "keypair", "token", "oauth", "env", "azure-cli", "databricks-cli"], "default": "user", "description": "How to sign in. Each platform takes some of these, with its own settings next to method: tenant, client_id, client_secret, user, private_key, token and so on. Use ${ENV} for secrets."},
+        "tenant": {"type": "string", "description": "Microsoft Entra tenant ID or domain."},
+        "tenant_id": {"type": "string", "description": "Same as tenant."},
+        "client_id": {"type": "string", "description": "App or service principal client ID."},
+        "client_secret": {"type": "string", "description": "Service principal secret. Use ${ENV}."},
+        "certificate": {"type": "string", "description": "Service principal certificate file, PEM or PFX."},
+        "certificate_password": {"type": "string", "description": "Password of the certificate file. Use ${ENV}."},
+        "user": {"type": "string", "description": "Snowflake user."},
+        "private_key": {"type": "string", "description": "Snowflake key pair: a file path, or the key itself from ${ENV}."},
+        "private_key_path": {"type": "string", "description": "Same as private_key, as a file path."},
+        "private_key_passphrase": {"type": "string", "description": "Passphrase of an encrypted private key. Use ${ENV}."},
+        "token": {"type": "string", "description": "A Databricks personal access token, or a Snowflake programmatic access or OAuth token. Use ${ENV}."},
+        "profile": {"type": "string", "description": "databricks-cli: the profile to use."}
       }
     },
     "gen": {
