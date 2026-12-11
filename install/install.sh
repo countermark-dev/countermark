@@ -72,7 +72,7 @@ detect_os() {
 	Linux) printf 'linux\n' ;;
 	Darwin) printf 'darwin\n' ;;
 	MINGW* | MSYS* | CYGWIN*) fail "this script is for Linux and macOS." "On Windows, run in PowerShell: irm https://countermark.sh/install.ps1 | iex" ;;
-	*) fail "there's no countermark build for $(uname -s)." "Builds are for Linux, macOS and Windows. See https://countermark.sh/install" ;;
+	*) fail "there's no countermark build for $(uname -s)." "Builds are for Linux, macOS and Windows. See https://countermark.sh/download" ;;
 	esac
 }
 
@@ -89,7 +89,7 @@ detect_arch() {
 	case "$m" in
 	x86_64 | amd64) printf 'amd64\n' ;;
 	aarch64 | arm64) printf 'arm64\n' ;;
-	*) fail "there's no countermark build for the $m CPU." "Builds are for amd64 (x86_64) and arm64. See https://countermark.sh/install" ;;
+	*) fail "there's no countermark build for the $m CPU." "Builds are for amd64 (x86_64) and arm64. See https://countermark.sh/download" ;;
 	esac
 }
 
