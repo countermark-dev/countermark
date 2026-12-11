@@ -55,7 +55,7 @@ function Install-Countermark {
     switch -Regex ($arch.ToLower()) {
         '^(x64|amd64|x86_64)$' { $arch = 'amd64'; break }
         '^(arm64|aarch64)$' { $arch = 'arm64'; break }
-        default { Stop-Install "there's no countermark build for the $arch CPU." 'Builds are for amd64 (x64) and arm64. See https://countermark.sh/install' }
+        default { Stop-Install "there's no countermark build for the $arch CPU." 'Builds are for amd64 (x64) and arm64. See https://countermark.sh/download' }
     }
 
     # The version: CM_VERSION, or the tag that releases/latest redirects to.
