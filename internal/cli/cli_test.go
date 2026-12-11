@@ -435,6 +435,10 @@ func TestRunSample(t *testing.T) {
 	if n := got.Counts.Pass + got.Counts.Fail + got.Counts.Unclear + got.Counts.Errors; n == 0 || n > 10 {
 		t.Fatalf("asked %d tests with --sample 10\n%s", n, r.out)
 	}
+	// The question count is printed before asking, on stderr, even with --json.
+	if !strings.Contains(r.err, "This run asks 10 questions.") {
+		t.Fatalf("no question count before the run:\n%s", r.err)
+	}
 	if r := cm(t, "run", "--sample", "5", "--only", "failed"); r.code != ExitConfig {
 		t.Fatalf("--sample with --only: %d", r.code)
 	}

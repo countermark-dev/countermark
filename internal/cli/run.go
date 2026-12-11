@@ -140,10 +140,16 @@ func (a *App) runCmd() *cobra.Command {
 				// The run and its score cover the sample only.
 				within(asked)
 			}
-			if conn.AskNote != "" && len(asked) > 0 && !a.JSON {
+			switch {
+			case len(asked) == 0:
+			case conn.AskNote != "" && !a.JSON:
 				if err := a.confirmAsk(len(asked), conn.Label, conn.AskNote, yes); err != nil {
 					return err
 				}
+			case !a.Quiet:
+				// The count goes to stderr, so --json output stays clean.
+				p := ui.Printer{W: a.Err, M: a.mode()}
+				p.Line("%s This run asks %d %s.", p.M.Arrow(), len(asked), plural(len(asked), "question", "questions"))
 			}
 
 			agent, err := conn.Agent(ctx, tests)
