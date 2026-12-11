@@ -65,15 +65,48 @@ func (s *Source) Tests(ctx context.Context, _ *model.Catalog, _ model.GenOptions
 	for _, r := range rows {
 		t, err := r.Test(s.Name())
 		if err != nil {
-			return nil, fmt.Errorf("%s line %d: %w", s.Path, r.line, err)
+			return nil, &model.FileError{Path: s.Path, Problem: fmt.Sprintf("row %d: %v", r.line, err),
+				Fix: "correct that row, or remove it", Err: err}
 		}
 		out = append(out, t)
 	}
 	return out, nil
 }
 
-// Read parses the file by its extension.
+// Read parses the file by its extension. Every error is a *model.FileError.
 func (s *Source) Read() ([]Row, error) {
+	rows, err := s.read()
+	if err == nil {
+		return rows, nil
+	}
+	var fe *model.FileError
+	if errors.As(err, &fe) {
+		return nil, err
+	}
+	var miss *missingColumn
+	if errors.As(err, &miss) {
+		return nil, &model.FileError{Path: s.Path, Err: err,
+			Problem: fmt.Sprintf("the first row has no column named %s (found: %s)", miss.name, strings.Join(miss.found, ", ")),
+			Fix:     fmt.Sprintf("add a column named %s to the first row. Every question file needs a question and an answer column, in any order", miss.name)}
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, &model.FileError{Path: s.Path, Err: err, Problem: "the file doesn't exist",
+			Fix: "check the path under sources: in countermark.yaml. It's relative to the folder you run countermark in"}
+	}
+	return nil, &model.FileError{Path: s.Path, Err: err, Problem: err.Error(), Fix: "correct the file and run the command again"}
+}
+
+// missingColumn is a header row without a column the file needs.
+type missingColumn struct {
+	name  string
+	found []string
+}
+
+func (m *missingColumn) Error() string {
+	return fmt.Sprintf("the first row needs a column named %s (found: %s)", m.name, strings.Join(m.found, ", "))
+}
+
+func (s *Source) read() ([]Row, error) {
 	open := s.Open
 	if open == nil {
 		open = func() (io.ReadCloser, error) { return os.Open(s.Path) }
@@ -91,17 +124,17 @@ func (s *Source) Read() ([]Row, error) {
 	case ".yaml", ".yml":
 		var rows []Row
 		if err := yaml.NewDecoder(f).Decode(&rows); err != nil && !errors.Is(err, io.EOF) {
-			return nil, fmt.Errorf("%s doesn't parse as YAML: %w", s.Path, err)
+			return nil, fmt.Errorf("it doesn't parse as YAML: %w", err)
 		}
 		return number(rows), nil
 	case ".json":
 		var rows []Row
 		if err := json.NewDecoder(f).Decode(&rows); err != nil {
-			return nil, fmt.Errorf("%s doesn't parse as JSON: %w", s.Path, err)
+			return nil, fmt.Errorf("it doesn't parse as JSON: %w", err)
 		}
 		return number(rows), nil
 	}
-	return nil, fmt.Errorf("%s: question files must be .csv, .xlsx, .yaml or .json", s.Path)
+	return nil, fmt.Errorf("question files must be .csv, .xlsx, .yaml or .json")
 }
 
 func number(rows []Row) []Row {
@@ -150,11 +183,11 @@ func fromRecords(recs [][]string) ([]Row, error) {
 	}
 	qi, ok := col["question"]
 	if !ok {
-		return nil, fmt.Errorf("the first row needs a column named question (found: %s)", strings.Join(recs[0], ", "))
+		return nil, &missingColumn{name: "question", found: recs[0]}
 	}
 	ai, ok := col["answer"]
 	if !ok {
-		return nil, fmt.Errorf("the first row needs a column named answer (found: %s)", strings.Join(recs[0], ", "))
+		return nil, &missingColumn{name: "answer", found: recs[0]}
 	}
 	get := func(rec []string, name string) string {
 		i, ok := col[name]

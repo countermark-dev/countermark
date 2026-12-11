@@ -81,6 +81,9 @@ func (a *App) genCmd() *cobra.Command {
 					return &ExitError{Code: ExitInterrupted, ErrCode: "interrupted", Problem: &ui.Problem{
 						What: "Stopped", Why: []string{"Nothing was written. " + path + " is as it was."}, Warn: true}}
 				}
+				if fe := fileProblem(err); fe != nil {
+					return fe
+				}
 				return &ExitError{Code: ExitUnreachable, ErrCode: "gen", Err: err, Problem: &ui.Problem{
 					What: "Can't write the tests", Why: []string{capital(err.Error()) + "."},
 					Fixes: []ui.Fix{{Label: "Fix", Text: "check every connection and permission:", Command: "countermark doctor"}}}}
