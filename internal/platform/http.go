@@ -139,7 +139,9 @@ func openHTTP(ctx context.Context, cfg *config.Config) (*Conn, error) {
 func askCheck(ctx context.Context, a model.AgentClient, name string) Check {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
+	done := slow(ctx, AskingNote)
 	r, err := a.Ask(ctx, DoctorQuestion)
+	done()
 	if err != nil {
 		c := Check{Name: name, Detail: err.Error(), Code: "unreachable"}
 		var ae *custom.AuthError

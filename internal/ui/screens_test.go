@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -197,4 +198,59 @@ func TestDoctorShowsWhyAndFix(t *testing.T) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}
 	}
+}
+
+// Before the first answer, the live run keeps its clock moving and says
+// what it's waiting for.
+func TestRunLiveBeforeFirstAnswer(t *testing.T) {
+	var b syncBuffer
+	m := Mode{Animate: true, Width: 80}
+	v := &RunView{p: Printer{&b, m}, total: 6, conc: 4, start: time.Now(), now: time.Now, agent: "SalesAgent"}
+	v.tick(5 * time.Millisecond)
+	deadline := time.Now().Add(2 * time.Second)
+	for !strings.Contains(b.String(), FirstAnswerNote) && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	v.Finish()
+	if !strings.Contains(b.String(), FirstAnswerNote) || !strings.Contains(b.String(), "0/6") {
+		t.Errorf("no redraw before the first answer:\n%q", b.String())
+	}
+}
+
+func TestWaiting(t *testing.T) {
+	var plain bytes.Buffer
+	w := StartWaiting(&plain, Plain, "Asking the agent a test question.")
+	w.Stop()
+	if plain.String() != "[....] Asking the agent a test question.\n" {
+		t.Errorf("plain: %q", plain.String())
+	}
+
+	var b syncBuffer
+	x := StartWaiting(&b, Mode{Animate: true, Width: 80}, "Asking the agent a test question.")
+	x.now = func() time.Time { return x.start.Add(12 * time.Second) }
+	x.draw()
+	x.Stop()
+	x.Stop()
+	out := b.String()
+	if !strings.Contains(out, "Asking the agent a test question. 12s") || !strings.HasSuffix(out, "\r\x1b[K") || strings.Contains(out, "\n") {
+		t.Errorf("animated: %q", out)
+	}
+}
+
+// syncBuffer is a bytes.Buffer safe for a writer goroutine and a reader.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
 }
