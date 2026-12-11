@@ -32,7 +32,7 @@ Everything runs on your machine or in your CI. No data from your company ever co
 ## Try it in one minute
 
 ```bash
-curl -fsSL countermark.sh | sh
+curl -fsSL countermark.sh/install | sh
 countermark demo
 ```
 
@@ -44,7 +44,7 @@ One binary. No runtime needed.
 
 ```bash
 # macOS and Linux
-curl -fsSL countermark.sh | sh
+curl -fsSL countermark.sh/install | sh
 brew install countermark-dev/tap/countermark
 
 # Windows
