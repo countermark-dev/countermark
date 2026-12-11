@@ -15,6 +15,9 @@ import (
 	"github.com/countermark-dev/countermark/internal/config"
 	"github.com/countermark-dev/countermark/internal/custom"
 	"github.com/countermark-dev/countermark/internal/model"
+	"time"
+
+	"github.com/countermark-dev/countermark/internal/netx"
 )
 
 // Agent is one HTTP agent.
@@ -31,6 +34,22 @@ type Agent struct {
 	HTTP    *http.Client
 	// UserAgent is sent unless Headers has one.
 	UserAgent string
+	// Sleep waits between retries. Nil means a real wait; tests replace it.
+	Sleep func(ctx context.Context, d time.Duration) error
+}
+
+func (a *Agent) wait(ctx context.Context, d time.Duration) error {
+	if a.Sleep != nil {
+		return a.Sleep(ctx, d)
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // Describe says what the agent is. The URL is shown without its query
@@ -54,18 +73,34 @@ func Where(raw string) string {
 }
 
 // Ask sends one question. Each question is a request of its own.
+//
+// The agent is your own code, and a question may do anything there, so a
+// request whose connection drops after it was sent isn't sent again. Only
+// one that never reached the agent (a failed dial or TLS handshake) is.
 func (a *Agent) Ask(ctx context.Context, question string) (*model.Reply, error) {
-	req, err := a.Request(ctx, question)
-	if err != nil {
-		return nil, err
-	}
 	hc := a.HTTP
 	if hc == nil {
 		hc = http.DefaultClient
 	}
-	res, err := hc.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("the agent didn't answer: %w", err)
+	var res *http.Response
+	for attempt := 0; ; attempt++ {
+		req, err := a.Request(ctx, question)
+		if err != nil {
+			return nil, err
+		}
+		res, err = hc.Do(req)
+		if err == nil {
+			break
+		}
+		if attempt >= netx.Retries || !netx.Retry(ctx, err, false) {
+			if netx.CutOff(err) {
+				return nil, netx.Plain("the agent", err)
+			}
+			return nil, fmt.Errorf("the agent didn't answer: %w", err)
+		}
+		if err := a.wait(ctx, netx.Backoff(attempt)); err != nil {
+			return nil, err
+		}
 	}
 	defer res.Body.Close()
 	if res.StatusCode < 200 || res.StatusCode > 299 {
@@ -73,6 +108,9 @@ func (a *Agent) Ask(ctx context.Context, question string) (*model.Reply, error) 
 	}
 	events, err := custom.Read(res.Body, res.Header.Get("Content-Type"))
 	if err != nil {
+		if netx.CutOff(err) {
+			return nil, netx.Plain("the agent", err)
+		}
 		return nil, fmt.Errorf("couldn't read the agent's reply: %w", err)
 	}
 	r, err := custom.Reply(events, a.Answer, a.Query, a.Stream, a.Dialect)

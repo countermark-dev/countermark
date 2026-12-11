@@ -32,8 +32,12 @@ func init() {
 	Register(config.KindHTTP, "HTTP agent", openHTTP)
 }
 
-// HTTPEnv lets tests swap the HTTP client.
-var HTTPEnv = struct{ HTTP *http.Client }{}
+// HTTPEnv lets tests swap the HTTP client, and the wait between retries of
+// a dropped connection, for HTTP and MCP agents.
+var HTTPEnv = struct {
+	HTTP  *http.Client
+	Sleep func(ctx context.Context, d time.Duration) error
+}{}
 
 // UserAgent is sent to agents you built. The CLI sets the version.
 var UserAgent = "countermark"
@@ -43,7 +47,7 @@ const DoctorQuestion = "What data can you answer questions about?"
 
 func httpAgent(cfg *config.Config) (*httpagent.Agent, error) {
 	a := &httpagent.Agent{Name: cfg.Agent.Name, URL: cfg.Agent.String("url"), Method: strings.ToUpper(cfg.Agent.String("method")),
-		Body: cfg.Agent.Settings["body"], Dialect: strings.ToLower(cfg.Agent.String("dialect")), UserAgent: UserAgent}
+		Body: cfg.Agent.Settings["body"], Dialect: strings.ToLower(cfg.Agent.String("dialect")), UserAgent: UserAgent, Sleep: HTTPEnv.Sleep}
 	if a.URL == "" {
 		return nil, &config.Error{What: "agent.url is missing", Fix: "set it to the address your agent takes questions at, like http://localhost:8000/ask"}
 	}
@@ -141,7 +145,7 @@ func askCheck(ctx context.Context, a model.AgentClient, name string) Check {
 	defer cancel()
 	r, err := a.Ask(ctx, DoctorQuestion)
 	if err != nil {
-		c := Check{Name: name, Detail: err.Error(), Code: "unreachable"}
+		c := Check{Name: name, Detail: ErrText(err), Code: "unreachable"}
 		var ae *custom.AuthError
 		var ce *config.Error
 		switch {

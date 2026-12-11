@@ -22,6 +22,9 @@ import (
 	"github.com/countermark-dev/countermark/internal/config"
 	"github.com/countermark-dev/countermark/internal/custom"
 	"github.com/countermark-dev/countermark/internal/model"
+
+	"github.com/countermark-dev/countermark/internal/netx"
+	"time"
 )
 
 // Agent is one MCP agent.
@@ -42,6 +45,9 @@ type Agent struct {
 	// Stderr gets the command's error output. Its end is kept for errors.
 	Stderr  io.Writer
 	Version string
+	// Sleep waits between retries of a dropped connection. Nil means a real
+	// wait; tests replace it.
+	Sleep func(ctx context.Context, d time.Duration) error
 
 	mu      sync.Mutex
 	session *mcp.ClientSession
@@ -99,7 +105,9 @@ func (a *Agent) Connect(ctx context.Context) (*mcp.ClientSession, error) {
 			hc = http.DefaultClient
 		}
 		c := *hc
-		c.Transport = headerTransport{h: h, base: hc.Transport}
+		// tools/call runs your server's code, so it's sent again only if it
+		// never reached the server. Everything else is retried after a drop.
+		c.Transport = headerTransport{h: h, base: &netx.Transport{Base: hc.Transport, Repeatable: netx.RepeatableMCP, Sleep: a.Sleep}}
 		t = &mcp.StreamableClientTransport{Endpoint: u, HTTPClient: &c, DisableStandaloneSSE: true}
 	case len(a.Command) > 0:
 		args := make([]string, len(a.Command))
@@ -232,6 +240,9 @@ func (a *Agent) Ask(ctx context.Context, question string) (*model.Reply, error) 
 	args[arg] = question
 	res, err := a.session.CallTool(ctx, &mcp.CallToolParams{Name: tool.Name, Arguments: args})
 	if err != nil {
+		if netx.CutOff(err) {
+			return nil, netx.Plain("the MCP server", err)
+		}
 		return nil, a.explain(fmt.Errorf("tool %s: %w", tool.Name, err))
 	}
 	text := resultText(res)
