@@ -54,7 +54,7 @@ Once we reach 1.0, we'll support the latest two minor versions.
 ## How Countermark handles your credentials
 
 - It reads credentials from environment variables, your existing CLI logins and config files, or your OS keychain. It doesn't copy them anywhere.
-- Tokens it gets itself, through a device code sign-in, are kept in your OS keychain, not in plain files.
+- Tokens it gets itself, through a browser or device code sign-in, are kept in your OS keychain, not in plain files. The browser sign-in uses the authorization code flow with PKCE, and the code comes back to a local address (http://localhost on a free port) in a form post, not in the URL.
 - It only needs read access. It never writes to your models, tables or agents.
 - Secrets never go in `countermark.yaml`. Only the names of environment variables, like `${AGENT_TOKEN}`.
 - `--debug` logs leave out auth headers and tokens, and replace every value in questions, queries, results and answers with its type and length. `--debug=full` keeps those values and says so before it starts.
