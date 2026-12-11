@@ -83,7 +83,7 @@ jobs:
         run: |
           bin=dist/countermark_linux_amd64_v1/countermark
           "$bin" version
-          "$bin" telemetry status | tee status.txt
+          env -u DO_NOT_TRACK "$bin" telemetry status | tee status.txt
           grep -q "this build has no usage data key" status.txt
           grep -q '"api_key": "(none in this build)"' status.txt
 
