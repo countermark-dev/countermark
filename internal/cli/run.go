@@ -58,9 +58,10 @@ func (a *App) runCmd() *cobra.Command {
 			var prior []model.Result
 			id := ""
 			var started time.Time
+			tests = a.refreshRelative(ctx, conn, tests)
 			askable := map[string]bool{}
 			for _, t := range tests {
-				askable[t.ID] = t.Status != model.StatusConflict
+				askable[t.ID] = t.Status == model.StatusActive
 			}
 			pick := func(keep func(id string) bool) []model.Test {
 				var out []model.Test

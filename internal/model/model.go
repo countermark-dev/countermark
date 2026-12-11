@@ -300,6 +300,9 @@ type Status string
 const (
 	StatusActive   Status = ""
 	StatusConflict Status = "conflict"
+	// StatusStale: a relative question ("last month") whose right answer is
+	// for an earlier period and couldn't be worked out again. Not asked.
+	StatusStale Status = "stale"
 )
 
 // Test is one entry in tests/countermark.tests.yaml.

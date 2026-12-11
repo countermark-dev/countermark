@@ -43,6 +43,8 @@ type Options struct {
 	OnResult func(r model.Result)
 	// Sleep is replaced in tests.
 	Sleep func(ctx context.Context, d time.Duration) error
+	// Clock is the wall clock for each question's deadline; nil is the system clock.
+	Clock Clock
 }
 
 // Defaults fills in zero values.
@@ -64,6 +66,9 @@ func (o *Options) Defaults() {
 	}
 	if o.Tolerance == (score.Tolerance{}) {
 		o.Tolerance = score.DefaultTolerance
+	}
+	if o.Clock == nil {
+		o.Clock = systemClock{}
 	}
 	if o.Sleep == nil {
 		o.Sleep = sleepCtx
@@ -163,7 +168,7 @@ func askOne(ctx context.Context, agent model.AgentClient, t model.Test, opt Opti
 		if err := lim.wait(ctx, opt.Sleep); err != nil {
 			return model.Result{}, retries, err
 		}
-		qctx, cancel := context.WithTimeout(ctx, opt.Timeout)
+		qctx, cancel := wallTimeout(ctx, opt.Timeout, opt.Clock)
 		start := time.Now()
 		reply, err := agent.Ask(qctx, t.Question)
 		took := time.Since(start)
@@ -181,8 +186,8 @@ func askOne(ctx context.Context, agent model.AgentClient, t model.Test, opt Opti
 			return model.Result{}, retries, ctx.Err()
 		}
 		var re *RetryableError
-		timedOut := errors.Is(err, context.DeadlineExceeded)
-		if !errors.As(err, &re) && !timedOut {
+		expired := timedOut(qctx, err)
+		if !errors.As(err, &re) && !expired {
 			// Not worth retrying: record it against this test and move on.
 			return model.Result{TestID: t.ID, Question: t.Question, Verdict: model.Errored, Error: err.Error(), Duration: took}, retries, nil
 		}

@@ -198,6 +198,8 @@ func Build(in Input) View {
 		switch {
 		case t.Status == model.StatusConflict:
 			row.Verdict, row.Note = "conflict", "sources disagree, not asked"
+		case t.Status == model.StatusStale:
+			row.Verdict, row.Note = "not-run", "the right answer is for an earlier period, not asked"
 		case !ok:
 			row.Verdict = "not-run"
 		default:
