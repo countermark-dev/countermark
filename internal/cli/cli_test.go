@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -691,6 +692,42 @@ func TestCortexAgentLoop(t *testing.T) {
 	r = cm(t, "run", "--sample", "4", "--gate", "0")
 	if r.code != 0 || len(f.AgentAsked) != 4 || !strings.Contains(r.err, "This run sends 4 questions to the Snowflake Cortex Agent") {
 		t.Fatalf("run: %d, asked %d\n%s\n%s", r.code, len(f.AgentAsked), r.out, r.err)
+	}
+}
+
+// doctor on a connection that drops: the check says it plainly, and only
+// --debug shows the raw error.
+func TestDoctorDroppedConnection(t *testing.T) {
+	t.Chdir(t.TempDir())
+	f := foundrytest.New(t)
+	f.PromptTools = []string{"openapi"} // a tool that can write: no retry
+	old := platform.FoundryEnv
+	platform.FoundryEnv.Tokens = entra.Static(foundrytest.Token)
+	platform.FoundryEnv.HTTP = f.Client()
+	platform.FoundryEnv.Sleep = func(ctx context.Context, d time.Duration) error { return ctx.Err() }
+	t.Cleanup(func() { platform.FoundryEnv = old })
+	if r := cm(t, "init", "--yes", "--agent", "foundry:"+foundrytest.Agent, "--endpoint", f.URL, "--engine", "demo", "--source", "auto"); r.code != 0 {
+		t.Fatalf("init: %d\n%s", r.code, r.err)
+	}
+	isAsk := func(r *http.Request) bool {
+		return r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/responses")
+	}
+	plain := "The connection to Foundry was cut off. This is usually the network. Run it again."
+	for _, debug := range []bool{false, true} {
+		f.Drops.Set(1, isAsk)
+		args := []string{"doctor"}
+		if debug {
+			args = append(args, "--debug")
+		}
+		r := cm(t, args...)
+		all := r.out + r.err
+		if r.code == 0 || !strings.Contains(all, plain) {
+			t.Fatalf("debug %v: %d\n%s", debug, r.code, all)
+		}
+		raw := strings.Contains(all, "EOF") || strings.Contains(all, "reset") || strings.Contains(all, "forcibly closed")
+		if raw != debug {
+			t.Errorf("debug %v: raw error shown %v\n%s", debug, raw, all)
+		}
 	}
 }
 

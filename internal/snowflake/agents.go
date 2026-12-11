@@ -141,6 +141,23 @@ func (c *Client) DescribeAgent(ctx context.Context, ref AgentRef) (*AgentDescrip
 	return d, nil
 }
 
+// readOnlyTools are the agent tool types that only read: Cortex Analyst
+// runs the SELECT it writes, and Cortex Search searches. Custom ("generic")
+// tools run stored procedures or functions, which may write, so they
+// aren't here.
+var readOnlyTools = map[string]bool{"cortex_analyst_text_to_sql": true, "cortex_search": true, "data_to_chart": true}
+
+// RepeatableTools reports whether every tool only reads, so running the
+// agent twice on the same question changes nothing. No tools counts.
+func RepeatableTools(tools []AgentTool) bool {
+	for _, t := range tools {
+		if !readOnlyTools[t.Type] {
+			return false
+		}
+	}
+	return true
+}
+
 // AgentRun is one answer from an agent.
 type AgentRun struct {
 	Text string

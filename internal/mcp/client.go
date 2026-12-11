@@ -27,6 +27,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/countermark-dev/countermark/internal/netx"
 )
 
 // ProtocolVersion is the MCP version this client speaks.
@@ -40,6 +42,16 @@ type Client struct {
 	HTTP   *http.Client
 	// Name and Version identify the client in initialize.
 	Name, Version string
+	// To names the server in errors, like "Fabric". Empty means "the MCP
+	// server".
+	To string
+	// RepeatableCalls says a tools/call can be sent twice without changing
+	// anything, so it's retried when the connection drops after sending.
+	// True only for servers whose tools only read, like a Fabric data
+	// agent. Other methods are always repeatable.
+	RepeatableCalls bool
+	// Sleep waits between retries. Nil means a real wait; tests replace it.
+	Sleep func(ctx context.Context, d time.Duration) error
 
 	mu      sync.Mutex
 	session string
@@ -311,8 +323,40 @@ func (c *Client) headers(ctx context.Context, req *http.Request) error {
 	return nil
 }
 
-// send posts one message. For a request it waits for the matching response.
+// send posts one message, and sends it again if the connection drops and
+// that is safe (see netx). For a request it waits for the matching response.
 func (c *Client) send(ctx context.Context, method string, params any, isRequest bool) (json.RawMessage, http.Header, error) {
+	repeatable := method != "tools/call" || c.RepeatableCalls
+	for attempt := 0; ; attempt++ {
+		raw, hdr, err := c.sendOnce(ctx, method, params, isRequest)
+		if err == nil || attempt >= netx.Retries || !netx.Retry(ctx, err, repeatable) {
+			to := c.To
+			if to == "" {
+				to = "the MCP server"
+			}
+			return raw, hdr, netx.Plain(to, err)
+		}
+		if err := c.wait(ctx, netx.Backoff(attempt)); err != nil {
+			return nil, nil, err
+		}
+	}
+}
+
+func (c *Client) wait(ctx context.Context, d time.Duration) error {
+	if c.Sleep != nil {
+		return c.Sleep(ctx, d)
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (c *Client) sendOnce(ctx context.Context, method string, params any, isRequest bool) (json.RawMessage, http.Header, error) {
 	m := message{JSONRPC: "2.0", Method: method, Params: params}
 	var id string
 	if isRequest {

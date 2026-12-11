@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/countermark-dev/countermark/internal/netx"
 )
 
 // Tokens gives a bearer token for the workspace.
@@ -135,6 +137,11 @@ func (c *Client) call(ctx context.Context, method, path string, query url.Values
 	if len(query) > 0 {
 		u += "?" + query.Encode()
 	}
+	// Every call reads or tidies up (cancel, delete) except starting a Genie
+	// conversation, which adds one to the space. If that drops after it
+	// was sent, it may already exist, so it's sent again only if it never
+	// reached Databricks. See netx.
+	repeatable := !(method == http.MethodPost && strings.HasSuffix(path, "/start-conversation"))
 	wait := time.Second
 	for attempt := 0; ; attempt++ {
 		tok, err := c.Tokens.Token(ctx)
@@ -155,13 +162,22 @@ func (c *Client) call(ctx context.Context, method, path string, query url.Values
 			req.Header.Set("Content-Type", "application/json")
 		}
 		res, err := c.httpClient().Do(req)
-		if err != nil {
-			return fmt.Errorf("can't reach %s: %w", c.Host, err)
+		var b []byte
+		if err == nil {
+			b, err = io.ReadAll(io.LimitReader(res.Body, 64<<20))
+			_ = res.Body.Close()
 		}
-		b, rerr := io.ReadAll(io.LimitReader(res.Body, 64<<20))
-		_ = res.Body.Close()
-		if rerr != nil {
-			return rerr
+		if err != nil {
+			if attempt < netx.Retries && netx.Retry(ctx, err, repeatable) {
+				if err := c.sleep(ctx, netx.Backoff(attempt)); err != nil {
+					return err
+				}
+				continue
+			}
+			if netx.CutOff(err) {
+				return netx.Plain("Databricks", err)
+			}
+			return fmt.Errorf("can't reach %s: %w", c.Host, err)
 		}
 		if res.StatusCode/100 == 2 {
 			if out == nil || len(b) == 0 {

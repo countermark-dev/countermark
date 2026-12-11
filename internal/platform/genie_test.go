@@ -358,3 +358,29 @@ func TestGenieSharedMeasureNames(t *testing.T) {
 		}
 	}
 }
+
+// Reads are sent again after a dropped connection. Starting a conversation
+// isn't: it may have been started, and Countermark couldn't delete it.
+func TestGenieDroppedConnection(t *testing.T) {
+	f := fakeGenie(t)
+	conn, err := Open(context.Background(), genieConfig(t, f, "sources:\n  - auto\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Drops.Set(1, func(r *http.Request) bool { return r.Method == http.MethodGet })
+	if _, _, err := ask(t, conn, "How many orders were there in 2025?"); err != nil {
+		t.Fatalf("a dropped read wasn't retried: %v", err)
+	}
+	if f.Drops.Dropped() != 1 {
+		t.Fatalf("dropped %d", f.Drops.Dropped())
+	}
+	asked := len(f.Asked)
+	f.Drops.Set(1, func(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/start-conversation") })
+	_, _, err = ask(t, conn, "How many orders were there in 2025?")
+	if want := "The connection to Databricks was cut off. This is usually the network. Run it again."; err == nil || err.Error() != want {
+		t.Fatalf("err = %v, want %q", err, want)
+	}
+	if len(f.Asked) != asked {
+		t.Errorf("the question was sent again: %d, then %d", asked, len(f.Asked))
+	}
+}

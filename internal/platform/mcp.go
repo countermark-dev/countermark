@@ -34,7 +34,7 @@ var Version = "dev"
 
 func mcpAgent(cfg *config.Config) (*mcpagent.Agent, error) {
 	a := &mcpagent.Agent{Name: cfg.Agent.Name, Server: cfg.Agent.String("server"), Tool: cfg.Agent.String("tool"),
-		Argument: cfg.Agent.String("argument"), Dialect: strings.ToLower(cfg.Agent.String("dialect")), Version: Version}
+		Argument: cfg.Agent.String("argument"), Dialect: strings.ToLower(cfg.Agent.String("dialect")), Version: Version, Sleep: HTTPEnv.Sleep}
 	switch v := cfg.Agent.Settings["command"].(type) {
 	case nil:
 	case string:
@@ -127,7 +127,7 @@ func mcpDoctor(ctx context.Context, a *mcpagent.Agent) []Check {
 	var out []Check
 	s, err := a.Connect(ctx)
 	if err != nil {
-		c := Check{Name: "MCP server answers", Code: "unreachable", Detail: err.Error()}
+		c := Check{Name: "MCP server answers", Code: "unreachable", Detail: ErrText(err)}
 		if a.Server != "" {
 			c.Fix = "Check agent.server, and that the server is running. If it needs a token, set it in agent.headers."
 		} else {
@@ -145,7 +145,7 @@ func mcpDoctor(ctx context.Context, a *mcpagent.Agent) []Check {
 	out = append(out, Check{Name: "MCP server answers", OK: true, Detail: d})
 	tool, arg, err := a.ToolAndArgument(ctx)
 	if err != nil {
-		c := Check{Name: "Tool found", Code: "config", Detail: err.Error()}
+		c := Check{Name: "Tool found", Code: "config", Detail: ErrText(err)}
 		var ce *config.Error
 		if errors.As(err, &ce) {
 			c.Detail, c.Fix = ce.What, ce.Fix

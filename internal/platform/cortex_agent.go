@@ -120,6 +120,9 @@ func (a *cortexAgentConn) describe(ctx context.Context) (*snowflake.AgentDescrip
 		return nil, err
 	}
 	a.desc = d
+	// A run is safe to send again after a dropped connection only when
+	// every tool is known and only reads.
+	a.s.C.RunsRepeatable.Store(!d.SpecHidden && snowflake.RepeatableTools(d.Tools))
 	if !a.s.S.Auto {
 		return d, nil
 	}
@@ -151,7 +154,7 @@ func (a *cortexAgentConn) checks(ctx context.Context, role string, add func(Chec
 	case errors.As(err, &ce):
 		add(Check{Name: "Agent found", Warn: true, Detail: ce.What, Fix: ce.Fix})
 	case err != nil && snowflake.Denied(err), err != nil && isNotFound(err):
-		add(Check{Name: "Agent found", Code: "permission", Detail: err.Error(),
+		add(Check{Name: "Agent found", Code: "permission", Detail: ErrText(err),
 			Why: "Countermark reads the agent to find its tools; the same grant lets you ask it.",
 			Fix: "Ask an admin to run: GRANT USAGE ON AGENT " + a.ref.String() + " TO ROLE " + role})
 		return false
@@ -201,7 +204,7 @@ func (a *cortexAgentConn) checks(ctx context.Context, role string, add func(Chec
 	}
 	switch {
 	case err != nil:
-		add(Check{Name: "Cortex Agents allowed", Warn: true, Detail: "can't check: " + err.Error()})
+		add(Check{Name: "Cortex Agents allowed", Warn: true, Detail: "can't check: " + ErrText(err)})
 	case !has(0) && !has(1):
 		add(Check{Name: "Cortex Agents allowed", Code: "permission", Detail: "the role has neither SNOWFLAKE.CORTEX_USER nor SNOWFLAKE.CORTEX_AGENT_USER",
 			Why: "Cortex Agents answer only roles with one of them.", Fix: "Ask an admin to run: GRANT DATABASE ROLE SNOWFLAKE.CORTEX_AGENT_USER TO ROLE " + role})

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/countermark-dev/countermark/internal/netx/netxtest"
 )
 
 // Names the fake knows.
@@ -62,7 +64,12 @@ type Server struct {
 	IgnoreStore bool
 	// NoDeployment makes the model deployment missing.
 	NoDeployment bool
-	polls        map[string]Reply
+	// Drops drops connections on purpose, with no answer.
+	Drops netxtest.Plan
+	// PromptTools are the prompt agent's tool types. Nil means a Fabric data
+	// agent and code interpreter.
+	PromptTools []string
+	polls       map[string]Reply
 }
 
 // Asked is one question the fake got.
@@ -96,6 +103,9 @@ func writeErr(w http.ResponseWriter, status int, code, msg string) {
 }
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
+	if s.Drops.Take(w, r) {
+		return
+	}
 	if r.Header.Get("Authorization") != "Bearer "+Token {
 		writeErr(w, http.StatusUnauthorized, "PermissionDenied", "the token is missing or wrong")
 		return
@@ -165,12 +175,19 @@ func writeJSON(w http.ResponseWriter, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-func version(name, kind, model string) map[string]any {
+func version(name, kind, model string, tools []string) map[string]any {
 	def := map[string]any{"kind": kind}
 	if kind == "prompt" {
 		def["model"] = model
 		def["instructions"] = "Answer questions about sales."
-		def["tools"] = []any{map[string]any{"type": "fabric_dataagent_preview"}, map[string]any{"type": "code_interpreter"}}
+		if tools == nil {
+			tools = []string{"fabric_dataagent_preview", "code_interpreter"}
+		}
+		var ts []any
+		for _, t := range tools {
+			ts = append(ts, map[string]any{"type": t})
+		}
+		def["tools"] = ts
 	}
 	return map[string]any{"object": "agent.version", "id": name + ":3", "name": name, "version": "3", "status": "active", "definition": def}
 }
@@ -184,11 +201,14 @@ func (s *Server) getAgent(w http.ResponseWriter, r *http.Request, rest string) {
 	var v map[string]any
 	switch name {
 	case Agent:
-		v = version(Agent, "prompt", Deployment)
+		s.mu.Lock()
+		tools := s.PromptTools
+		s.mu.Unlock()
+		v = version(Agent, "prompt", Deployment, tools)
 	case HostedAgent:
-		v = version(HostedAgent, "hosted", "")
+		v = version(HostedAgent, "hosted", "", nil)
 	case WorkflowAgent:
-		v = version(WorkflowAgent, "workflow", "")
+		v = version(WorkflowAgent, "workflow", "", nil)
 	default:
 		writeErr(w, http.StatusNotFound, "NotFound", "no agent "+name)
 		return

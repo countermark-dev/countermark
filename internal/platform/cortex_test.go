@@ -408,3 +408,17 @@ func TestCortexLive(t *testing.T) {
 		t.Logf("%s: %s\n%s", tt.Question, res.Verdict, r.Query)
 	}
 }
+
+// Cortex Analyst keeps nothing between messages, so a dropped message is
+// sent again.
+func TestCortexDroppedConnection(t *testing.T) {
+	f := fakeCortex(t)
+	conn, err := Open(context.Background(), cortexConfig(t, f, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Drops.Set(2, func(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/cortex/analyst/message") })
+	if _, _, err := ask(t, conn, "How many orders were there in 2025?"); err != nil || len(f.Asked) != 1 || f.Drops.Dropped() != 2 {
+		t.Errorf("err %v, asked %d, dropped %d", err, len(f.Asked), f.Drops.Dropped())
+	}
+}

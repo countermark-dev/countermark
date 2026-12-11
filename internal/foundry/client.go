@@ -36,6 +36,8 @@ import (
 	"github.com/countermark-dev/countermark/internal/custom"
 	"github.com/countermark-dev/countermark/internal/entra"
 	"github.com/countermark-dev/countermark/internal/run"
+
+	"github.com/countermark-dev/countermark/internal/netx"
 )
 
 // API versions, from the docs read 2026-12-10.
@@ -52,8 +54,13 @@ type Client struct {
 	Tokens    entra.Tokens
 	HTTP      *http.Client
 	UserAgent string
-	// Sleep waits between polls. Nil uses a timer.
+	// Sleep waits between polls and retries. Nil uses a timer.
 	Sleep func(ctx context.Context, d time.Duration) error
+	// AsksRepeatable says a question can be sent twice without changing
+	// anything: a prompt agent whose tools only read (RepeatableTools).
+	// Then a question whose connection drops is sent again, as long as
+	// Foundry isn't keeping answers. Reads are always retried.
+	AsksRepeatable atomic.Bool
 
 	// kept is set once Foundry turns down store: false, or says it stored
 	// an answer anyway.
@@ -132,9 +139,24 @@ func (c *Client) sleep(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// request sends one request, with a bearer token. A non-2xx answer is an
-// error: 429, 408 and 5xx are worth retrying.
-func (c *Client) request(ctx context.Context, method, path string, query url.Values, body []byte, contentType string) (*http.Response, error) {
+// request sends one request, with a bearer token, and reads the whole
+// answer. A dropped connection is retried when the request never reached
+// Foundry, or when repeatable says sending it twice changes nothing (see
+// netx). A non-2xx answer is an error: 429, 408 and 5xx are worth
+// retrying, which the run does for questions.
+func (c *Client) request(ctx context.Context, method, path string, query url.Values, body []byte, contentType string, repeatable bool) (*http.Response, error) {
+	for attempt := 0; ; attempt++ {
+		res, err := c.requestOnce(ctx, method, path, query, body, contentType)
+		if err == nil || attempt >= netx.Retries || !netx.Retry(ctx, err, repeatable) {
+			return res, netx.Plain("Foundry", err)
+		}
+		if err := c.sleep(ctx, netx.Backoff(attempt)); err != nil {
+			return nil, err
+		}
+	}
+}
+
+func (c *Client) requestOnce(ctx context.Context, method, path string, query url.Values, body []byte, contentType string) (*http.Response, error) {
 	tok, err := c.Tokens.Token(ctx, entra.ScopeFoundry)
 	if err != nil {
 		return nil, err
@@ -161,9 +183,20 @@ func (c *Client) request(ctx context.Context, method, path string, query url.Val
 	}
 	res, err := c.http().Do(req)
 	if err != nil {
+		if netx.CutOff(err) || netx.NotSent(err) {
+			return nil, err
+		}
 		return nil, fmt.Errorf("the Foundry project didn't answer: %w", err)
 	}
 	if res.StatusCode >= 200 && res.StatusCode <= 299 {
+		// Read it all here, so a connection that drops mid-answer is
+		// retried like one that drops before it.
+		b, err := io.ReadAll(io.LimitReader(res.Body, custom.MaxReply))
+		_ = res.Body.Close()
+		if err != nil {
+			return nil, err
+		}
+		res.Body = io.NopCloser(bytes.NewReader(b))
 		return res, nil
 	}
 	defer res.Body.Close()
@@ -197,12 +230,34 @@ func (c *Client) request(ctx context.Context, method, path string, query url.Val
 }
 
 func (c *Client) getJSON(ctx context.Context, path string, out any) error {
-	res, err := c.request(ctx, http.MethodGet, path, url.Values{"api-version": {APIVersion}}, nil, "")
+	res, err := c.request(ctx, http.MethodGet, path, url.Values{"api-version": {APIVersion}}, nil, "", true)
 	if err != nil {
 		return err
 	}
 	defer res.Body.Close()
 	return json.NewDecoder(io.LimitReader(res.Body, custom.MaxReply)).Decode(out)
+}
+
+// readOnlyTools are the tool types that can't change anything outside the
+// agent: they search, ground or run code in Foundry's sandbox. Function,
+// OpenAPI, MCP, Azure Functions and agent-to-agent tools call systems
+// Countermark can't see into, so they aren't here.
+var readOnlyTools = map[string]bool{
+	"code_interpreter": true, "file_search": true,
+	"fabric_dataagent_preview": true, "fabric_iq_preview": true,
+	"azure_ai_search": true, "bing_grounding": true, "bing_custom_search_preview": true,
+	"web_search": true, "web_search_preview": true, "sharepoint_grounding_preview": true,
+}
+
+// RepeatableTools reports whether every tool type only reads, so asking
+// the agent the same question twice changes nothing. No tools counts.
+func RepeatableTools(types []string) bool {
+	for _, t := range types {
+		if !readOnlyTools[t] {
+			return false
+		}
+	}
+	return true
 }
 
 // Agent is what GET /agents/{name} returns.

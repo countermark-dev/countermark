@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"github.com/countermark-dev/countermark/internal/entra"
+
+	"github.com/countermark-dev/countermark/internal/netx"
 )
 
 // AzureDatabricksScope is the Entra ID scope for Azure Databricks. The
@@ -60,21 +62,38 @@ type tokenAnswer struct {
 	Description  string `json:"error_description"`
 }
 
+// postForm asks the token endpoint for a token. A dropped connection is
+// retried for client credentials, which only issue another token. A
+// refresh token may be replaced when it's used, and a sign-in code works
+// once, so those are sent again only if they never reached Databricks.
 func postForm(ctx context.Context, hc *http.Client, u string, form url.Values, basic [2]string) (*tokenAnswer, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, strings.NewReader(form.Encode()))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	if basic[0] != "" {
-		req.SetBasicAuth(basic[0], basic[1])
-	}
 	if hc == nil {
 		hc = &http.Client{Timeout: time.Minute}
 	}
-	res, err := hc.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("can't reach the sign-in endpoint: %w", err)
+	repeatable := form.Get("grant_type") == "client_credentials"
+	var res *http.Response
+	for attempt := 0; ; attempt++ {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, strings.NewReader(form.Encode()))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if basic[0] != "" {
+			req.SetBasicAuth(basic[0], basic[1])
+		}
+		res, err = hc.Do(req)
+		if err == nil {
+			break
+		}
+		if attempt >= netx.Retries || !netx.Retry(ctx, err, repeatable) {
+			if netx.CutOff(err) {
+				return nil, netx.Plain("Databricks", err)
+			}
+			return nil, fmt.Errorf("can't reach the sign-in endpoint: %w", err)
+		}
+		if err := waitCtx(ctx, netx.Backoff(attempt)); err != nil {
+			return nil, err
+		}
 	}
 	defer func() { _ = res.Body.Close() }()
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
@@ -375,4 +394,15 @@ func (t *CLITokens) Token(ctx context.Context) (string, error) {
 	}
 	t.c.tok, t.c.exp = a.AccessToken, a.Expiry
 	return a.AccessToken, nil
+}
+
+func waitCtx(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }

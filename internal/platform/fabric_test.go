@@ -439,3 +439,24 @@ func TestFabricDebugLogRedacted(t *testing.T) {
 		}
 	}
 }
+
+// A Fabric data agent only reads, so a question whose connection drops is
+// sent again, and so is a DAX query.
+func TestFabricDroppedConnection(t *testing.T) {
+	f, _ := fakeFabric(t)
+	f.Answer = func(q string) string { return "It was 12." }
+	ctx := context.Background()
+	conn, err := Open(ctx, fabricConfig(t, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	f.Drops.Set(2, func(r *http.Request) bool { return r.Method == http.MethodPost })
+	text, _, err := ask(t, conn, "How many orders were there in 2025?")
+	if err != nil || text == "" || f.Drops.Dropped() != 2 {
+		t.Fatalf("text %q, err %v, dropped %d", text, err, f.Drops.Dropped())
+	}
+	if len(f.Asked) != 1 {
+		t.Errorf("asked %d times", len(f.Asked))
+	}
+}

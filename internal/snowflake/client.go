@@ -18,7 +18,10 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
+
+	"github.com/countermark-dev/countermark/internal/netx"
 )
 
 // Token types for the X-Snowflake-Authorization-Token-Type header.
@@ -46,6 +49,10 @@ type Client struct {
 	Warehouse, Role string
 	// Sleep waits; tests replace it.
 	Sleep func(ctx context.Context, d time.Duration) error
+	// RunsRepeatable says an agent run can be sent twice without changing
+	// anything, because every tool of the agent only reads
+	// (RepeatableTools). Then a run whose connection drops is sent again.
+	RunsRepeatable atomic.Bool
 	// Retries is how many times a throttled or failed call is retried.
 	Retries int
 }
@@ -155,6 +162,11 @@ func (c *Client) call(ctx context.Context, method, path string, query url.Values
 			return 0, err
 		}
 	}
+	// Every call reads or cancels, except an agent run (":run"): an agent's
+	// custom tools can run stored procedures. That is sent again after a
+	// dropped connection only when RunsRepeatable says the agent's tools
+	// only read, or when it never reached Snowflake. See netx.
+	repeatable := !strings.HasSuffix(path, ":run") || c.RunsRepeatable.Load()
 	wait := time.Second
 	for attempt := 0; ; attempt++ {
 		u := c.Host + path
@@ -183,13 +195,22 @@ func (c *Client) call(ctx context.Context, method, path string, query url.Values
 			req.Header.Set("Content-Type", "application/json")
 		}
 		res, err := c.httpClient().Do(req)
-		if err != nil {
-			return 0, fmt.Errorf("can't reach %s: %w", c.Host, err)
+		var b []byte
+		if err == nil {
+			b, err = io.ReadAll(io.LimitReader(res.Body, 64<<20))
+			_ = res.Body.Close()
 		}
-		b, rerr := io.ReadAll(io.LimitReader(res.Body, 64<<20))
-		_ = res.Body.Close()
-		if rerr != nil {
-			return 0, rerr
+		if err != nil {
+			if attempt < netx.Retries && netx.Retry(ctx, err, repeatable) {
+				if err := c.sleep(ctx, netx.Backoff(attempt)); err != nil {
+					return 0, err
+				}
+				continue
+			}
+			if netx.CutOff(err) {
+				return 0, netx.Plain("Snowflake", err)
+			}
+			return 0, fmt.Errorf("can't reach %s: %w", c.Host, err)
 		}
 		if res.StatusCode/100 == 2 {
 			if out != nil && len(b) > 0 {

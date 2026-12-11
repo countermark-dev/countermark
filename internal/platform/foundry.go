@@ -174,8 +174,14 @@ func (a *foundryAgent) route(ctx context.Context) foundry.Target {
 	defer a.once.Unlock()
 	if !a.resolved {
 		if ag, err := a.c.GetAgent(ctx, t.Agent); err == nil {
-			a.kind = ag.Versions.Latest.Definition.Kind
+			latest := ag.Versions.Latest
+			a.kind = latest.Definition.Kind
 			a.resolved = true
+			// A question to a prompt agent with read-only tools is safe to
+			// send again after a dropped connection. The tools read here are
+			// the latest version's, so a pinned older version doesn't count.
+			a.c.AsksRepeatable.Store(a.kind == "prompt" && (t.Version == "" || t.Version == latest.Version) &&
+				foundry.RepeatableTools(latest.Definition.ToolTypes()))
 		} else if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 			a.resolved = true
 		}
@@ -231,7 +237,7 @@ func foundryDoctor(ctx context.Context, a *foundryAgent, cred *entra.Credential)
 	var out []Check
 	add := func(c Check) { out = append(out, c) }
 	if _, err := a.c.Tokens.Token(ctx, entra.ScopeFoundry); err != nil {
-		c := Check{Name: "Signed in to Microsoft Entra ID", Code: "auth", Detail: err.Error()}
+		c := Check{Name: "Signed in to Microsoft Entra ID", Code: "auth", Detail: ErrText(err)}
 		if cred != nil {
 			c.Fix = signInFix(cred.Method())
 			if cred.Method() == "user" && entra.AppBlocked(err) && cred.ClientID() == entra.DefaultClientID {
@@ -255,16 +261,16 @@ func foundryDoctor(ctx context.Context, a *foundryAgent, cred *entra.Credential)
 		ag, err := a.c.GetAgent(ctx, t.Agent)
 		switch {
 		case err != nil && foundry.IsStatus(err, http.StatusNotFound):
-			add(Check{Name: "Agent found", Code: "config", Detail: err.Error(), Fix: "Check agent.name against the agents in the Foundry project."})
+			add(Check{Name: "Agent found", Code: "config", Detail: ErrText(err), Fix: "Check agent.name against the agents in the Foundry project."})
 			return out
 		case err != nil && foundry.IsStatus(err, http.StatusUnauthorized):
-			add(Check{Name: "Agent found", Code: "auth", Detail: err.Error(), Fix: "Sign in again, as someone with access to the project."})
+			add(Check{Name: "Agent found", Code: "auth", Detail: ErrText(err), Fix: "Sign in again, as someone with access to the project."})
 			return out
 		case err != nil && foundry.IsStatus(err, http.StatusForbidden):
-			add(Check{Name: "Agent found", Warn: true, Detail: "can't read the agent: " + err.Error(),
+			add(Check{Name: "Agent found", Warn: true, Detail: "can't read the agent: " + ErrText(err),
 				Why: "Reading an agent needs more than asking it. The question below shows whether asking works.", Fix: roleFix})
 		case err != nil:
-			add(Check{Name: "Agent found", Code: "unreachable", Detail: err.Error(), Fix: "Check agent.endpoint: copy it from the Foundry portal."})
+			add(Check{Name: "Agent found", Code: "unreachable", Detail: ErrText(err), Fix: "Check agent.endpoint: copy it from the Foundry portal."})
 			return out
 		default:
 			out = append(out, foundryAgentChecks(ctx, a, ag)...)
@@ -330,7 +336,7 @@ func foundryAgentChecks(ctx context.Context, a *foundryAgent, ag *foundry.Agent)
 		default:
 			pv, err := a.c.GetVersion(ctx, t.Agent, t.Version)
 			if err != nil {
-				out = append(out, Check{Name: "Version " + t.Version, Code: "config", Detail: err.Error(), Fix: "Check agent.version against the agent's versions in Foundry."})
+				out = append(out, Check{Name: "Version " + t.Version, Code: "config", Detail: ErrText(err), Fix: "Check agent.version against the agent's versions in Foundry."})
 			} else {
 				out = append(out, Check{Name: "Version " + t.Version, OK: true, Detail: firstSet(pv.Status, "found")})
 				v = *pv
@@ -348,9 +354,9 @@ func foundryAgentChecks(ctx context.Context, a *foundryAgent, ag *foundry.Agent)
 			out = append(out, Check{Name: "Model deployment " + m, OK: true, Detail: d,
 				Note: "Questions count against this deployment's rate limits. If you see 429s, lower run.concurrency."})
 		case foundry.IsStatus(err, http.StatusNotFound):
-			out = append(out, Check{Name: "Model deployment " + m, Code: "config", Detail: err.Error(), Fix: "The agent's model deployment is missing. Deploy the model again, or point the agent at another deployment."})
+			out = append(out, Check{Name: "Model deployment " + m, Code: "config", Detail: ErrText(err), Fix: "The agent's model deployment is missing. Deploy the model again, or point the agent at another deployment."})
 		default:
-			out = append(out, Check{Name: "Model deployment " + m, Warn: true, Detail: "can't check: " + err.Error()})
+			out = append(out, Check{Name: "Model deployment " + m, Warn: true, Detail: "can't check: " + ErrText(err)})
 		}
 	}
 	return out
