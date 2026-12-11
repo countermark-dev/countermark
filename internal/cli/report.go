@@ -233,7 +233,7 @@ func (a *App) doctorCmd() *cobra.Command {
 			defer func() { _ = conn.Close() }()
 			var checks []platform.Check
 			if conn.Doctor != nil {
-				checks = conn.Doctor(ctx)
+				checks = conn.Doctor(a.withProgress(ctx))
 			}
 			if a.JSON {
 				enc := json.NewEncoder(a.Out)
