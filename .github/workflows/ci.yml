@@ -41,6 +41,10 @@ jobs:
         shell: bash
         run: go build ./...
 
+      - name: Build the browser demo
+        if: runner.os == 'Linux'
+        run: GOOS=js GOARCH=wasm go build -o /dev/null ./cmd/countermark-web
+
       - name: Test
         shell: bash
         run: go test -race -count=1 -coverprofile=coverage.out ./...
