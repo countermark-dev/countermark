@@ -9,11 +9,12 @@ import (
 )
 
 // MarshalYAML writes a number as a plain scalar and a list as a sequence,
-// so the test file reads `expected: 4812336.52`.
+// so the test file reads `expected: 4812336.52` and `expected: 2699`. No tag:
+// with !!float, a whole number came out as `!!float 2699`.
 func (a Answer) MarshalYAML() (any, error) {
 	switch {
 	case a.Num != nil:
-		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!float", Value: FormatPlain(*a.Num)}, nil
+		return &yaml.Node{Kind: yaml.ScalarNode, Value: FormatPlain(*a.Num)}, nil
 	case len(a.List) > 0:
 		return a.List, nil
 	default:
