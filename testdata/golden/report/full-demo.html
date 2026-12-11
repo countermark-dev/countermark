@@ -24,7 +24,8 @@ h1,h2,h3{font-family:var(--head);margin:0}
 .logo{display:flex;align-items:center;gap:10px;font:800 18px var(--head);letter-spacing:-.6px;text-decoration:none}
 .logo span{font:400 14px system-ui,sans-serif;color:var(--muted)}
 .rhead{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;flex-wrap:wrap}
-.rhead h1{font-size:46px;letter-spacing:-1.2px;margin-top:16px;font-weight:800;line-height:1.1}
+.rhead>div{min-width:0}
+.rhead h1{overflow-wrap:anywhere;font-size:46px;letter-spacing:-1.2px;margin-top:16px;font-weight:800;line-height:1.1}
 .sub{color:var(--muted);margin:6px 0 0;font-size:14px}
 .btn{display:inline-flex;align-items:center;gap:8px;border-radius:10px;padding:9px 14px;font-weight:600;font-size:14px;text-decoration:none;border:1.5px solid var(--ink)}
 .btn.dark{background:var(--ink);color:#fff}
@@ -45,7 +46,7 @@ h1,h2,h3{font-family:var(--head);margin:0}
 .lines{margin:8px 0 0;line-height:1.9}
 .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;margin-top:28px;align-items:start}
 .two .card{padding:22px}
-.two h3{font-size:22px}
+.two h2{font-size:22px}
 .note{color:var(--muted);margin:4px 0 8px;font-size:14px}
 .bars .row{display:grid;grid-template-columns:minmax(0,1fr) 40px;gap:12px;align-items:center;margin:10px 0}
 .bars .bar{height:12px;border-radius:99px;background:#ECE9E2;overflow:hidden;margin-top:6px}
@@ -71,7 +72,7 @@ h2.sec{font-size:26px;margin-top:40px}
 .grade{display:inline-flex;width:24px;height:24px;border-radius:7px;align-items:center;justify-content:center;font:700 12px var(--mono);flex:none}
 .gA{background:var(--mint);color:var(--green)}.gB{background:#EEF2F7;color:#344054}.gC{background:#FEF0C7;color:var(--amber)}
 .conflict{margin-top:28px;padding:22px;border-color:var(--amber);box-shadow:4px 4px 0 var(--amber)}
-.conflict h3{font-size:20px}
+.conflict h2{font-size:20px}
 .conflict p{color:#3D424A;margin:8px 0 0}
 .more{margin-top:16px}
 .tools{display:flex;gap:10px;flex-wrap:wrap;margin:16px 0 12px}
@@ -100,7 +101,7 @@ table.sym tr:last-child td{border-bottom:0}
 <filter id="ink"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="3" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.2"/></filter>
 <symbol id="mark" viewBox="0 0 64 64"><circle cx="27" cy="27" r="20" fill="none" stroke="currentColor" stroke-width="6"/><g transform="rotate(-10 44 44)"><rect x="30" y="30" width="28" height="28" rx="8" fill="#0B6E4F" stroke="#FBFAF7" stroke-width="4"/><path d="M37.5 44.5l5 5 9-10" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g></symbol>
 </defs></svg>
-<div class="top">countermark-report.html · made on your machine · nothing in this file was sent anywhere · sample data</div>
+<header class="top">countermark-report.html · made on your machine · nothing in this file was sent anywhere · sample data</header>
 <div class="ledger"><main class="wrap">
 
 <div class="rhead">
@@ -120,7 +121,7 @@ table.sym tr:last-child td{border-bottom:0}
 </section>
 
 <div class="two">
-<section class="card"><h3>Why it failed</h3>
+<section class="card"><h2>Why it failed</h2>
 <p class="note">Fix the top cause first. One fix often clears ten failures.</p>
 <div class="bars">
 <div class="row"><div>Wrong measure: Sales Amount used for revenue<div class="bar"><b style="width:100%"></b></div></div><b class="mono">11</b></div>
@@ -130,7 +131,7 @@ table.sym tr:last-child td{border-bottom:0}
 <div class="row"><div>Double count: counted rows, not distinct values<div class="bar"><b style="width:9%"></b></div></div><b class="mono">1</b></div>
 <div class="row"><div>Units: a count instead of a rate<div class="bar"><b style="width:9%"></b></div></div><b class="mono">1</b></div>
 </div></section>
-<section class="card"><h3>Weakest measures</h3>
+<section class="card"><h2>Weakest measures</h2>
 <div class="bars" style="margin-top:10px">
 <div class="row"><div>Revenue <span style="color:var(--muted)">· 24 tests</span><div class="bar"><b class="bg-amber" style="width:50%"></b></div></div><b class="mono">50%</b></div>
 <div class="row"><div>Avg Order Value <span style="color:var(--muted)">· 19 tests</span><div class="bar"><b class="bg-amber" style="width:79%"></b></div></div><b class="mono">79%</b></div>
@@ -574,13 +575,13 @@ table.sym tr:last-child td{border-bottom:0}
 <button class="btn light more" id="more-failures" type="button" hidden>Show 19 more failures</button>
 
 
-<section class="card conflict"><h3>1 source conflict, left out of the score</h3>
+<section class="card conflict"><h2>1 source conflict, left out of the score</h2>
 <p>Example queries on SalesAgent and Sales semantic model give different answers to &#34;What was revenue last quarter?&#34;: $2,543,832.60 and $2,480,483.69 (2.6% apart). Decide which one is right, then fix the other.</p></section>
 
 <h2 class="sec">All tests</h2>
 <div class="tools"><input id="search" type="search" placeholder="Search questions, IDs, sources" aria-label="Search tests">
 <select id="verdict" aria-label="Show"><option value="">All results</option><option value="pass">Pass</option><option value="fail">Fail</option><option value="unclear">Unclear</option><option value="error">Not answered</option><option value="conflict">Conflict</option></select></div>
-<div class="card tablecard"><table class="sym" id="tests"><thead><tr><th>ID</th><th>Question</th><th>Result</th><th>Agent said</th><th>Right answer</th><th>Note</th></tr></thead><tbody>
+<div class="card tablecard" tabindex="0" role="region" aria-label="All tests"><table class="sym" id="tests"><thead><tr><th>ID</th><th>Question</th><th>Result</th><th>Agent said</th><th>Right answer</th><th>Note</th></tr></thead><tbody>
 <tr data-v="unclear"><td class="mono">t-0001 <span class="grade gA">A</span></td><td>Which country had the most orders in 2025?<div class="lbl">Example queries on SalesAgent</div></td><td class="v-unclear">unclear</td><td class="mono">-</td><td class="mono">United States</td><td>no clear number in reply</td></tr>
 <tr data-v="fail"><td class="mono">t-0002 <span class="grade gA">A</span></td><td>How many units of helmets did we sell in 2026?<div class="lbl">Example queries on SalesAgent</div></td><td class="v-fail">fail</td><td class="mono">45,341</td><td class="mono">8,009</td><td>missed filter</td></tr>
 <tr data-v="pass"><td class="mono">t-0003 <span class="grade gA">A</span></td><td>What was the average order value for Germany in 2024?<div class="lbl">Example queries on SalesAgent</div></td><td class="v-pass">pass</td><td class="mono">$605.87</td><td class="mono">$605.87</td><td></td></tr>

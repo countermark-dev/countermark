@@ -210,10 +210,14 @@ func TestLoop(t *testing.T) {
 		t.Errorf("diff:\n%s", r.out)
 	}
 
+	fromRun, _ := os.ReadFile("countermark-report.html")
 	for _, f := range []string{"html", "md", "json", "junit"} {
 		if r := cm(t, "report", "--format", f); r.code != 0 {
 			t.Errorf("report --format %s: %d %s", f, r.code, r.err)
 		}
+	}
+	if rebuilt, _ := os.ReadFile("countermark-report.html"); !bytes.Equal(fromRun, rebuilt) {
+		t.Error("report rebuilt the HTML differently from run (money shown without its currency?)")
 	}
 	b, _ := os.ReadFile("countermark-junit.xml")
 	if xml.Unmarshal(b, new(struct{})) != nil {

@@ -78,6 +78,10 @@ func (a *App) ask(ctx context.Context, j askJob) (*model.Run, error) {
 		Headline: j.Headline, Tolerance: j.Tolerance, Gate: j.Gate, Score: sc, Counts: counts,
 		Tests: j.Tests, Results: results, Finished: !o.Interrupted && o.Unreachable == nil,
 	}
+	if j.Currency != "" {
+		// Saved so `countermark report` can show money the same way later.
+		r.SourceInfo = map[string]string{"currency": j.Currency}
+	}
 	if r.StartedAt.IsZero() {
 		r.StartedAt = started
 	}
