@@ -1,0 +1,40 @@
+name: triage
+
+# Labels a new issue by platform and type, from its title and text. The
+# daily summary of new and unanswered issues is in the internal repo.
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  issues: write
+
+jobs:
+  label:
+    name: label
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Add labels
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number }}
+          TITLE: ${{ github.event.issue.title }}
+          BODY: ${{ github.event.issue.body }}
+        run: |
+          text=$(printf '%s\n%s' "$TITLE" "$BODY" | tr '[:upper:]' '[:lower:]')
+          labels="needs-triage"
+          has() { printf '%s' "$text" | grep -qE "$1"; }
+          has 'fabric|power bi|powerbi|dax'           && labels="$labels,platform: fabric"
+          has 'genie|databricks'                      && labels="$labels,platform: genie"
+          has 'cortex|snowflake'                      && labels="$labels,platform: cortex"
+          has 'foundry|azure ai|azure openai'         && labels="$labels,platform: foundry"
+          has '\bmcp\b|\bhttp agent|--agent http'     && labels="$labels,platform: http or mcp"
+          has 'docs|documentation|typo|countermark\.sh/docs' && labels="$labels,documentation"
+          has 'install|brew|scoop|winget|docker|ghcr' && labels="$labels,install"
+          if has 'crash|panic|error|fails|broken|wrong|bug'; then labels="$labels,bug"
+          elif has 'how do i|how can i|\?$'; then labels="$labels,question"
+          fi
+          gh issue edit "$NUMBER" -R "$REPO" --add-label "$labels"
