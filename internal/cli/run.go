@@ -11,6 +11,7 @@ import (
 	"github.com/countermark-dev/countermark/internal/gen"
 	"github.com/countermark-dev/countermark/internal/model"
 	"github.com/countermark-dev/countermark/internal/run"
+	"github.com/countermark-dev/countermark/internal/score"
 	"github.com/countermark-dev/countermark/internal/ui"
 )
 
@@ -168,8 +169,14 @@ func (a *App) runCmd() *cobra.Command {
 				info.Name = cfg.Agent.Name
 			}
 
+			explain := conn.Explain
+			if explain == nil {
+				// Platforms with no measure definitions still get causes
+				// from the queries the agent shares.
+				explain = score.Explainer(nil)
+			}
 			opts := run.Options{Concurrency: cfg.Run.Concurrency, Timeout: cfg.Run.Timeout.Duration, Retries: cfg.Run.Retries,
-				Tolerance: cfg.Tolerance(), Explain: conn.Explain, MinInterval: conn.MinInterval}
+				Tolerance: cfg.Tolerance(), Explain: explain, MinInterval: conn.MinInterval}
 			if cfg.Run.RatePerMinute > 0 {
 				if d := time.Minute / time.Duration(cfg.Run.RatePerMinute); d > opts.MinInterval {
 					opts.MinInterval = d
