@@ -100,3 +100,43 @@ func TestShape(t *testing.T) {
 		}
 	}
 }
+
+// TestLogMasksPeopleAndConnections checks the two kinds of value the other
+// tests don't: email addresses and connection strings. The redacted log
+// hides both wherever they are. The full log shows the email, since it shows
+// the data, but never the password in a connection string.
+func TestLogMasksPeopleAndConnections(t *testing.T) {
+	const conn = "Server=tcp:acme.database.windows.net;Database=sales;User ID=ana@acme.com;Password=Hunter2pass;AccountKey=a2V5a2V5;"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"owner":"ana@acme.com","connection":"`+conn+`","rows":[[123456.78]]}`)
+	}))
+	defer srv.Close()
+	for _, full := range []bool{false, true} {
+		var log bytes.Buffer
+		c := Client(&log, time.Second, full)
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/q?login_hint=ana%40acme.com&sig=c2lnbmF0dXJl",
+			strings.NewReader(`{"user":"ana@acme.com","connectionString":"`+conn+`"}`))
+		req.Header.Set("Authorization", "Bearer eyJabc.def")
+		req.Header.Set("Api-Key", "k3y")
+		res, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.ReadAll(res.Body)
+		_ = res.Body.Close()
+		out := log.String()
+		hidden := []string{"Hunter2pass", "a2V5a2V5", "c2lnbmF0dXJl", "eyJabc", "k3y"}
+		if !full {
+			hidden = append(hidden, "ana@acme.com", "ana%40acme.com", "acme.database", "123456")
+		}
+		for _, s := range hidden {
+			if strings.Contains(out, s) {
+				t.Errorf("full=%v: the log has %q:\n%s", full, s, out)
+			}
+		}
+		if full && !strings.Contains(out, "acme.database.windows.net") {
+			t.Errorf("the full log should still show the data:\n%s", out)
+		}
+	}
+}
