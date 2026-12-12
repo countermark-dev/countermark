@@ -25,7 +25,8 @@ type store struct{ dir string }
 func (s store) path(id string) string { return filepath.Join(s.dir, id+".json") }
 
 func (s store) save(r *model.Run) (string, error) {
-	if err := os.MkdirAll(s.dir, 0o755); err != nil {
+	// Saved runs hold questions and answers, so only the user can open the folder.
+	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		return "", err
 	}
 	b, err := json.Marshal(r)

@@ -8,7 +8,7 @@ import (
 	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/rsa"
-	"crypto/sha1"
+	"crypto/sha1" // #nosec G505 -- only as the PBKDF2 function older encrypted key files name
 	"crypto/sha256"
 	"crypto/sha512"
 	"crypto/x509"
