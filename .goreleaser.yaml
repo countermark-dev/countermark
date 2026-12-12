@@ -84,6 +84,17 @@ signs:
     artifacts: checksum
     output: true
 
+# Keyless signature of the image on ghcr.io, by digest, the same way.
+docker_signs:
+  - id: image
+    cmd: cosign
+    artifacts: images
+    args:
+      - sign
+      - "${artifact}@${digest}"
+      - --yes
+    output: true
+
 nfpms:
   - id: packages
     ids: [countermark]
