@@ -26,6 +26,10 @@ You can also use GitHub's private vulnerability reporting: the **Security** tab 
 
 We ask that you give us 90 days to fix it before you talk about it publicly. If it's being exploited already, we'll move faster and tell you.
 
+## Who handles reports
+
+Countermark is owned by Izusoft Technologies. Reports to security@countermark.sh are read by the maintainers listed in [MAINTAINERS.md](MAINTAINERS.md), and kept private until a fix is out.
+
 ## Supported versions
 
 | Version | Security fixes |
