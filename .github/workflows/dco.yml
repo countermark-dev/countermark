@@ -24,6 +24,8 @@ jobs:
           missing=0
           for c in $(git rev-list --no-merges "$BASE..$HEAD"); do
             author="$(git log -1 --format='%an <%ae>' "$c")"
+            # Dependabot can't sign off. Its updates are reviewed in the pull request.
+            case "$author" in "dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>") continue ;; esac
             if ! git log -1 --format='%B' "$c" | grep -qiF "Signed-off-by: $author"; then
               echo "::error::Commit $(git log -1 --format='%h %s' "$c") has no sign-off from $author."
               missing=1
