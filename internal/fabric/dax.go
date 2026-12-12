@@ -17,6 +17,7 @@ import (
 	"github.com/countermark-dev/countermark/internal/engines/dax"
 	"github.com/countermark-dev/countermark/internal/entra"
 	"github.com/countermark-dev/countermark/internal/model"
+	"github.com/countermark-dev/countermark/internal/readonly"
 )
 
 // Documented limits of executeQueries (Power BI REST API reference):
@@ -72,6 +73,9 @@ func (l *limiter) take() time.Duration {
 // ExecuteQueries runs one DAX query on a semantic model.
 // impersonate is a user principal name, for RLS testing; it may be empty.
 func (c *Client) ExecuteQueries(ctx context.Context, ws, dataset, query, impersonate string) (*model.ResultTable, error) {
+	if err := readonly.Check(query); err != nil {
+		return nil, err
+	}
 	c.mu.Lock()
 	if c.dax == nil {
 		c.dax = newLimiter(DAXCallsPerMinute, nil)

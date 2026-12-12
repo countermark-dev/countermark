@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/countermark-dev/countermark/internal/model"
+	"github.com/countermark-dev/countermark/internal/readonly"
 )
 
 // ResultSet is the SQL API's answer for a finished statement. A 202 answer
@@ -67,6 +68,9 @@ const MaxRows = 10000
 // within 45 seconds or says the statement is still running; then it polls
 // every 1 to 5 seconds. If ctx ends first, the statement is cancelled.
 func (c *Client) Execute(ctx context.Context, statement string) (*model.ResultTable, error) {
+	if err := readonly.Check(statement); err != nil {
+		return nil, err
+	}
 	body := map[string]any{
 		"statement": statement,
 		"timeout":   600,

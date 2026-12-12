@@ -11,6 +11,7 @@ import (
 
 	"github.com/countermark-dev/countermark/internal/engines/dbsql"
 	"github.com/countermark-dev/countermark/internal/model"
+	"github.com/countermark-dev/countermark/internal/readonly"
 )
 
 // StatementResponse is the Statement Execution API's answer. Genie's query
@@ -82,6 +83,9 @@ const MaxRows = 10000
 // waits up to 30 seconds in the first call, then polls every 1 to 5
 // seconds. If ctx ends first, the statement is cancelled.
 func (c *Client) Execute(ctx context.Context, warehouse, statement string, params ...Param) (*model.ResultTable, error) {
+	if err := readonly.Check(statement); err != nil {
+		return nil, err
+	}
 	body := map[string]any{
 		"statement":       statement,
 		"warehouse_id":    warehouse,
