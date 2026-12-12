@@ -174,8 +174,11 @@ jobs:
       - name: Test install.sh
         run: sh install/test/test.sh "$VERSION" 8765
 
+  # Windows minutes count twice, so this skips ordinary pushes to main. It
+  # runs on pull requests that touch the release, and by hand.
   install-ps1:
     needs: snapshot
+    if: github.event_name != 'push'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
