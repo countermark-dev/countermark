@@ -42,7 +42,9 @@ func Client(w io.Writer, timeout time.Duration, full bool) *http.Client {
 
 var secretField = regexp.MustCompile(`(?i)("(?:[a-z_]*token|[a-z_]*secret|password|client_assertion|refresh_token|access_token|id_token|device_code)"\s*:\s*)"(?:[^"\\]|\\.)*"`)
 
-var secretForm = regexp.MustCompile(`(?i)((?:client_secret|password|refresh_token|access_token|client_assertion|device_code|code)=)[^&\s]*`)
+// secretForm finds secrets in forms, query strings and connection strings.
+// A value ends at &, ; or a quote, so the rest of a connection string stays.
+var secretForm = regexp.MustCompile(`(?i)((?:client_secret|password|pwd|refresh_token|access_token|client_assertion|device_code|code|accountkey|sharedaccesskey|sig)=)[^&;\s"]*`)
 
 // Redact removes secrets from a body.
 func Redact(b string) string {
@@ -135,8 +137,11 @@ func (t *Transport) writeBody(b *strings.Builder, body []byte) {
 var safeParams = map[string]bool{"api-version": true, "type": true, "format": true, "$top": true, "top": true, "preview": true, "wait_timeout": true}
 
 func (t *Transport) url(u *url.URL) string {
-	if t.Full || u.RawQuery == "" {
+	if u.RawQuery == "" {
 		return u.Redacted()
+	}
+	if t.Full {
+		return Redact(u.Redacted())
 	}
 	c := *u
 	q := c.Query()
