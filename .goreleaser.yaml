@@ -123,7 +123,10 @@ homebrew_casks:
     commit_author:
       name: Abdulrafiu Izuafa
       email: 108173781+Ramseyxlil@users.noreply.github.com
-    skip_upload: '{{ if eq (envOrDefault "CM_PUBLISH_PACKAGES" "") "1" }}false{{ else }}true{{ end }}'
+    # Pushed only with packages on and a token for the tap and bucket.
+    # Without the token, release.yml keeps the file as an artifact to add
+    # by pull request.
+    skip_upload: '{{ if and (eq (envOrDefault "CM_PUBLISH_PACKAGES" "") "1") (ne (envOrDefault "TAP_GITHUB_TOKEN" "") "") }}false{{ else }}true{{ end }}'
     # The binary isn't notarized, so macOS would block it. Taking the
     # quarantine flag off after install lets it run.
     hooks:
@@ -146,7 +149,10 @@ scoops:
     commit_author:
       name: Abdulrafiu Izuafa
       email: 108173781+Ramseyxlil@users.noreply.github.com
-    skip_upload: '{{ if eq (envOrDefault "CM_PUBLISH_PACKAGES" "") "1" }}false{{ else }}true{{ end }}'
+    # Pushed only with packages on and a token for the tap and bucket.
+    # Without the token, release.yml keeps the file as an artifact to add
+    # by pull request.
+    skip_upload: '{{ if and (eq (envOrDefault "CM_PUBLISH_PACKAGES" "") "1") (ne (envOrDefault "TAP_GITHUB_TOKEN" "") "") }}false{{ else }}true{{ end }}'
 
 # Manifests are written to dist/winget. Submitting them to winget-pkgs is
 # off until it's approved.
