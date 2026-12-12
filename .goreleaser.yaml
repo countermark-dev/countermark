@@ -14,7 +14,8 @@ before:
     - go mod download
 
 snapshot:
-  version_template: "{{ incpatch .Version }}-snapshot"
+  # Fixed, so CI and the install tests find the same version after every release.
+  version_template: "0.0.1-snapshot"
 
 builds:
   - id: countermark
@@ -139,6 +140,8 @@ homebrew_casks:
 scoops:
   - name: countermark
     ids: [default]
+    # The bucket keeps its manifests in bucket/, as Scoop buckets usually do.
+    directory: bucket
     homepage: https://countermark.sh
     description: Tests for data agents, scored against your own sources of truth.
     license: Apache-2.0
