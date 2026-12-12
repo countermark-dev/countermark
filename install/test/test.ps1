@@ -50,6 +50,8 @@ try {
     # 3. A wrong checksum installs nothing.
     Test-Fails 'wrong checksum' "doesn't match checksums.txt" @{ CM_VERSION = $Version; CM_DOWNLOAD_URL = "$base/bad"; CM_INSTALL_DIR = "$work\badsum" }
     if (Test-Path "$work\badsum\countermark.exe") { Fail 'wrong checksum installed a binary' }
+    Test-Fails 'no checksum line' 'checksums.txt has no line for' @{ CM_VERSION = $Version; CM_DOWNLOAD_URL = "$base/short"; CM_INSTALL_DIR = "$work\nosum" }
+    if (Test-Path "$work\nosum\countermark.exe") { Fail 'a missing checksum installed a binary' }
 
     # 4. An unknown CPU.
     Test-Fails 'unsupported CPU' 'no countermark build for the riscv64 CPU' @{ CM_ARCH = 'riscv64'; CM_VERSION = $Version; CM_DOWNLOAD_URL = $base; CM_INSTALL_DIR = "$work\arch" }
