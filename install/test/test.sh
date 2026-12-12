@@ -54,6 +54,8 @@ if [ -x "$work/pinned/countermark" ] && ! printf '%s' "$out" | grep -q "isn't on
 # 3. A wrong checksum installs nothing.
 expect_fail "wrong checksum" "doesn't match checksums.txt" -- env CM_VERSION="$version" CM_DOWNLOAD_URL="$base/bad" CM_INSTALL_DIR="$work/badsum" sh "$script"
 if [ -e "$work/badsum/countermark" ]; then bad "wrong checksum installed a binary"; fi
+expect_fail "no checksum line" "checksums.txt has no line for" -- env CM_VERSION="$version" CM_DOWNLOAD_URL="$base/short" CM_INSTALL_DIR="$work/nosum" sh "$script"
+if [ -e "$work/nosum/countermark" ]; then bad "a missing checksum installed a binary"; fi
 
 # 4. An unknown CPU, set and detected.
 expect_fail "unsupported CPU (CM_ARCH)" "no countermark build for the riscv64 CPU" -- env CM_ARCH=riscv64 CM_VERSION="$version" CM_DOWNLOAD_URL="$base" CM_INSTALL_DIR="$work/arch" sh "$script"
