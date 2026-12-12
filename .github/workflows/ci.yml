@@ -20,11 +20,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS minutes cost ten times Linux minutes, so macOS runs only on
-        # release tags and when the workflow is run by hand. Pull requests
-        # and pushes to main run Linux and Windows. macos-15-intel while the
-        # arm64 pool can't take jobs from this org (internal decision 0018).
-        os: ${{ fromJSON((startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') && '["ubuntu-latest","macos-15-intel","windows-latest"]' || '["ubuntu-latest","windows-latest"]') }}
+        # Pull requests and pushes to main run Linux only, to keep within
+        # the Actions budget. macOS (ten times the cost) and Windows (twice)
+        # run on release tags and when the workflow is run by hand.
+        # macos-15-intel while the arm64 pool can't take jobs from this org
+        # (internal decision 0018).
+        os: ${{ fromJSON((startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') && '["ubuntu-latest","macos-15-intel","windows-latest"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     env:
       DO_NOT_TRACK: "1"

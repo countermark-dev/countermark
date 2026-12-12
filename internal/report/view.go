@@ -427,7 +427,12 @@ func instruction(c score.Cause) string {
 	case score.CauseWrongMeasure:
 		return fmt.Sprintf("%s always uses [%s]", strings.ToLower(c.Right), c.Right)
 	case score.CauseFiscal:
+		if strings.HasPrefix(c.Right, "calendar") {
+			return "a year on its own means the calendar year, and it answers for a fiscal year only when the question says fiscal"
+		}
 		return "years and quarters mean fiscal years and fiscal quarters"
+	case score.CausePeriod:
+		return `"last month" and "last quarter" mean the full period before the one today is in`
 	case score.CauseFilterValue:
 		return fmt.Sprintf("%q is matched to %q in the data", c.Agent, c.Right)
 	case score.CauseMissedFilter:
@@ -441,6 +446,8 @@ func instruction(c score.Cause) string {
 		return "it counts distinct values, not rows, for this measure"
 	case score.CauseRounding:
 		return "it gives exact numbers, not rounded ones"
+	case score.CauseNoAnswer:
+		return "it says which data it's missing when it can't work out an answer"
 	default:
 		return "it answers this kind of question with the right measure and filters"
 	}

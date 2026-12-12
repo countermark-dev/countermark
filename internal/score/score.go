@@ -106,8 +106,8 @@ func GroupFailures(results []model.Result) []Group {
 		if len(groups[a].TestIDs) != len(groups[b].TestIDs) {
 			return len(groups[a].TestIDs) > len(groups[b].TestIDs)
 		}
-		// Unknown always goes last among equals.
-		return groups[a].Cause.Key != CauseUnknown && groups[b].Cause.Key == CauseUnknown
+		// Causes that couldn't be worked out go last among equals.
+		return groups[a].Cause.Named() && !groups[b].Cause.Named()
 	})
 	return groups
 }
