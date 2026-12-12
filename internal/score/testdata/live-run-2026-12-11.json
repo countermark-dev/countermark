@@ -1,0 +1,314 @@
+{
+ "note": "The 7 failures from the live run of 2026-12-11 against a Foundry prompt agent with code interpreter, as saved by countermark run.",
+ "tolerance": "0.5%",
+ "tests": [
+  {
+   "id": "t-0006",
+   "grade": "A",
+   "source": "example-queries:SalesAgent",
+   "kind": "example",
+   "question": "What was the returns rate for clothing in 2026?",
+   "query_text": "EVALUATE ROW(\"v\",\n  CALCULATE([Returns Rate],\n    'Product'[Category] = \"Clothing\",\n    'Date'[Year] = 2026))",
+   "unit": "percent",
+   "expected": 0.04155,
+   "computed_by": "sample-engine-dax",
+   "computed_at": "2027-02-03T09:14:00Z",
+   "notes": "example query 6",
+   "source_hash": "fb7e3b290b60"
+  },
+  {
+   "id": "t-0135",
+   "grade": "A",
+   "source": "semantic-model:Sales",
+   "kind": "top",
+   "question": "What were the top 3 countries by units sold in calendar year 2024?",
+   "phrasings": [
+    "Top 3 countries by units sold, 2024?",
+    "which 3 countries had the highest units sold in 2024"
+   ],
+   "query": {
+    "measure": "Units Sold",
+    "filters": {
+     "Date[Year]": "2024"
+    },
+    "top": {
+     "by": "Customer[Country]",
+     "n": 3
+    }
+   },
+   "query_text": "EVALUATE TOPN(3,\n  CALCULATETABLE(\n    SUMMARIZECOLUMNS('Customer'[Country], \"v\", [Units Sold]),\n    'Date'[Year] = 2024),\n  [v], DESC)\nORDER BY [v] DESC",
+   "unit": "list",
+   "expected": [
+    "United States",
+    "United Kingdom",
+    "Canada"
+   ],
+   "computed_by": "sample-engine-dax",
+   "computed_at": "2027-02-03T09:14:00Z",
+   "source_hash": "cebd46728b80"
+  },
+  {
+   "id": "t-0150",
+   "grade": "A",
+   "source": "semantic-model:Sales",
+   "kind": "relative",
+   "question": "How many orders did we have last month?",
+   "phrasings": [
+    "Orders last month?",
+    "how many orders last month"
+   ],
+   "query": {
+    "measure": "Orders",
+    "filters": {
+     "Date[Month]": "2027-01"
+    }
+   },
+   "query_text": "EVALUATE ROW(\"v\",\n  CALCULATE([Orders],\n    'Date'[Month] = \"2027-01\"))",
+   "unit": "count",
+   "expected": 1297,
+   "computed_by": "sample-engine-dax",
+   "computed_at": "2027-02-03T09:14:00Z",
+   "source_hash": "8b16c5953d83",
+   "alternates": [
+    {
+     "cause": "other-period",
+     "agent": "December 2026",
+     "right": "January 2027",
+     "query": {
+      "measure": "Orders",
+      "filters": {
+       "Date[Month]": "2026-12"
+      }
+     },
+     "query_text": "EVALUATE ROW(\"v\",\n  CALCULATE([Orders],\n    'Date'[Month] = \"2026-12\"))",
+     "value": 1307
+    }
+   ],
+   "relative": {
+    "unit": "month",
+    "offset": -1,
+    "period": "2027-01",
+    "as_of": "2027-02-03",
+    "calendar": {
+     "table": "Date",
+     "date_column": "Date",
+     "year": "Year",
+     "quarter": "Quarter",
+     "month": "Month",
+     "fiscal_year": "Fiscal Year",
+     "fiscal_quarter": "Fiscal Quarter",
+     "fiscal_start_month": 4,
+     "first": "2023-04-01T00:00:00Z",
+     "last": "2027-01-31T00:00:00Z"
+    }
+   }
+  },
+  {
+   "id": "t-0151",
+   "grade": "A",
+   "source": "semantic-model:Sales",
+   "kind": "relative",
+   "question": "What was the gross margin last quarter?",
+   "phrasings": [
+    "Gross margin last quarter?",
+    "what's our gross margin last quarter"
+   ],
+   "query": {
+    "measure": "Gross Margin %",
+    "filters": {
+     "Date[Quarter]": "Q4",
+     "Date[Year]": "2026"
+    }
+   },
+   "query_text": "EVALUATE ROW(\"v\",\n  CALCULATE([Gross Margin %],\n    'Date'[Quarter] = \"Q4\",\n    'Date'[Year] = 2026))",
+   "unit": "percent",
+   "expected": 0.420751,
+   "computed_by": "sample-engine-dax",
+   "computed_at": "2027-02-03T09:14:00Z",
+   "source_hash": "1cf8566684a0",
+   "alternates": [
+    {
+     "cause": "other-period",
+     "agent": "Q3 2026",
+     "right": "Q4 2026",
+     "query": {
+      "measure": "Gross Margin %",
+      "filters": {
+       "Date[Quarter]": "Q3",
+       "Date[Year]": "2026"
+      }
+     },
+     "query_text": "EVALUATE ROW(\"v\",\n  CALCULATE([Gross Margin %],\n    'Date'[Quarter] = \"Q3\",\n    'Date'[Year] = 2026))",
+     "value": 0.435869
+    },
+    {
+     "cause": "other-period",
+     "agent": "Q1 2027",
+     "right": "Q4 2026",
+     "query": {
+      "measure": "Gross Margin %",
+      "filters": {
+       "Date[Quarter]": "Q1",
+       "Date[Year]": "2027"
+      }
+     },
+     "query_text": "EVALUATE ROW(\"v\",\n  CALCULATE([Gross Margin %],\n    'Date'[Quarter] = \"Q1\",\n    'Date'[Year] = 2027))",
+     "value": 0.363022
+    }
+   ],
+   "relative": {
+    "unit": "quarter",
+    "offset": -1,
+    "period": "2026-Q4",
+    "as_of": "2027-02-03",
+    "calendar": {
+     "table": "Date",
+     "date_column": "Date",
+     "year": "Year",
+     "quarter": "Quarter",
+     "month": "Month",
+     "fiscal_year": "Fiscal Year",
+     "fiscal_quarter": "Fiscal Quarter",
+     "fiscal_start_month": 4,
+     "first": "2023-04-01T00:00:00Z",
+     "last": "2027-01-31T00:00:00Z"
+    }
+   }
+  },
+  {
+   "id": "t-0159",
+   "grade": "B",
+   "source": "file:finance-questions.csv",
+   "kind": "file",
+   "question": "Gross margin for the United States in 2026",
+   "unit": "percent",
+   "expected": 0.39130000000000004,
+   "computed_by": "file:finance-questions.csv",
+   "computed_at": "0001-01-01T00:00:00Z",
+   "source_hash": "fa5550e86b9a"
+  },
+  {
+   "id": "t-0161",
+   "grade": "B",
+   "source": "file:finance-questions.csv",
+   "kind": "file",
+   "question": "Returns rate for helmets in 2025",
+   "unit": "percent",
+   "expected": 0.0322,
+   "computed_by": "file:finance-questions.csv",
+   "computed_at": "0001-01-01T00:00:00Z",
+   "source_hash": "d75864fc19a5"
+  },
+  {
+   "id": "t-0163",
+   "grade": "B",
+   "source": "file:finance-questions.csv",
+   "kind": "file",
+   "question": "Customers in the United Kingdom in 2026",
+   "unit": "number",
+   "expected": 1321,
+   "computed_by": "file:finance-questions.csv",
+   "computed_at": "0001-01-01T00:00:00Z",
+   "source_hash": "2c053f1956c9"
+  }
+ ],
+ "results": [
+  {
+   "test_id": "t-0006",
+   "question": "What was the returns rate for clothing in 2026?",
+   "verdict": "fail",
+   "got": 0.0378,
+   "got_text": "3.78%",
+   "reply": "3.78% was the returns rate for clothing in FY2026.",
+   "agent_query": "df=sales.merge(prod,on='ProductKey',how='left')\nsub=df[(df['FY']==2026)&(df['Category'].str.lower()=='clothing')]\nrate=sub['ReturnQuantity'].sum()/sub['Quantity'].sum()\nrate\n",
+   "agent_dialect": "python",
+   "cause": "fiscal-calendar",
+   "cause_agent": "fiscal 2026",
+   "cause_right": "calendar 2026",
+   "off_by": 0.09025270758122736,
+   "duration_ns": 8521526500
+  },
+  {
+   "test_id": "t-0135",
+   "question": "What were the top 3 countries by units sold in calendar year 2024?",
+   "verdict": "fail",
+   "got": null,
+   "reply": "I can’t determine the top 3 countries because the customer.csv file with Country is missing from the available data.",
+   "agent_query": "prod=pd.read_csv('/mnt/data/assistant-9zY99EKmzhUx51SAxJuvTS-product.csv')\n# infer country? maybe embedded in product? no.\n# Need customer file missing. Perhaps can derive country from sales? no.\n# Let's inspect if customer key can join from another file? no.\n",
+   "agent_dialect": "python",
+   "cause": "unknown",
+   "duration_ns": 8154901600
+  },
+  {
+   "test_id": "t-0150",
+   "question": "How many orders did we have last month?",
+   "verdict": "fail",
+   "got": 1307,
+   "got_text": "1307",
+   "reply": "1307 orders were placed last month.",
+   "agent_query": "from datetime import datetime\nmax_date = sales['OrderDate'].max()\n# last month relative to latest date = previous calendar month\nstart = (max_date.to_period('M') - 1).start_time\nend = (max_date.to_period('M') - 1).end_time\norders = sales.loc[(sales['OrderDate']>=start)&(sales['OrderDate']<=end), 'OrderID'].nunique()\nstart, end, orders\n",
+   "agent_dialect": "python",
+   "cause": "other-period",
+   "cause_agent": "December 2026",
+   "cause_right": "January 2027",
+   "off_by": 0.007710100231303007,
+   "duration_ns": 5166279600
+  },
+  {
+   "test_id": "t-0151",
+   "question": "What was the gross margin last quarter?",
+   "verdict": "fail",
+   "got": 0.34700000000000003,
+   "got_text": "34.7%",
+   "reply": "34.7% gross margin last quarter (FY2027 Q1, Apr–Jun 2026).",
+   "agent_query": "# last quarter = previous fiscal quarter? likely the last completed quarter relative to latest data.\n# max date in FY2027 Q2. last quarter means FY2027 Q1: Apr-Jun 2026.\nstart='2026-04-01'; end='2026-06-30'\nqdf=sales[(sales['OrderDate']>=start)&(sales['OrderDate']<=end)]\nrevenue=(qdf['SalesAmount']-qdf['DiscountAmount']).sum()\ngm=(revenue-qdf['TotalCost'].sum())/revenue\nrevenue, gm\n",
+   "agent_dialect": "python",
+   "cause": "unknown",
+   "off_by": 0.1752841942146304,
+   "duration_ns": 8121450300
+  },
+  {
+   "test_id": "t-0159",
+   "question": "Gross margin for the United States in 2026",
+   "verdict": "fail",
+   "got": 0.38539999999999996,
+   "got_text": "38.54%",
+   "reply": "38.54% gross margin for the United States in FY2026.",
+   "agent_query": "sales['OrderDate']=pd.to_datetime(sales['OrderDate'])\ndf=sales.merge(cust,on='CustomerKey',how='left')\ndf['FY']=df['OrderDate'].dt.year + (df['OrderDate'].dt.month>=4).astype(int)\nus=df[df['Country']=='United States']\nfy2026=us[us['FY']==2026]\nrevenue=(fy2026['SalesAmount']-fy2026['DiscountAmount']).sum()\ngm=(revenue-fy2026['TotalCost'].sum())/revenue\nrevenue, gm\n",
+   "agent_dialect": "python",
+   "cause": "fiscal-calendar",
+   "cause_agent": "fiscal 2026",
+   "cause_right": "calendar 2026",
+   "off_by": 0.015077945310503632,
+   "duration_ns": 5643004300
+  },
+  {
+   "test_id": "t-0161",
+   "question": "Returns rate for helmets in 2025",
+   "verdict": "fail",
+   "got": 0.0333,
+   "got_text": "3.33%",
+   "reply": "3.33% returns rate for helmets in FY2025.",
+   "agent_query": "sales['OrderDate']=pd.to_datetime(sales['OrderDate'])\ndf=sales.merge(prod, on='ProductKey', how='left')\ndf['FiscalYear']=np.where(df['OrderDate'].dt.month>=4, df['OrderDate'].dt.year+1, df['OrderDate'].dt.year)\nhelmets=df[(df['Category'].str.lower()=='helmets') & (df['FiscalYear']==2025)]\nrate=helmets['ReturnQuantity'].sum()/helmets['Quantity'].sum()\nrate\n",
+   "agent_dialect": "python",
+   "cause": "fiscal-calendar",
+   "cause_agent": "fiscal 2025",
+   "cause_right": "calendar 2025",
+   "off_by": 0.034161490683229934,
+   "duration_ns": 5132698300
+  },
+  {
+   "test_id": "t-0163",
+   "question": "Customers in the United Kingdom in 2026",
+   "verdict": "fail",
+   "got": 1288,
+   "got_text": "1288",
+   "reply": "1288 customers in the United Kingdom were active in 2026.",
+   "agent_query": "sales['OrderDate']=pd.to_datetime(sales['OrderDate'])\ndf=sales.merge(cust,on='CustomerKey',how='left')\ndf['FY']=np.where(df['OrderDate'].dt.month>=4, df['OrderDate'].dt.year+1, df['OrderDate'].dt.year)\nuk2026=df[(df['Country']=='United Kingdom') & (df['FY']==2026)]\nuk2026['CustomerKey'].nunique()\n",
+   "agent_dialect": "python",
+   "cause": "unknown",
+   "off_by": 0.02498107494322483,
+   "duration_ns": 5685581000
+  }
+ ]
+}

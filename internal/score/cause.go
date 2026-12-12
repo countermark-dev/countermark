@@ -26,7 +26,25 @@ const (
 	// CausePeriod: "last month" answered for another month.
 	CausePeriod  = "other-period"
 	CauseUnknown = "unknown"
+	// CauseUnreadable: the agent shared a Python query that Countermark
+	// couldn't read, so it names no cause.
+	CauseUnreadable = "unreadable"
+	// CauseNoAnswer: the agent's query is readable but works nothing out.
+	CauseNoAnswer = "no-answer"
+	// CauseUnclear: the agent's query was read and nothing in it explains
+	// the number.
+	CauseUnclear = "unclear"
 )
+
+// Named reports whether the cause says what went wrong, rather than
+// that it couldn't be worked out.
+func (c Cause) Named() bool {
+	switch c.Key {
+	case "", CauseUnknown, CauseUnreadable, CauseNoAnswer, CauseUnclear:
+		return false
+	}
+	return true
+}
 
 // Cause explains one failure.
 type Cause struct {
@@ -81,6 +99,12 @@ func (c Cause) Short() string {
 		return "double count (rows, not distinct)"
 	case CauseRounding:
 		return "rounding"
+	case CauseUnreadable:
+		return "couldn't read the Python query"
+	case CauseNoAnswer:
+		return "the query works nothing out"
+	case CauseUnclear:
+		return "nothing in the query explains it"
 	default:
 		return "unknown"
 	}
@@ -113,6 +137,12 @@ func (c Cause) Long() string {
 		return "Double count: counted rows, not distinct values"
 	case CauseRounding:
 		return "Rounding"
+	case CauseUnreadable:
+		return "Unclear: couldn't read this Python query."
+	case CauseNoAnswer:
+		return "Unclear: the agent's query doesn't work out an answer"
+	case CauseUnclear:
+		return "Unclear: nothing in the agent's query explains the number"
 	default:
 		return "Cause unknown: the agent didn't share its query"
 	}
@@ -131,6 +161,10 @@ func (c Cause) Label() string {
 		return "different period"
 	case CauseChangeCount:
 		return "change as a count"
+	case CauseUnreadable:
+		return "unreadable query"
+	case CauseNoAnswer:
+		return "no answer in query"
 	default:
 		return strings.ReplaceAll(c.Key, "-", " ")
 	}
@@ -170,6 +204,12 @@ func (c Cause) Explain() (why, fix string) {
 		return "The agent counted every row instead of distinct values.", "tell the agent to count distinct values for this measure."
 	case CauseRounding:
 		return "The answer was rounded too far.", "ask the agent to give more precise numbers."
+	case CauseUnreadable:
+		return "Countermark couldn't read this Python query, so it doesn't guess a cause.", "look at the agent's query and reply."
+	case CauseNoAnswer:
+		return "The agent's query doesn't work out an answer, so there's nothing in it to compare.", "look at the reply: the agent may be missing data it needs."
+	case CauseUnclear:
+		return "Countermark read the agent's query and found nothing that explains the number.", "look at the reply, then add an example query for this question."
 	default:
 		return "The agent didn't share its query, so the cause can't be worked out.", "look at the reply, then add an example query for this question."
 	}
@@ -193,19 +233,33 @@ func lowerFirst(s string) string {
 	return string(r)
 }
 
+// Explainer labels failure causes by comparing each test's query with the
+// agent's. measures maps measure names to their definitions, when known.
+func Explainer(measures map[string]string) func(t model.Test, r model.Result) Cause {
+	return func(t model.Test, r model.Result) Cause {
+		return ExplainFailure(t, t.QueryText, r, measures)
+	}
+}
+
 // ExplainFailure labels the cause of a failed result by comparing queries, then numbers.
 // measures maps measure names to their definitions, when known, so a measure
 // reference can be compared with what the agent wrote out by hand.
 func ExplainFailure(t model.Test, expectedQuery string, res model.Result, measures map[string]string) Cause {
-	if strings.TrimSpace(res.AgentQuery) == "" || strings.TrimSpace(expectedQuery) == "" {
+	if strings.TrimSpace(res.AgentQuery) == "" {
+		return Cause{Key: CauseUnknown}
+	}
+	if pythonDialect(res.AgentDialect) {
+		return explainPython(t, expectedQuery, res, measures)
+	}
+	if strings.TrimSpace(expectedQuery) == "" {
 		return Cause{Key: CauseUnknown}
 	}
 	exp := features(expectedQuery)
 	got := features(res.AgentQuery)
 	if !queryDialect(res.AgentDialect) || len(got.aggs) == 0 {
-		// The agent's query isn't DAX or SQL, for example Python from a code
-		// interpreter, where .max() and .sum() look like aggregations.
-		// Comparing it would only invent a cause, so look at the numbers alone.
+		// The agent's query isn't DAX, SQL or Python, or has no aggregation
+		// to compare. Comparing it would only invent a cause, so look at the
+		// numbers alone.
 		return numberCause(t, res)
 	}
 
