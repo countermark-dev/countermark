@@ -29,6 +29,16 @@ Countermark does the work for you:
 
 Everything runs on your machine or in your CI. No data from your company ever comes to us.
 
+## Watch it
+
+[![A walkthrough of Countermark, start to finish: install, the demo, the report, countermark.yaml and the GitHub Action. 2 min 30 s.](docs/assets/videos/demo-poster.png)](https://countermark.sh/videos#demo)
+
+A walkthrough, start to finish (2:30). [Read the transcript](https://countermark.sh/videos#demo-transcript).
+
+[![What Countermark does, with a real report from a live run. 1 min 24 s.](docs/assets/videos/launch-poster.png)](https://countermark.sh/videos#launch)
+
+What Countermark does (1:24). [Read the transcript](https://countermark.sh/videos#launch-transcript).
+
 ## Try it in one minute
 
 ```bash
