@@ -14,7 +14,8 @@ before:
     - go mod download
 
 snapshot:
-  version_template: "{{ incpatch .Version }}-snapshot"
+  # Fixed, so CI and the install tests find the same version after every release.
+  version_template: "0.0.1-snapshot"
 
 builds:
   - id: countermark
