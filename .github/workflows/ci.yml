@@ -15,6 +15,38 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  security:
+    name: govulncheck and gosec
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      # Fails when the code calls a known vulnerable function, on any of
+      # the systems it ships for.
+      - name: govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          for os in linux darwin windows; do
+            echo "== $os"
+            GOOS=$os govulncheck ./...
+          done
+
+      # The rules left out were reviewed in internal report phase 13: every
+      # hit is a path, command or file mode the user chose, a seeded test
+      # generator, or an error that can't happen. tools/ and release/ are
+      # build tools that take their own arguments. Any other rule fails.
+      - name: gosec
+        run: |
+          go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0
+          gosec -quiet -exclude-dir=tools -exclude-dir=release \
+            -exclude=G104,G115,G203,G204,G301,G304,G306,G404 ./...
+
   test:
     name: test (${{ matrix.os }})
     strategy:
