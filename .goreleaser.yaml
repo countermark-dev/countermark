@@ -150,7 +150,7 @@ winget:
     short_description: Tests for data agents, scored against your own sources of truth.
     license: Apache-2.0
     license_url: https://github.com/countermark-dev/countermark/blob/main/LICENSE
-    copyright: Copyright Abdulrafiu Izuafa
+    copyright: Copyright 2026 Izusoft Technologies and the Countermark contributors
     release_notes_url: https://github.com/countermark-dev/countermark/releases/tag/v{{ .Version }}
     tags: [data, agents, testing, cli]
     skip_upload: true

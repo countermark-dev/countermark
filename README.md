@@ -18,12 +18,12 @@
 
 Someone asks your data agent "What was revenue for Bikes in 2025?" It answers "$4.6M". Your model says $4,812,336.52. The agent used `Sales Amount` instead of your `Revenue` measure, and nobody noticed.
 
-Testing an agent properly means writing hundreds of questions and working out every right answer by hand. Most teams write twenty and hope.
+Testing an agent properly means writing many questions and working out every right answer by hand.
 
 Countermark does the work for you:
 
 1. It reads your sources of truth: semantic models, your agent's example queries, question files and tables.
-2. It writes hundreds of test questions from them, using real values from your data.
+2. It writes test questions from them, using real values from your data.
 3. It gets every right answer by running a real query on your own platform (DAX, Databricks SQL, Snowflake SQL). No LLM judges anything.
 4. It asks your agent the same questions, compares numbers with numbers, scores it out of 100 and explains every failure by cause.
 
@@ -71,15 +71,18 @@ Then open `countermark-report.html`. Start with the top cause under "Why it fail
 
 ## What it works with
 
-| Agent being tested | Where the right answers come from |
-| --- | --- |
-| Microsoft Fabric data agents | Power BI and Fabric semantic models, the agent's example queries, lakehouse and warehouse tables |
-| Databricks Genie spaces | Metric views, Genie example SQL and benchmarks, tables |
-| Snowflake Cortex Analyst | Semantic views, verified queries, tables |
-| Snowflake Cortex Agents | The semantic views its Cortex Analyst tools use, their verified queries, tables |
-| Microsoft Foundry agents (prompt agents, hosted agents, agent applications) | Any of the above, named under `engine:`, plus question files |
-| Your own agent over HTTP | Any of the above, plus CSV, Excel, YAML or JSON question files |
-| Anything that speaks MCP | Any of the above |
+| Agent being tested | Where the right answers come from | Status |
+| --- | --- | --- |
+| Microsoft Foundry prompt agents | Any of the sources below, named under `engine:`, plus question files | Tested live |
+| Microsoft Foundry hosted agents and agent applications | The same | Public preview |
+| Microsoft Fabric data agents | Power BI and Fabric semantic models, the agent's example queries, lakehouse and warehouse tables | Public preview |
+| Databricks Genie spaces | Metric views, Genie example SQL and benchmarks, tables | Public preview |
+| Snowflake Cortex Analyst | Semantic views, verified queries, tables | Public preview |
+| Snowflake Cortex Agents | The semantic views its Cortex Analyst tools use, their verified queries, tables | Public preview |
+| Your own agent over HTTP | Any of the above, plus CSV, Excel, YAML or JSON question files | Public preview |
+| Anything that speaks MCP | Any of the above | Public preview |
+
+**Tested live** means run against the real service, with the run on record. **Public preview** means built from the vendor's documented APIs and tested end to end against fakes built from them, or against our own example agents, with no recorded run against a real workspace yet. If you run it on one, we'd like to hear how it went.
 
 Every test has a grade so you know how far to trust it: **A** from a semantic layer or a verified query, **B** from a question file, **C** from plain tables. The score counts A and B by default.
 
