@@ -139,6 +139,8 @@ homebrew_casks:
 scoops:
   - name: countermark
     ids: [default]
+    # The bucket keeps its manifests in bucket/, as Scoop buckets usually do.
+    directory: bucket
     homepage: https://countermark.sh
     description: Tests for data agents, scored against your own sources of truth.
     license: Apache-2.0
