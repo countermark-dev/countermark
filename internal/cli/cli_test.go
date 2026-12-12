@@ -355,6 +355,44 @@ func TestDebugModes(t *testing.T) {
 	}
 }
 
+// TestDebugLogKeepsDataOut runs a whole suite with --debug against a fake
+// Genie space and checks the log holds no token, question, answer, query or
+// value. --debug=full is the only way to see those.
+func TestDebugLogKeepsDataOut(t *testing.T) {
+	t.Chdir(t.TempDir())
+	f := fakeGenie(t)
+	r := cm(t, "init", "--yes", "--agent", "genie:Sales Genie", "--workspace", f.URL,
+		"--source", "auto", "--source", "metric_view=main.sales.orders_mv", "--source", "tables=main.sales")
+	if r.code != 0 {
+		t.Fatalf("init: %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	if r = cm(t, "gen", "--max", "10"); r.code != 0 {
+		t.Fatalf("gen: %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	v := 81234.56
+	f.Answer = func(q string) databrickstest.Reply {
+		return databrickstest.Reply{Text: "Secret answer text", SQL: "SELECT secret_column FROM secret_table", Value: &v}
+	}
+	// With no client of its own, the CLI builds the logging one --debug uses.
+	platform.GenieEnv.HTTP = nil
+	r = cm(t, "run", "--gate", "0", "--debug")
+	if r.code != 0 || len(f.Asked) == 0 {
+		t.Fatalf("run: %d, asked %d\n%s\n%s", r.code, len(f.Asked), r.out, r.err)
+	}
+	if !strings.Contains(r.err, "POST") {
+		t.Fatalf("the debug log is empty:\n%s", r.err)
+	}
+	for _, s := range append([]string{databrickstest.Token, "Secret answer", "secret_column", "secret_table", "81234"}, f.Asked...) {
+		if strings.Contains(r.err, s) {
+			t.Errorf("the debug log holds %q:\n%s", s, r.err)
+		}
+	}
+	r = cm(t, "run", "--gate", "0", "--debug=full")
+	if r.code != 0 || !strings.Contains(r.err, "secret_table") || strings.Contains(r.err, databrickstest.Token) {
+		t.Fatalf("--debug=full should show the query and still hide the token: %d\n%s", r.code, r.err)
+	}
+}
+
 func fakeGenie(t *testing.T) *databrickstest.Server {
 	f := databrickstest.New(t)
 	old := platform.GenieEnv
