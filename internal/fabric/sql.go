@@ -14,6 +14,7 @@ import (
 	"github.com/countermark-dev/countermark/internal/engines/tsql"
 	"github.com/countermark-dev/countermark/internal/entra"
 	"github.com/countermark-dev/countermark/internal/model"
+	"github.com/countermark-dev/countermark/internal/readonly"
 )
 
 // The SQL analytics endpoint of a lakehouse, and a warehouse, speak TDS on
@@ -63,6 +64,9 @@ type dbRunner struct{ db *sql.DB }
 func (r *dbRunner) Close() error { return r.db.Close() }
 
 func (r *dbRunner) Query(ctx context.Context, text string) (*model.ResultTable, error) {
+	if err := readonly.Check(text); err != nil {
+		return nil, err
+	}
 	rows, err := r.db.QueryContext(ctx, text)
 	if err != nil {
 		return nil, err
