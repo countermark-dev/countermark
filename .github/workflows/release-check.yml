@@ -196,6 +196,21 @@ jobs:
       - name: Test install.ps1 in Windows PowerShell
         shell: powershell
         run: ./install/test/test.ps1 -Version $env:VERSION -Port 8765
+      # Snapshots aren't signed, so the cosign path is tested on the latest
+      # public release. Windows PowerShell treats cosign's stderr as an error,
+      # which once stopped every install on machines with cosign.
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Install the latest release with cosign, in Windows PowerShell
+        shell: powershell
+        env:
+          DO_NOT_TRACK: "1"
+        run: |
+          $env:CM_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'cm'
+          $out = powershell -NoProfile -ExecutionPolicy Bypass -File ./install/install.ps1 2>&1 | Out-String
+          Write-Host $out
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if ($out -notmatch 'signature checked with cosign') { Write-Host '::error::cosign was not used'; exit 1 }
+          & "$env:CM_INSTALL_DIR\countermark.exe" version
       - name: Validate the winget manifest
         shell: pwsh
         run: |
