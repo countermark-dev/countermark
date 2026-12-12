@@ -95,8 +95,15 @@ function Install-Countermark {
             if (-not (Get-File "$url/checksums.txt.sigstore.json" "$tmp\checksums.txt.sigstore.json")) {
                 Stop-Install 'cosign is installed, but the release has no signature to check (checksums.txt.sigstore.json).' 'Nothing was installed.'
             }
-            & cosign verify-blob --bundle "$tmp\checksums.txt.sigstore.json" --certificate-identity-regexp $signer --certificate-oidc-issuer $issuer "$tmp\checksums.txt" *> $null
-            if ($LASTEXITCODE -ne 0) {
+            # cosign writes "Verified OK" to stderr. Windows PowerShell turns
+            # that into an error, which 'Stop' would treat as a failure, so
+            # only the exit code decides here.
+            $eap = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            & cosign verify-blob --bundle "$tmp\checksums.txt.sigstore.json" --certificate-identity-regexp $signer --certificate-oidc-issuer $issuer "$tmp\checksums.txt" 2>&1 | Out-Null
+            $verified = $LASTEXITCODE
+            $ErrorActionPreference = $eap
+            if ($verified -ne 0) {
                 Stop-Install "the signature on checksums.txt doesn't check out." "Nothing was installed. Please report it: https://countermark.sh/security"
             }
             Write-Host '  signature checked with cosign'
