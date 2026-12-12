@@ -101,7 +101,7 @@ jobs:
           countermark version
           sudo dpkg -r countermark
           test -f dist/homebrew/Casks/countermark.rb && grep -q com.apple.quarantine dist/homebrew/Casks/countermark.rb
-          test -f dist/scoop/countermark.json
+          test -f dist/scoop/bucket/countermark.json
           ls dist/winget/manifests/c/Countermark/Countermark/${VERSION}/
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
