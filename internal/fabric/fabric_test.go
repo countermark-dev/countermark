@@ -16,6 +16,11 @@ import (
 	"github.com/countermark-dev/countermark/internal/model"
 )
 
+// person is a token source that knows who signed in.
+type person struct{ entra.Static }
+
+func (person) Account() string { return "me@example.com" }
+
 func client(f *fabrictest.Server) (*fabric.Client, *[]time.Duration) {
 	c := fabric.NewClient(entra.Static(f.Token))
 	c.FabricURL, c.PowerBIURL, c.HTTP = f.URL, f.URL, f.Client()
@@ -184,8 +189,16 @@ func TestClientPagingAndOperations(t *testing.T) {
 	}
 	_, err = c.ResolveWorkspace(ctx, "Nope")
 	var nf *fabric.NotFound
-	if !errors.As(err, &nf) || !strings.Contains(err.Error(), "Sales Analytics") {
+	if !errors.As(err, &nf) || !strings.Contains(err.Error(), "Sales Analytics") || strings.Contains(err.Error(), "signed in as") {
 		t.Fatalf("got %v", err)
+	}
+	// When a person signed in, a missing workspace names them and says how
+	// to sign in as someone else.
+	signedIn := fabric.NewClient(person{entra.Static(f.Token)})
+	signedIn.FabricURL, signedIn.PowerBIURL, signedIn.HTTP = f.URL, f.URL, f.Client()
+	_, err = signedIn.ResolveWorkspace(ctx, "Nope")
+	if err == nil || !strings.Contains(err.Error(), "You're signed in as me@example.com. If that's the wrong account, run: "+entra.SignOutCommand) {
+		t.Fatalf("signed in: %v", err)
 	}
 	// The semantic model definition is a long-running operation.
 	p, err := c.Definition(ctx, fabrictest.Workspace, fabrictest.Model, "", entra.ScopeModelDefinition)

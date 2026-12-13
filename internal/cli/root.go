@@ -77,7 +77,7 @@ func (a *App) root() *cobra.Command {
 	root.CompletionOptions.DisableDefaultCmd = true
 
 	root.AddCommand(a.demoCmd(), a.initCmd(), a.doctorCmd(), a.genCmd(), a.runCmd(), a.reportCmd(), a.diffCmd(),
-		a.telemetryCmd(), a.selfUpdateCmd(), a.versionCmd())
+		a.authCmd(), a.telemetryCmd(), a.selfUpdateCmd(), a.versionCmd())
 	return root
 }
 

@@ -94,6 +94,10 @@ func Extract(text string) []Number {
 			i += size
 			continue
 		}
+		if l := idAt(text, i); l > 0 {
+			i += l // an ID like a GUID holds digits, not a number
+			continue
+		}
 		if n, end, ok := parseAt(text, i); ok {
 			out = append(out, n)
 			i = end
@@ -108,6 +112,36 @@ func Extract(text string) []Number {
 }
 
 func isASCIIDigit(b byte) bool { return b >= '0' && b <= '9' }
+
+func isHex(b byte) bool { return isASCIIDigit(b) || b >= 'a' && b <= 'f' || b >= 'A' && b <= 'F' }
+
+// guid matches an ID like 63acb575-33f9-47b8-b441-104dc2eb0145.
+var guid = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}`)
+
+// idAt returns the length of an ID that starts at i, or 0: a GUID, or a run
+// of 8 or more hex characters with a letter in it, like a commit or an
+// artifact ID. Agents name these when they can't answer ("grant access to
+// 63acb575-..."), and their digits aren't an answer.
+func idAt(text string, i int) int {
+	if m := guid.FindString(text[i:]); m != "" {
+		return len(m)
+	}
+	j, letter := i, false
+	for ; j < len(text) && isHex(text[j]); j++ {
+		if !isASCIIDigit(text[j]) {
+			letter = true
+		}
+	}
+	if j < len(text) {
+		if r, _ := utf8.DecodeRuneInString(text[j:]); unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return 0 // a longer word, not a hex ID
+		}
+	}
+	if letter && j-i >= 8 {
+		return j - i
+	}
+	return 0
+}
 
 func parseAt(text string, start int) (Number, int, bool) {
 	// Digits glued to letters before them are identifiers: Q3, FY2025, H1, t-0142, v0.1.

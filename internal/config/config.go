@@ -157,6 +157,9 @@ type Run struct {
 	Concurrency int      `yaml:"concurrency,omitempty"`
 	Timeout     Duration `yaml:"timeout,omitempty"`
 	Retries     int      `yaml:"retries,omitempty"`
+	// TimeoutIsDefault is true when run.timeout wasn't set, so a platform
+	// whose agents are slower can use a longer one.
+	TimeoutIsDefault bool `yaml:"-"`
 	// RatePerMinute caps questions per minute. 0 uses the platform's default.
 	RatePerMinute int `yaml:"rate_per_minute,omitempty"`
 	// Repeat asks each question this many times, 1 to 5. A question passes
@@ -360,6 +363,7 @@ func (c *Config) Defaults() {
 	}
 	if c.Run.Timeout.Duration == 0 {
 		c.Run.Timeout.Duration = 60 * time.Second
+		c.Run.TimeoutIsDefault = true
 	}
 	if c.Run.Retries == 0 {
 		c.Run.Retries = 5

@@ -14,15 +14,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `diff` works across repeated runs: it shows every run's answer for newly broken questions, the flip rate before and after, and the questions that now give different answers.
 - The JSON report adds `repeat`, `consistency` (with `max_flip_rate` and `passed` when `--min-consistency` is set), and `runs` and `agreed` for each test, only when each question was asked more than once.
 - A small "Tested with Countermark" link to countermark.sh at the bottom of the HTML report, the Markdown report and the pull request comment. Turn it off with `report.credit: false`. The JSON report's `credit` field says whether it's on.
+- A new cause, "Agent can't access the data", for a reply like "I don't have access to the required sales-data artifact. Please grant access to artifact ...". The question counts as not answered, not as a wrong or unclear answer, so it's left out of the score and the run ends unfinished (exit 3), naming the cause and the fix: give the account or service principal the agent runs as access to the data it uses.
+- `countermark auth signout` forgets the Microsoft and Databricks sign-ins Countermark saved, so the next command asks who to sign in as.
 - `agent.discovery: true` allows Countermark to read Fabric agent and model definitions without asking. Fabric requires the Item.ReadWrite.All and SemanticModel.ReadWrite.All permissions for that, even to read.
 
 ### Changed
 
+- With `--repeat`, the progress bar counts single answers, so it moves with every answer instead of waiting for each question's last one. In plain mode (CI, or output that isn't a terminal), `run` prints a progress line every 30 seconds, so a long run never looks stuck.
 - Fabric's write permissions are asked for only by `init`, `gen` and `doctor`, in a terminal, after saying in plain words that Fabric requires them even to read and that Countermark never writes. Both are asked for in one sign-in, and a no lasts for the rest of the command. `run` never asks: it asks the agent without the definition when the permission wasn't granted. Without a terminal, they aren't asked for, where before Countermark went ahead and opened a second sign-in.
 - Countermark's Fabric client refuses any request that isn't a read before it's sent: only GET, and POST to getDefinition and executeQueries.
 
 ### Fixed
 
+- A Fabric data agent now gets 3 minutes to answer each question when `run.timeout` isn't set. A live data agent took about 55 seconds to answer, so the general 60 seconds made slow answers time out and get asked again. Setting `run.timeout` still wins.
+- A reply that names an ID, like "Please grant access to artifact 63acb575-33f9-...", was scored as the answer 63. A GUID, or a run of 8 or more hex characters with a letter in it, is now read as an ID, not a number.
+- With `auth.method: user` and several saved Microsoft sign-ins, Countermark could reuse an account from another directory without saying so. It now picks the saved account whose home is `auth.tenant`, or, when `auth.tenant` is a domain, whose name is in that domain. A guest from another directory who signed in there before is still reused, with a line naming the account and how to sign in as someone else. Accounts from other directories are never used without asking.
+- `doctor` says who you're signed in as. When the workspace isn't found, the error names the signed-in account and says to run `countermark auth signout` if it's the wrong one.
 - Reading a Fabric definition that comes back as a long-running operation failed with 403 InsufficientScopes for people who signed in with `auth.method: user`, even after allowing Item.ReadWrite.All. The operation was checked with the default permissions instead of the ones the read asked for. `doctor` now says when the sign-in lacks the permission, instead of blaming the Contributor role.
 
 ## [0.1.1] - 2026-12-13

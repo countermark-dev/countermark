@@ -249,7 +249,10 @@ func openFabric(ctx context.Context, cfg *config.Config) (*Conn, error) {
 	}
 	s := &fabric.Session{C: c, S: settings, OpenSQL: FabricEnv.OpenSQL}
 	return &Conn{
-		Label:      "Fabric data agent",
+		Label: "Fabric data agent",
+		// A live Fabric data agent took about 55 seconds to answer one
+		// question on an F2 capacity, so the general 60 seconds is too tight.
+		Timeout:    FabricTimeout,
 		Engine:     s.Engine(),
 		ComputedBy: "Fabric (DAX on the semantic model, T-SQL on the SQL endpoint)",
 		Currency:   "$",
@@ -275,6 +278,10 @@ func openFabric(ctx context.Context, cfg *config.Config) (*Conn, error) {
 	}, nil
 }
 
+// FabricTimeout is how long run waits for a Fabric data agent's answer
+// when run.timeout isn't set.
+const FabricTimeout = 3 * time.Minute
+
 func fabricDoctor(ctx context.Context, s *fabric.Session, cred *entra.Credential, dataOnly bool) []Check {
 	var out []Check
 	add := func(c Check) { out = append(out, c) }
@@ -292,7 +299,7 @@ func fabricDoctor(ctx context.Context, s *fabric.Session, cred *entra.Credential
 			add(c)
 			return out
 		}
-		add(Check{Name: "Signed in to Microsoft Entra ID", OK: true, Detail: "auth.method " + cred.Method()})
+		add(Check{Name: "Signed in to Microsoft Entra ID", OK: true, Detail: signedInDetail(cred)})
 		if cred.Method() == "user" {
 			if saved, d := cred.CacheStatus(); saved {
 				add(Check{Name: "Sign-in saved", OK: true, Detail: d})
@@ -304,7 +311,11 @@ func fabricDoctor(ctx context.Context, s *fabric.Session, cred *entra.Credential
 	}
 	w, err := s.Workspace(ctx)
 	if err != nil {
-		add(apiCheck("Workspace found", err, "Check agent.workspace. You need at least the Viewer role in it."))
+		fix := "Check agent.workspace. You need at least the Viewer role in it."
+		if cred != nil && cred.Method() == "user" {
+			fix += " If you signed in as the wrong account, run: " + entra.SignOutCommand
+		}
+		add(apiCheck("Workspace found", err, fix))
 		return out
 	}
 	add(Check{Name: "Workspace found", OK: true, Detail: w.DisplayName})
@@ -414,7 +425,16 @@ func signInFix(method string) string {
 	case "azure-cli":
 		return "Sign in first: az login"
 	}
-	return "Run the command again and finish signing in. On a machine with no browser, add --device-code."
+	return "Run the command again and finish signing in. On a machine with no browser, add --device-code. To sign in as someone else, run: " + entra.SignOutCommand
+}
+
+// signedInDetail says how, and as whom, doctor signed in.
+func signedInDetail(cred *entra.Credential) string {
+	d := "auth.method " + cred.Method()
+	if a := cred.Account(); a != "" {
+		d += ", signed in as " + a
+	}
+	return d
 }
 
 func apiCheck(name string, err error, fix string) Check {

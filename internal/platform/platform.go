@@ -109,7 +109,10 @@ type Conn struct {
 	LeftBehind func() string
 	// MinInterval is the smallest gap between questions the platform allows.
 	MinInterval time.Duration
-	Close       func() error
+	// Timeout is the time to wait for one answer when run.timeout isn't set,
+	// for platforms whose agents take longer than the general default.
+	Timeout time.Duration
+	Close   func() error
 }
 
 // TruthSources returns the sources, loading them if needed.

@@ -563,7 +563,11 @@ func (c *Client) ResolveWorkspace(ctx context.Context, ref string) (*Workspace, 
 			return &w, nil
 		}
 	}
-	return nil, &NotFound{What: "workspace", Name: ref, Have: names(all, func(w Workspace) string { return w.DisplayName })}
+	nf := &NotFound{What: "workspace", Name: ref, Have: names(all, func(w Workspace) string { return w.DisplayName })}
+	if a, ok := c.Tokens.(interface{ Account() string }); ok {
+		nf.As = a.Account()
+	}
+	return nil, nf
 }
 
 // FindItem finds an item of one type by ID or name.
@@ -586,16 +590,25 @@ type NotFound struct {
 	What string
 	Name string
 	Have []string
+	// As is who signed in, when a person did: a missing workspace is often
+	// the wrong account.
+	As string
 }
 
 func (e *NotFound) Error() string {
+	var msg string
 	if len(e.Have) == 0 {
-		return fmt.Sprintf("no %s called %q, and there are none you can see", e.What, e.Name)
+		msg = fmt.Sprintf("no %s called %q, and there are none you can see", e.What, e.Name)
+	} else {
+		if len(e.Have) > 8 {
+			e.Have = append(e.Have[:8], "...")
+		}
+		msg = fmt.Sprintf("no %s called %q. You can see: %s", e.What, e.Name, strings.Join(e.Have, ", "))
 	}
-	if len(e.Have) > 8 {
-		e.Have = append(e.Have[:8], "...")
+	if e.As != "" {
+		msg += fmt.Sprintf(". You're signed in as %s. If that's the wrong account, run: %s", e.As, entra.SignOutCommand)
 	}
-	return fmt.Sprintf("no %s called %q. You can see: %s", e.What, e.Name, strings.Join(e.Have, ", "))
+	return msg
 }
 
 func names[T any](all []T, f func(T) string) []string {
