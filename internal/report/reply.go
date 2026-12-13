@@ -17,7 +17,7 @@ var (
 
 // UnclearReply is the reply text the report keeps for an unclear answer,
 // so people can see why it was unclear. Unless full is set (--debug=full),
-// its data values are hidden, as --debug hides them: every number becomes
+// its data values are hidden: every number becomes
 // "#" and every ID becomes "[id]", so a reply like "access to artifact
 // 63acb575-... was denied" still reads, but no figure or ID leaves the run.
 func UnclearReply(text string, full bool) string {
