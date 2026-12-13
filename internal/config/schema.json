@@ -119,7 +119,7 @@
       "additionalProperties": false,
       "properties": {
         "concurrency": {"type": "integer", "minimum": 1, "maximum": 64, "default": 4, "description": "Questions asked at the same time."},
-        "timeout": {"type": "string", "default": "60s", "description": "Longest wait for one answer, like 60s or 5m."},
+        "timeout": {"type": "string", "default": "60s", "description": "Longest wait for one answer, like 60s or 5m. Fabric data agents get 3m unless this is set."},
         "retries": {"type": "integer", "minimum": 0, "default": 5, "description": "Times to ask a question again after a rate limit, a server error or a timeout."},
         "rate_per_minute": {"type": "integer", "minimum": 0, "description": "Most questions a minute. 0 uses the platform's own limit."},
         "repeat": {"type": "integer", "minimum": 1, "maximum": 5, "default": 1, "description": "Times to ask each question. A question passes only when every run is right."}

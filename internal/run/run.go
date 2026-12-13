@@ -63,6 +63,10 @@ type Options struct {
 	// OnResult is called once per finished question, from the worker
 	// goroutines. With Repeat, it's called once all its attempts are in.
 	OnResult func(r model.Result)
+	// OnAttempt is called after each single answer when Repeat is above 1,
+	// from the worker goroutines, so progress can move before a question's
+	// last answer is in.
+	OnAttempt func()
 	// Sleep is replaced in tests.
 	Sleep func(ctx context.Context, d time.Duration) error
 	// Clock is the wall clock for each question's deadline; nil is the system clock.
@@ -199,6 +203,9 @@ func askRepeated(ctx context.Context, agent model.AgentClient, t model.Test, opt
 			return model.Result{}, retried, err
 		}
 		attempts = append(attempts, res)
+		if opt.OnAttempt != nil {
+			opt.OnAttempt()
+		}
 	}
 	return score.Combine(t, attempts, tolFor(t, opt.Tolerance)), retried, nil
 }
