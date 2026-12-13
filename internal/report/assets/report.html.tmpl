@@ -31,6 +31,18 @@
 <div><div class="lbl">Kept out of the score</div><p class="lines">{{.V.Counts.GradeC}} grade C {{if eq .V.Counts.GradeC 1}}test{{else}}tests{{end}}<br>{{.V.Counts.Conflicts}} source {{if eq .V.Counts.Conflicts 1}}conflict{{else}}conflicts{{end}}<br>{{.V.Counts.Skipped}} skipped</p></div>
 </section>
 
+{{with .V.Consistency}}<section class="card consistency" aria-label="Consistency">
+<h2>Asked {{.Repeat}} times each</h2>
+<p class="note">A question passes only when every run is right.</p>
+<div class="cgrid">
+<div><div class="lbl">Right every time</div><div class="big">{{.RightEvery}} <span class="of">of {{.Asked}}</span></div></div>
+<div><div class="lbl">Flip rate</div><div class="big">{{.FlipRate}}%</div><div class="lbl">{{.Flipped}} {{if eq .Flipped 1}}question{{else}}questions{{end}} gave different answers{{if .MaxFlipRate}} · allowed: {{num .MaxFlipRate}}%{{if not .Passed}}, <b class="c-red">failed</b>{{end}}{{end}}</div></div>
+</div>
+{{if .Flips}}<table class="sym flips"><thead><tr><th>ID</th><th>Question</th><th>Each run's answer</th></tr></thead><tbody>
+{{range .Flips}}<tr><td class="mono">{{.ID}}</td><td>{{.Question}}</td><td class="mono">{{range $i, $a := .Answers}}{{if $i}} · {{end}}{{$a}}{{end}}</td></tr>
+{{end}}</tbody></table>{{else}}<p class="note">Every question gave the same answer in every run.</p>{{end}}
+</section>{{end}}
+
 <div class="two">
 <section class="card"><h2>Why it failed</h2>
 {{if .V.Causes}}<p class="note">Fix the top cause first. One fix often clears ten failures.</p>
@@ -47,7 +59,7 @@
 {{range $i, $f := .V.Failures}}<article class="card fail"{{if ge $i $.Shown}} data-extra{{end}}>
 <div class="fh"><div class="q"><span class="stamp r small">fail</span><b>{{.Question}}</b></div><span class="mono meta">{{.ID}} · <span class="grade g{{.Grade}}">{{.Grade}}</span> {{.SourceLabel}}</span></div>
 <div class="fb">
-<div class="said bad"><div class="k c-red">Agent said</div><div class="v c-red">{{.Said}}</div>{{if .Reply}}<div class="t">"{{.Reply}}"</div>{{end}}</div>
+<div class="said bad"><div class="k c-red">Agent said</div><div class="v c-red">{{.Said}}</div>{{if .Runs}}<div class="t">Each run: {{range $i, $a := .Runs}}{{if $i}} · {{end}}{{$a}}{{end}}</div>{{end}}{{if .Reply}}<div class="t">"{{.Reply}}"</div>{{end}}</div>
 <div class="said good"><div class="k c-green">{{.RightLabel}}</div><div class="v c-green">{{.Right}}</div><div class="t">{{.OffBy}}</div></div>
 {{if .ExpectedQuery}}<div><div class="qlbl">Right answer, calculated by {{.EngineLabel}}</div><pre class="code">{{.ExpectedQuery}}</pre></div>{{end}}
 {{if .AgentQuery}}<div><div class="qlbl">What the agent ran</div><pre class="code">{{range .AgentQuery}}{{if .Hl}}<span class="hl">{{.Text}}</span>{{else}}{{.Text}}{{end}}{{end}}</pre></div>{{else}}<div><div class="qlbl">What the agent ran</div><p class="note">The agent didn't share its query.</p></div>{{end}}
@@ -66,11 +78,12 @@
 <div class="tools"><input id="search" type="search" placeholder="Search questions, IDs, sources" aria-label="Search tests">
 <select id="verdict" aria-label="Show"><option value="">All results</option><option value="pass">Pass</option><option value="fail">Fail</option><option value="unclear">Unclear</option><option value="error">Not answered</option><option value="conflict">Conflict</option></select></div>
 <div class="card tablecard" tabindex="0" role="region" aria-label="All tests"><table class="sym" id="tests"><thead><tr><th>ID</th><th>Question</th><th>Result</th><th>Agent said</th><th>Right answer</th><th>Note</th></tr></thead><tbody>
-{{range .V.Tests}}<tr data-v="{{.Verdict}}"><td class="mono">{{.ID}} <span class="grade g{{.Grade}}">{{.Grade}}</span></td><td>{{.Question}}<div class="lbl">{{.Source}}{{if not .InScore}} · not in score{{end}}</div></td><td class="v-{{.Verdict}}">{{verdictText .Verdict}}</td><td class="mono">{{.Said}}</td><td class="mono">{{.Right}}</td><td>{{.Note}}</td></tr>
+{{range .V.Tests}}<tr data-v="{{.Verdict}}"><td class="mono">{{.ID}} <span class="grade g{{.Grade}}">{{.Grade}}</span></td><td>{{.Question}}<div class="lbl">{{.Source}}{{if not .InScore}} · not in score{{end}}</div></td><td class="v-{{.Verdict}}">{{verdictText .Verdict}}</td><td class="mono">{{if and .Runs (not (deref .Agreed))}}{{range $i, $a := .Runs}}{{if $i}} · {{end}}{{$a}}{{end}}<div class="lbl">runs disagreed</div>{{else}}{{.Said}}{{if .Runs}}<div class="lbl">same in all {{len .Runs}} runs</div>{{end}}{{end}}</td><td class="mono">{{.Right}}</td><td>{{.Note}}</td></tr>
 {{end}}<tr id="no-match" hidden><td colspan="6" class="empty">No tests match.</td></tr>
 </tbody></table></div>
 
 <p class="foot">Made by countermark {{.V.Version}}. Tolerance {{.V.Tolerance}}. Grades {{.V.Headline}} count toward the score. Other tests are checked but not scored.</p>
+{{if .V.Credit}}<p class="credit"><a href="https://countermark.sh">Tested with Countermark</a></p>{{end}}
 </main></div>
 <pre id="cm-json" hidden>{{.JSON}}</pre>
 <pre id="cm-md" hidden>{{.Markdown}}</pre>

@@ -77,6 +77,23 @@ func TestDefaults(t *testing.T) {
 	}
 }
 
+func TestRepeatAndCredit(t *testing.T) {
+	c, err := Parse([]byte("agent: {kind: demo}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Run.Repeat != 1 || c.Score.MinConsistency != nil || !c.Report.ShowCredit() {
+		t.Errorf("defaults: repeat %d, min_consistency %v, credit %v", c.Run.Repeat, c.Score.MinConsistency, c.Report.ShowCredit())
+	}
+	c, err = Parse([]byte("agent: {kind: demo}\nrun: {repeat: 3}\nscore: {min_consistency: 0}\nreport: {credit: false}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Run.Repeat != 3 || c.Score.MinConsistency == nil || *c.Score.MinConsistency != 0 || c.Report.ShowCredit() {
+		t.Errorf("set: repeat %d, min_consistency %v, credit %v", c.Run.Repeat, c.Score.MinConsistency, c.Report.ShowCredit())
+	}
+}
+
 func TestErrors(t *testing.T) {
 	cases := map[string]string{
 		"":                                                     "empty",
@@ -92,6 +109,10 @@ func TestErrors(t *testing.T) {
 		"agent: {kind: http}\nscore: {headline_grades: [D]}\n": `"D"`,
 		"agent: {kind: http}\nrun: {timeout: soon}\n":          "isn't a duration",
 		"agent: {kind: http}\nrun: {concurrency: 100}\n":       "run.concurrency is 100",
+		"agent: {kind: http}\nrun: {repeat: 6}\n":              "run.repeat is 6",
+		"agent: {kind: http}\nrun: {repeat: 5}\n":              "",
+		"agent: {kind: http}\nscore: {min_consistency: 101}\n": "score.min_consistency is 101",
+		"agent: {kind: http}\nreport: {credit: maybe}\n":       "should be true or false",
 		"agent: {kind: http}\nauth: {method: magic}\n":         "auth.method",
 		"agent: {kind: http}\nsources: [everything]\n":         `"everything" isn't known`,
 		"agent: {kind: http}\nsources: [{nothing: 1}]\n":       "no kind",

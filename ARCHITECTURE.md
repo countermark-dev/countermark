@@ -88,7 +88,7 @@ Changing the format is a breaking change and needs a proposal (see [GOVERNANCE.m
 
 ## Running questions
 
-`run` uses a worker pool (`--concurrency`, default 4) with a rate limit per platform, retries with back-off on 429 and 5xx, and a timeout per question. Each question is its own conversation, so workers share no state. Ctrl+C saves finished answers; `--resume` carries on. Results go to `.countermark/runs/<run-id>.json`.
+`run` uses a worker pool (`--concurrency`, default 4) with a rate limit per platform, retries with back-off on 429 and 5xx, and a timeout per question. Each question is its own conversation, so workers share no state. With `--repeat N` a worker asks each question N times, one after another, each in a new conversation, and `score.Combine` turns the attempts into one result that passes only when every attempt passed. Ctrl+C saves finished answers; `--resume` carries on. Results go to `.countermark/runs/<run-id>.json`.
 
 ## Errors
 

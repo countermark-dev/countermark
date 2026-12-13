@@ -57,7 +57,11 @@ type Options struct {
 	Tolerance   score.Tolerance
 	// Explain labels the cause of a failure. Nil leaves causes as unknown.
 	Explain func(t model.Test, r model.Result) score.Cause
-	// OnResult is called once per finished question, from the worker goroutines.
+	// Repeat asks each question this many times, each in its own
+	// conversation, and combines the answers (score.Combine). 0 and 1 ask once.
+	Repeat int
+	// OnResult is called once per finished question, from the worker
+	// goroutines. With Repeat, it's called once all its attempts are in.
 	OnResult func(r model.Result)
 	// Sleep is replaced in tests.
 	Sleep func(ctx context.Context, d time.Duration) error
@@ -136,7 +140,7 @@ func Ask(ctx context.Context, agent model.AgentClient, tests []model.Test, opt O
 			defer wg.Done()
 			for i := range jobs {
 				t := tests[i]
-				res, n, err := askOne(runCtx, agent, t, opt, limiter)
+				res, n, err := askRepeated(runCtx, agent, t, opt, limiter)
 				mu.Lock()
 				retried += n
 				mu.Unlock()
@@ -177,6 +181,26 @@ feed:
 		}
 	}
 	return out
+}
+
+// askRepeated asks one question opt.Repeat times, one attempt after
+// another, and combines the answers. An error that stops the run stops it
+// here too: a question isn't finished until every attempt is in.
+func askRepeated(ctx context.Context, agent model.AgentClient, t model.Test, opt Options, lim *limiter) (model.Result, int, error) {
+	if opt.Repeat <= 1 {
+		return askOne(ctx, agent, t, opt, lim)
+	}
+	attempts := make([]model.Result, 0, opt.Repeat)
+	retried := 0
+	for k := 0; k < opt.Repeat; k++ {
+		res, n, err := askOne(ctx, agent, t, opt, lim)
+		retried += n
+		if err != nil {
+			return model.Result{}, retried, err
+		}
+		attempts = append(attempts, res)
+	}
+	return score.Combine(t, attempts, tolFor(t, opt.Tolerance)), retried, nil
 }
 
 func askOne(ctx context.Context, agent model.AgentClient, t model.Test, opt Options, lim *limiter) (model.Result, int, error) {

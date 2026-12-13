@@ -41,3 +41,5 @@ _Sample data from `countermark demo`._
 | t-0006 | What was the returns rate for clothing in 2026? | 387 | 4.155% | units |
 
 Kept out of the score: 12 grade C tests, 1 source conflict.
+
+<sub>Tested with [Countermark](https://countermark.sh)</sub>

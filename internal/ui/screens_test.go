@@ -254,3 +254,31 @@ func (s *syncBuffer) String() string {
 	defer s.mu.Unlock()
 	return s.b.String()
 }
+
+func TestResultRepeat(t *testing.T) {
+	forModes(t, "07-result-repeat", func(w *bytes.Buffer, m Mode) {
+		flips := []Flip{
+			{"Revenue for Bikes in 2025?", []string{"$4.2M", "$3.9M", "$4.2M"}},
+			{"Returns rate for Helmets this year?", []string{"2.1%", "2,100 units", "2.1%"}},
+		}
+		for i := 0; i < 5; i++ {
+			flips = append(flips, Flip{"another flipped question", []string{"1", "2", "1"}})
+		}
+		ResultBlock(w, m, Result{
+			Agent: "SalesAgent", Score: 76, Pass: 125, Fail: 32, Unclear: 7,
+			Causes:     []Cause{{11, "wrong measure"}, {7, "different answers between runs"}},
+			ReportPath: "./countermark-report.html", Gate: 75,
+			Repeat: &Repeat{Runs: 3, Asked: 164, RightEvery: 125, Flipped: 7, FlipRate: 4, Max: 2, Flips: flips},
+		})
+	})
+}
+
+func TestDiffRepeat(t *testing.T) {
+	forModes(t, "08-diff-repeat", func(w *bytes.Buffer, m Mode) {
+		from, to := 1, 4
+		Diff(w, m, DiffView{From: "Jan 27", To: "today", ScoreFrom: 81, ScoreTo: 79,
+			Broken:    []DiffBroken{{"Revenue for Bikes in 2025?", "$4.2M · $4.2M · $4.2M", "$4.2M · $3.9M · $4.2M"}},
+			Unchanged: 163, FlipFrom: &from, FlipTo: &to,
+			Flipping: []DiffFlip{{"Revenue for Bikes in 2025?", "$4.2M · $3.9M · $4.2M"}}})
+	})
+}

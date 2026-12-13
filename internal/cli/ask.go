@@ -39,6 +39,13 @@ type askJob struct {
 	Previous *model.Run
 	// ResumeHint is the command that picks up an interrupted run.
 	ResumeHint string
+	// Repeat is how many times each question is asked (run --repeat).
+	Repeat int
+	// MaxFlipRate fails the run when the flip rate is above it
+	// (--min-consistency). Below 0 means no check.
+	MaxFlipRate int
+	// NoCredit leaves the "Tested with Countermark" link out of the report.
+	NoCredit bool
 }
 
 func (a *App) ask(ctx context.Context, j askJob) (*model.Run, error) {
@@ -83,12 +90,22 @@ func (a *App) ask(ctx context.Context, j askJob) (*model.Run, error) {
 	counts, sc := score.Summarize(j.Tests, results, j.Headline)
 	r := &model.Run{
 		ID: j.ID, Version: a.Build.Version, Agent: *j.Info, StartedAt: j.StartedAt, Duration: a.Now().Sub(started).Round(time.Millisecond),
-		Headline: j.Headline, Tolerance: j.Tolerance, Gate: j.Gate, Score: sc, Counts: counts,
+		Headline: j.Headline, Tolerance: j.Tolerance, Gate: j.Gate, Repeat: j.Repeat, Score: sc, Counts: counts,
 		Tests: j.Tests, Results: results, Finished: !o.Interrupted && o.Unreachable == nil && len(unanswered) == 0,
 	}
 	if j.Currency != "" {
 		// Saved so `countermark report` can show money the same way later.
 		r.SourceInfo = map[string]string{"currency": j.Currency}
+	}
+	if j.Repeat <= 1 {
+		r.Repeat = 0 // asked once: nothing to save
+	}
+	if j.NoCredit {
+		// Saved so `countermark report` leaves the link out later too.
+		if r.SourceInfo == nil {
+			r.SourceInfo = map[string]string{}
+		}
+		r.SourceInfo["credit"] = "off"
 	}
 	if r.StartedAt.IsZero() {
 		r.StartedAt = started
@@ -129,7 +146,10 @@ func (a *App) ask(ctx context.Context, j askJob) (*model.Run, error) {
 	if prev == nil {
 		prev = j.Store.before(r.ID)
 	}
-	in := report.Input{Run: r, Previous: prev, Currency: j.Currency, Sample: j.Sample}
+	in := report.Input{Run: r, Previous: prev, Currency: j.Currency, Sample: j.Sample, NoCredit: j.NoCredit}
+	if j.MaxFlipRate >= 0 {
+		in.MaxFlipRate = &j.MaxFlipRate
+	}
 	view2 := report.Build(in)
 	files := []string{}
 	if j.Report != "" {
@@ -157,13 +177,23 @@ func (a *App) ask(ctx context.Context, j askJob) (*model.Run, error) {
 			return r, err
 		}
 	case a.Quiet:
-		ui.Printer{W: a.Out, M: ui.Plain}.Raw("score=%d pass=%d fail=%d unclear=%d gate=%d", sc, counts.Pass, counts.Fail, counts.Unclear, j.Gate)
+		line := fmt.Sprintf("score=%d pass=%d fail=%d unclear=%d gate=%d", sc, counts.Pass, counts.Fail, counts.Unclear, j.Gate)
+		if c := view2.Consistency; c != nil {
+			line += fmt.Sprintf(" repeat=%d flip_rate=%d", c.Repeat, c.FlipRate)
+		}
+		ui.Printer{W: a.Out, M: ui.Plain}.Raw("%s", line)
 	default:
 		res := ui.Result{Agent: j.Info.Name, Score: sc, Delta: view2.Delta, Since: view2.SinceDate, Pass: counts.Pass, Fail: counts.Fail,
 			Unclear: counts.Unclear, GradeC: counts.GradeC, Conflicts: counts.Conflicts, Skipped: counts.Skipped,
 			ReportPath: displayPath(j.Report), Opened: opened, Gate: j.Gate, Files: files}
 		for _, c := range view2.Causes {
 			res.Causes = append(res.Causes, ui.Cause{Count: c.Count, Text: c.Short})
+		}
+		if c := view2.Consistency; c != nil {
+			res.Repeat = &ui.Repeat{Runs: c.Repeat, Asked: c.Asked, RightEvery: c.RightEvery, Flipped: c.Flipped, FlipRate: c.FlipRate, Max: j.MaxFlipRate}
+			for _, f := range c.Flips {
+				res.Repeat.Flips = append(res.Repeat.Flips, ui.Flip{Question: f.Question, Answers: f.Answers})
+			}
 		}
 		ui.ResultBlock(a.Out, m, res)
 	}
@@ -173,6 +203,9 @@ func (a *App) ask(ctx context.Context, j askJob) (*model.Run, error) {
 	}
 	if j.Gate > 0 && sc < j.Gate {
 		return r, &ExitError{Code: ExitBelowGate, ErrCode: "gate"}
+	}
+	if c := view2.Consistency; c != nil && !c.Passed {
+		return r, &ExitError{Code: ExitBelowGate, ErrCode: "consistency"}
 	}
 	return r, nil
 }

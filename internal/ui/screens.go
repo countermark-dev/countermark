@@ -401,7 +401,31 @@ type Result struct {
 	Opened     bool
 	Gate       int
 	Files      []string // plain mode: every file written
+	// Repeat is set only when each question was asked more than once.
+	Repeat *Repeat
 }
+
+// Repeat is the consistency part of a result, for run --repeat.
+type Repeat struct {
+	Runs       int // times each question was asked
+	Asked      int
+	RightEvery int
+	Flipped    int
+	FlipRate   int
+	Max        int // --min-consistency: the highest flip rate allowed; below 0 for none
+	Flips      []Flip
+}
+
+// Flip is a question whose runs gave different answers.
+type Flip struct {
+	Question string
+	Answers  []string
+}
+
+// shownFlips is how many flipped questions the terminal lists.
+const shownFlips = 5
+
+func (r *Repeat) over() bool { return r.Max >= 0 && r.FlipRate > r.Max }
 
 // ResultBlock draws the result. The green bar on the left marks it, and it's
 // the only block like it in the whole CLI.
@@ -435,6 +459,28 @@ func ResultBlock(w io.Writer, m Mode, r Result) {
 	}
 	p.Line("%s Score %s / 100%s", bar, m.Number(fmt.Sprint(r.Score)), delta)
 	p.Line("%s %s %d pass   %s %d fail   %s %d unclear", bar, m.Ok(), r.Pass, m.FailSym(), r.Fail, m.Unclear(), r.Unclear)
+	if rp := r.Repeat; rp != nil {
+		rate := fmt.Sprintf("%d%%", rp.FlipRate)
+		switch {
+		case rp.over():
+			rate = m.Red(rate) + m.Grey(fmt.Sprintf(" (allowed: %d%%)", rp.Max))
+		case rp.Flipped > 0:
+			rate = m.Number(rate)
+		}
+		p.Line("%s Asked %d times each. Right every time %s of %d   Flip rate %s", bar, rp.Runs, m.Number(fmt.Sprint(rp.RightEvery)), rp.Asked, rate)
+	}
+	if rp := r.Repeat; rp != nil && len(rp.Flips) > 0 {
+		p.Blank()
+		p.Line("%s", m.Bold(fmt.Sprintf("Different answers between runs (%d)", len(rp.Flips))))
+		for i, f := range rp.Flips {
+			if i == shownFlips {
+				p.Line("  %s", m.Grey(fmt.Sprintf("... %d more in the report", len(rp.Flips)-shownFlips)))
+				break
+			}
+			p.Line("  %s", f.Question)
+			p.Line("  %s", m.Grey(strings.Join(f.Answers, " · ")))
+		}
+	}
 	if len(r.Causes) > 0 {
 		p.Blank()
 		p.Line("%s", m.Bold("Why it failed"))
@@ -490,8 +536,23 @@ func resultPlain(p Printer, r Result) {
 			p.Raw("[fail] score %d is below gate %d", r.Score, r.Gate)
 		}
 	}
+	line := fmt.Sprintf("score=%d pass=%d fail=%d unclear=%d gate=%d", r.Score, r.Pass, r.Fail, r.Unclear, r.Gate)
+	if rp := r.Repeat; rp != nil {
+		p.Raw("asked %d times each: right every time %d of %d, flip rate %d%%", rp.Runs, rp.RightEvery, rp.Asked, rp.FlipRate)
+		for _, f := range rp.Flips {
+			p.Raw("flipped: %s (%s)", f.Question, strings.Join(f.Answers, ", "))
+		}
+		if rp.Max >= 0 {
+			if rp.over() {
+				p.Raw("[fail] flip rate %d%% is above %d%%", rp.FlipRate, rp.Max)
+			} else {
+				p.Raw("[ok] flip rate %d%% is within %d%%", rp.FlipRate, rp.Max)
+			}
+		}
+		line += fmt.Sprintf(" repeat=%d flip_rate=%d", rp.Runs, rp.FlipRate)
+	}
 	// The last line is always key=value, for scripts.
-	p.Raw("score=%d pass=%d fail=%d unclear=%d gate=%d", r.Score, r.Pass, r.Fail, r.Unclear, r.Gate)
+	p.Raw("%s", line)
 }
 
 // DiffView is the diff screen.
@@ -503,6 +564,26 @@ type DiffView struct {
 	Broken    []DiffBroken
 	Unchanged int
 	All       bool
+	// FlipFrom and FlipTo are each run's flip rate, set when it asked each
+	// question more than once (run --repeat).
+	FlipFrom, FlipTo *int
+	// Flipping are the questions that now give different answers between
+	// runs but didn't before.
+	Flipping []DiffFlip
+}
+
+// DiffFlip is a question that gave different answers between runs.
+type DiffFlip struct {
+	Question string
+	Answers  string // each run's answer, joined
+}
+
+// flipText writes "8%", or "asked once" for a run without --repeat.
+func flipText(rate *int) string {
+	if rate == nil {
+		return "asked once"
+	}
+	return fmt.Sprintf("%d%%", *rate)
 }
 
 // DiffBroken is a test that passed before and fails now.
@@ -529,6 +610,9 @@ func Diff(w io.Writer, m Mode, d DiffView) {
 		arrow = strings.NewReplacer("▲", "up", "▼", "down").Replace(arrow)
 	}
 	p.Line("%s %s %s     %d %s %s   %s", d.From, m.Arrow(), d.To, d.ScoreFrom, m.Arrow(), m.Number(fmt.Sprint(d.ScoreTo)), arrow)
+	if d.FlipFrom != nil || d.FlipTo != nil {
+		p.Line("%s", m.Grey(fmt.Sprintf("Flip rate %s %s %s", flipText(d.FlipFrom), m.Arrow(), flipText(d.FlipTo))))
+	}
 	p.Blank()
 	if len(d.Fixed) > 0 {
 		p.Line("%s %s", m.Ok(), m.Bold(fmt.Sprintf("Fixed (%d)", len(d.Fixed))))
@@ -549,6 +633,14 @@ func Diff(w io.Writer, m Mode, d DiffView) {
 		for _, b := range d.Broken {
 			p.Line("  %s", b.Question)
 			p.Line("  %s", m.Grey(fmt.Sprintf("was %s   now %s", b.Was, b.Now)))
+		}
+		p.Blank()
+	}
+	if len(d.Flipping) > 0 {
+		p.Line("%s %s", m.Unclear(), m.Bold(fmt.Sprintf("Now gives different answers between runs (%d)", len(d.Flipping))))
+		for _, f := range d.Flipping {
+			p.Line("  %s", f.Question)
+			p.Line("  %s", m.Grey(f.Answers))
 		}
 		p.Blank()
 	}

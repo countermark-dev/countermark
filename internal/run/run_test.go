@@ -170,3 +170,59 @@ func TestBackoff(t *testing.T) {
 		t.Error("backoff doesn't grow")
 	}
 }
+
+// flipper answers right, except that the second time it's asked an
+// even-numbered question it answers wrong on purpose.
+type flipper struct {
+	mu   sync.Mutex
+	seen map[string]int
+}
+
+func (f *flipper) Describe(context.Context) (*model.AgentInfo, error) {
+	return &model.AgentInfo{Name: "flipper"}, nil
+}
+
+func (f *flipper) Ask(ctx context.Context, q string) (*model.Reply, error) {
+	f.mu.Lock()
+	f.seen[q]++
+	k := f.seen[q]
+	f.mu.Unlock()
+	var i int
+	fmt.Sscanf(q, "Question %d", &i)
+	if i%2 == 0 && k == 2 {
+		return &model.Reply{Text: fmt.Sprintf("It was %d.", i*10+7)}, nil
+	}
+	return &model.Reply{Text: fmt.Sprintf("It was %d.", i*10)}, nil
+}
+
+func TestRepeatFindsFlips(t *testing.T) {
+	f := &flipper{seen: map[string]int{}}
+	o := Ask(context.Background(), f, tests(6), Options{Concurrency: 3, Repeat: 3, Sleep: noSleep})
+	if len(o.Results) != 6 {
+		t.Fatalf("%d results", len(o.Results))
+	}
+	for q, n := range f.seen {
+		if n != 3 {
+			t.Errorf("%s asked %d times, want 3", q, n)
+		}
+	}
+	for i, r := range o.Results {
+		even := (i+1)%2 == 0
+		if len(r.Attempts) != 3 {
+			t.Fatalf("%s: %d attempts", r.TestID, len(r.Attempts))
+		}
+		switch {
+		case even && (r.Verdict != model.Fail || !r.Flipped() || r.Attempts[1].Verdict != model.Fail || r.Attempts[0].Verdict != model.Pass):
+			t.Errorf("%s should fail with a flip: %s, %d answers", r.TestID, r.Verdict, r.Answers)
+		case !even && (r.Verdict != model.Pass || r.Flipped()):
+			t.Errorf("%s should pass every time: %s, %d answers", r.TestID, r.Verdict, r.Answers)
+		}
+	}
+	// Asked once, the same agent looks perfect.
+	once := Ask(context.Background(), &flipper{seen: map[string]int{}}, tests(6), Options{Concurrency: 3, Sleep: noSleep})
+	for _, r := range once.Results {
+		if r.Verdict != model.Pass || len(r.Attempts) != 0 {
+			t.Errorf("asked once: %s %s %d attempts", r.TestID, r.Verdict, len(r.Attempts))
+		}
+	}
+}

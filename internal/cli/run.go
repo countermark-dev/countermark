@@ -18,7 +18,7 @@ import (
 )
 
 func (a *App) runCmd() *cobra.Command {
-	var gate, concurrency, sample int
+	var gate, concurrency, sample, repeat, minConsistency int
 	var only string
 	var resume, badge, noOpen, yes bool
 	cmd := &cobra.Command{
@@ -37,6 +37,29 @@ func (a *App) runCmd() *cobra.Command {
 			}
 			if cmd.Flags().Changed("concurrency") {
 				cfg.Run.Concurrency = concurrency
+			}
+			if cmd.Flags().Changed("repeat") {
+				cfg.Run.Repeat = repeat
+			}
+			if cmd.Flags().Changed("min-consistency") {
+				cfg.Score.MinConsistency = &minConsistency
+			}
+			if cfg.Run.Repeat < 1 || cfg.Run.Repeat > score.MaxRepeat {
+				return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
+					What: fmt.Sprintf("--repeat %d isn't allowed", cfg.Run.Repeat), Why: []string{fmt.Sprintf("Ask each question from 1 to %d times.", score.MaxRepeat)}}}
+			}
+			maxFlip := -1 // no consistency check
+			if m := cfg.Score.MinConsistency; m != nil {
+				if *m < 0 || *m > 100 {
+					return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
+						What: fmt.Sprintf("--min-consistency %d isn't allowed", *m), Why: []string{"Use a percent from 0 to 100."}}}
+				}
+				if cfg.Run.Repeat < 2 {
+					return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
+						What: "--min-consistency needs --repeat", Why: []string{"Flips are found by asking each question more than once."},
+						Fixes: []ui.Fix{{Label: "Fix", Text: "ask each question three times:", Command: fmt.Sprintf("countermark run --repeat 3 --min-consistency %d", *m)}}}}
+				}
+				maxFlip = *m
 			}
 			if only != "" && only != "failed" {
 				return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
@@ -147,13 +170,13 @@ func (a *App) runCmd() *cobra.Command {
 			switch {
 			case len(asked) == 0:
 			case conn.AskNote != "" && !a.JSON:
-				if err := a.confirmAsk(len(asked), conn.Label, conn.AskNote, yes); err != nil {
+				if err := a.confirmAsk(len(asked), cfg.Run.Repeat, conn.Label, conn.AskNote, yes); err != nil {
 					return err
 				}
 			case !a.Quiet:
 				// The count goes to stderr, so --json output stays clean.
 				p := ui.Printer{W: a.Err, M: a.mode()}
-				p.Line("%s This run asks %d %s.", p.M.Arrow(), len(asked), plural(len(asked), "question", "questions"))
+				p.Line("%s This run asks %s.", p.M.Arrow(), questionCount(len(asked), cfg.Run.Repeat))
 			}
 
 			agent, err := conn.Agent(ctx, tests)
@@ -186,7 +209,7 @@ func (a *App) runCmd() *cobra.Command {
 				explain = score.Explainer(nil)
 			}
 			opts := run.Options{Concurrency: cfg.Run.Concurrency, Timeout: cfg.Run.Timeout.Duration, Retries: cfg.Run.Retries,
-				Tolerance: cfg.Tolerance(), Explain: explain, MinInterval: conn.MinInterval}
+				Tolerance: cfg.Tolerance(), Explain: explain, MinInterval: conn.MinInterval, Repeat: cfg.Run.Repeat}
 			if cfg.Run.RatePerMinute > 0 {
 				if d := time.Minute / time.Duration(cfg.Run.RatePerMinute); d > opts.MinInterval {
 					opts.MinInterval = d
@@ -200,7 +223,8 @@ func (a *App) runCmd() *cobra.Command {
 				Agent: agent, Info: info, Tests: tests, Asked: asked, Prior: prior, Opts: opts,
 				Headline: cfg.Score.HeadlineGrades, Tolerance: cfg.Score.Tolerance, Gate: cfg.Score.Gate, Currency: conn.Currency,
 				Store: st, Report: cfg.Report.Out, Badge: badgePath, Open: !noOpen, ID: id, StartedAt: started,
-				ResumeHint: "countermark run --resume",
+				ResumeHint: "countermark run --resume", Repeat: cfg.Run.Repeat, MaxFlipRate: maxFlip,
+				NoCredit: !cfg.Report.ShowCredit(),
 			})
 			if conn.LeftBehind != nil && !a.JSON {
 				if left := conn.LeftBehind(); left != "" {
@@ -214,6 +238,8 @@ func (a *App) runCmd() *cobra.Command {
 	f := cmd.Flags()
 	f.IntVar(&gate, "gate", 0, "fail (exit 1) when the score is below this")
 	f.IntVar(&concurrency, "concurrency", 4, "questions asked at the same time")
+	f.IntVar(&repeat, "repeat", 1, fmt.Sprintf("ask each question N times, 1 to %d; a question passes only when every run is right", score.MaxRepeat))
+	f.IntVar(&minConsistency, "min-consistency", 0, "with --repeat: fail (exit 1) when the flip rate, the percent of questions that gave different answers, is above this")
 	f.StringVar(&only, "only", "", "failed: ask only the tests that failed or were unclear last time")
 	f.BoolVar(&resume, "resume", false, "pick up an interrupted run")
 	f.BoolVar(&badge, "badge", false, "also write countermark-badge.svg")
@@ -226,11 +252,11 @@ func (a *App) runCmd() *cobra.Command {
 // confirmAsk says how many questions are about to go to an agent that may
 // bill for them. In a terminal it asks to go on; in CI, plain mode or with
 // --yes it only says it.
-func (a *App) confirmAsk(n int, label, note string, yes bool) error {
+func (a *App) confirmAsk(n, repeat int, label, note string, yes bool) error {
 	p := ui.Printer{W: a.Err, M: a.mode()}
 	m := p.M
 	if !a.Quiet {
-		p.Line("%s This run sends %d %s to the %s. %s", m.Arrow(), n, plural(n, "question", "questions"), label, note)
+		p.Line("%s This run sends %s to the %s. %s", m.Arrow(), questionCount(n, repeat), label, note)
 	}
 	if yes || !m.Animate || a.Stdin == nil {
 		return nil
@@ -242,6 +268,16 @@ func (a *App) confirmAsk(n int, label, note string, yes bool) error {
 	}
 	p.Line("%s Nothing was sent. Try a smaller run first: %s", m.Arrow(), m.Bold("countermark run --sample 20"))
 	return silent(ExitInterrupted)
+}
+
+// questionCount says how many questions a run sends: "60 questions", or
+// "60 questions, 3 times each (180 in all)" with --repeat.
+func questionCount(n, repeat int) string {
+	s := fmt.Sprintf("%d %s", n, plural(n, "question", "questions"))
+	if repeat > 1 {
+		s += fmt.Sprintf(", %d times each (%d in all)", repeat, n*repeat)
+	}
+	return s
 }
 
 func plural(n int, one, many string) string {

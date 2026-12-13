@@ -11,6 +11,9 @@ import (
 	"github.com/countermark-dev/countermark/internal/model"
 )
 
+// SiteURL is where the "Tested with Countermark" link goes.
+const SiteURL = "https://countermark.sh"
+
 // Format is a report format name.
 type Format string
 
@@ -80,6 +83,34 @@ type JSONReport struct {
 	Causes    []JSONCause  `json:"causes"`
 	Conflicts []string     `json:"conflicts"`
 	Tests     []JSONTest   `json:"tests"`
+	// Repeat and Consistency are set only when each question was asked
+	// more than once (run --repeat).
+	Repeat      int              `json:"repeat,omitempty"`
+	Consistency *JSONConsistency `json:"consistency,omitempty"`
+	// Credit says whether the "Tested with Countermark" link is on
+	// (report.credit), for tools that write their own comment.
+	Credit bool `json:"credit"`
+}
+
+// JSONConsistency says how often repeated questions got the same answer.
+type JSONConsistency struct {
+	Repeat     int        `json:"repeat"`
+	Asked      int        `json:"asked"`
+	RightEvery int        `json:"right_every_time"`
+	Flipped    int        `json:"flipped"`
+	FlipRate   int        `json:"flip_rate"`
+	Flips      []JSONFlip `json:"flips"`
+	// MaxFlipRate is run --min-consistency, when set, and Passed whether
+	// the flip rate kept within it.
+	MaxFlipRate *int `json:"max_flip_rate,omitempty"`
+	Passed      bool `json:"passed"`
+}
+
+// JSONFlip is a question whose runs gave different answers.
+type JSONFlip struct {
+	ID       string   `json:"id"`
+	Question string   `json:"question"`
+	Answers  []string `json:"answers"`
 }
 
 // JSONSince is the change from the previous run.
@@ -113,13 +144,25 @@ type JSONTest struct {
 	AgentQuery    string `json:"agent_query,omitempty"`
 	Why           string `json:"why,omitempty"`
 	Fix           string `json:"fix,omitempty"`
+	// Runs is each run's answer and Agreed whether they were all the same,
+	// set only with run --repeat.
+	Runs   []string `json:"runs,omitempty"`
+	Agreed *bool    `json:"agreed,omitempty"`
 }
 
 // JSONOf builds the JSON report.
 func JSONOf(v View) JSONReport {
 	j := JSONReport{Format: 1, Version: v.Version, Agent: v.Agent, StartedAt: v.StartedAt, Seconds: v.Duration.Seconds(),
 		Sample: v.Sample, Score: v.Score, Gate: v.Gate, GatePass: v.GatePass, Tolerance: v.Tolerance, Counts: v.Counts,
-		Causes: []JSONCause{}, Conflicts: v.Conflicts, Tests: []JSONTest{}}
+		Causes: []JSONCause{}, Conflicts: v.Conflicts, Tests: []JSONTest{}, Credit: v.Credit}
+	if c := v.Consistency; c != nil {
+		j.Repeat = c.Repeat
+		j.Consistency = &JSONConsistency{Repeat: c.Repeat, Asked: c.Asked, RightEvery: c.RightEvery, Flipped: c.Flipped,
+			FlipRate: c.FlipRate, Flips: []JSONFlip{}, MaxFlipRate: c.MaxFlipRate, Passed: c.Passed}
+		for _, f := range c.Flips {
+			j.Consistency.Flips = append(j.Consistency.Flips, JSONFlip(f))
+		}
+	}
 	if j.Conflicts == nil {
 		j.Conflicts = []string{}
 	}
@@ -135,7 +178,7 @@ func JSONOf(v View) JSONReport {
 	}
 	for _, t := range v.Tests {
 		jt := JSONTest{ID: t.ID, Grade: t.Grade, Source: t.Source, Question: t.Question, Verdict: t.Verdict, InScore: t.InScore,
-			Expected: t.Right, Note: t.Note}
+			Expected: t.Right, Note: t.Note, Runs: t.Runs, Agreed: t.Agreed}
 		if t.Said != "-" {
 			jt.Got = t.Said
 		}
@@ -193,6 +236,17 @@ func MarkdownText(v View) string {
 	if v.Since != nil {
 		fmt.Fprintf(&b, "Since last run: %d fixed, %d newly broken, %d unchanged.\n\n", v.Since.Fixed, v.Since.Broken, v.Since.Unchanged)
 	}
+	if c := v.Consistency; c != nil {
+		fmt.Fprintf(&b, "Each question asked %d times. **Right every time:** %d of %d. **Flip rate:** %d%% (%s gave different answers).\n\n",
+			c.Repeat, c.RightEvery, c.Asked, c.FlipRate, plural(c.Flipped, "question"))
+		if len(c.Flips) > 0 {
+			b.WriteString("| Flipped | Question | Each run's answer |\n|---|---|---|\n")
+			for _, f := range c.Flips {
+				fmt.Fprintf(&b, "| %s | %s | %s |\n", f.ID, mdCell(f.Question), mdCell(strings.Join(f.Answers, ", ")))
+			}
+			b.WriteString("\n")
+		}
+	}
 	if len(v.Causes) > 0 {
 		b.WriteString("| Why it failed | Tests |\n|---|---:|\n")
 		for _, c := range v.Causes {
@@ -219,6 +273,9 @@ func MarkdownText(v View) string {
 	}
 	if len(kept) > 0 {
 		fmt.Fprintf(&b, "Kept out of the score: %s.\n", strings.Join(kept, ", "))
+	}
+	if v.Credit {
+		b.WriteString("\n<sub>Tested with [Countermark](" + SiteURL + ")</sub>\n")
 	}
 	return b.String()
 }
