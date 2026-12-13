@@ -15,6 +15,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The JSON report adds `repeat`, `consistency` (with `max_flip_rate` and `passed` when `--min-consistency` is set), and `runs` and `agreed` for each test, only when each question was asked more than once.
 - A small "Tested with Countermark" link to countermark.sh at the bottom of the HTML report, the Markdown report and the pull request comment. Turn it off with `report.credit: false`. The JSON report's `credit` field says whether it's on.
 - A new cause, "Agent can't access the data", for a reply like "I don't have access to the required sales-data artifact. Please grant access to artifact ...". The question counts as not answered, not as a wrong or unclear answer, so it's left out of the score and the run ends unfinished (exit 3), naming the cause and the fix: give the account or service principal the agent runs as access to the data it uses.
+- `countermark auth signout` forgets the Microsoft and Databricks sign-ins Countermark saved, so the next command asks who to sign in as.
 
 ### Changed
 
@@ -24,6 +25,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - A Fabric data agent now gets 3 minutes to answer each question when `run.timeout` isn't set. A live data agent took about 55 seconds to answer, so the general 60 seconds made slow answers time out and get asked again. Setting `run.timeout` still wins.
 - A reply that names an ID, like "Please grant access to artifact 63acb575-33f9-...", was scored as the answer 63. A GUID, or a run of 8 or more hex characters with a letter in it, is now read as an ID, not a number.
+- With `auth.method: user` and several saved Microsoft sign-ins, Countermark could reuse an account from another directory without saying so. It now picks the saved account whose home is `auth.tenant`, or, when `auth.tenant` is a domain, whose name is in that domain. A guest from another directory who signed in there before is still reused, with a line naming the account and how to sign in as someone else. Accounts from other directories are never used without asking.
+- `doctor` says who you're signed in as. When the workspace isn't found, the error names the signed-in account and says to run `countermark auth signout` if it's the wrong one.
 
 ## [0.1.1] - 2026-12-13
 

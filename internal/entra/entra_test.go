@@ -55,6 +55,9 @@ func (r *memRing) Set(s, u, v string) error {
 func (r *memRing) Delete(s, u string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.fail != nil {
+		return r.fail
+	}
 	delete(r.m, s+"/"+u)
 	return nil
 }
@@ -135,6 +138,8 @@ type fakeEntra struct {
 	verifier atomic.Value
 	// fail, when set, is the error_description of a refused sign-in.
 	fail atomic.Value
+	// home, when set, is the signed-in person's home directory, for a guest.
+	home atomic.Value
 }
 
 func newFakeEntra(t *testing.T) *fakeEntra { return newFakeEntraIn(t, "tid1") }
@@ -184,11 +189,15 @@ func newFakeEntraIn(t *testing.T, tenant string) *fakeEntra {
 		claims, _ := json.Marshal(map[string]any{"aud": DefaultClientID, "iss": base + "/v2.0", "oid": "oid-1", "tid": "tid1",
 			"preferred_username": "person@example.com", "sub": "s", "iat": time.Now().Unix(), "exp": time.Now().Add(time.Hour).Unix()})
 		enc := base64.RawURLEncoding.EncodeToString
+		home, _ := f.home.Load().(string)
+		if home == "" {
+			home = "tid1"
+		}
 		idToken := enc([]byte(`{"alg":"none","typ":"JWT"}`)) + "." + enc(claims) + "."
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"token_type": "Bearer", "scope": r.Form.Get("scope"), "expires_in": 3600, "ext_expires_in": 3600,
 			"access_token": fmt.Sprintf("at-%s", strings.Fields(r.Form.Get("scope"))[0]), "refresh_token": "rt-1",
-			"id_token": idToken, "client_info": enc([]byte(`{"uid":"oid-1","utid":"tid1"}`)),
+			"id_token": idToken, "client_info": enc([]byte(`{"uid":"oid-1","utid":"` + home + `"}`)),
 		})
 	})
 	return f

@@ -13,7 +13,7 @@
     countermark diff      Compare two runs
 
   Other
-    telemetry - self-update - version
+    auth signout - telemetry - self-update - version
 
   -> Docs countermark.sh/docs   Help on one command: countermark run --help
 
