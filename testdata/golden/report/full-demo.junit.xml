@@ -2,7 +2,7 @@
 <testsuites name="countermark" tests="178" failures="31" errors="0" skipped="14" time="372.000">
   <testsuite name="countermark: SalesAgent" tests="178" failures="31" errors="0" skipped="14" timestamp="2027-02-03T09:14:00">
     <testcase name="t-0001 Which country had the most orders in 2025?" classname="Example queries on SalesAgent">
-      <failure message="no clear number in reply" type="unclear">Right answer: United States</failure>
+      <failure message="no clear number in reply" type="unclear">Right answer: United States&#xA;Agent said: I can&#39;t rank those from the data I have access to.</failure>
     </testcase>
     <testcase name="t-0002 How many units of helmets did we sell in 2026?" classname="Example queries on SalesAgent">
       <failure message="agent said 45,341, right answer 8,009" type="missed filter">The agent&#39;s query has no filter on Category. Fix: add an example query that filters this way.</failure>
@@ -23,7 +23,7 @@
       <failure message="agent said $266,461.15, right answer $261,651.22" type="wrong measure">The agent used Sales Amount where the question needs Revenue. Fix: tell the agent &#34;Revenue means the [Revenue] measure&#34;, or add this as an example query.</failure>
     </testcase>
     <testcase name="t-0010 Which product category sold the most units in 2024?" classname="Example queries on SalesAgent">
-      <failure message="no clear number in reply" type="unclear">Right answer: Accessories</failure>
+      <failure message="no clear number in reply" type="unclear">Right answer: Accessories&#xA;Agent said: I can&#39;t rank those from the data I have access to.</failure>
     </testcase>
     <testcase name="t-0011 What was the sales amount for France in 2025 before discounts?" classname="Example queries on SalesAgent"></testcase>
     <testcase name="t-0012 How many orders did we get in January 2027?" classname="Example queries on SalesAgent"></testcase>
@@ -188,19 +188,19 @@
     <testcase name="t-0131 By what percent did the number of units sold change from calendar year 2024 to 2025?" classname="Sales semantic model"></testcase>
     <testcase name="t-0132 By what percent did the number of orders change from calendar year 2025 to 2026?" classname="Sales semantic model"></testcase>
     <testcase name="t-0133 What were the top 3 countries by units sold in calendar year 2025?" classname="Sales semantic model">
-      <failure message="no clear number in reply" type="unclear">Right answer: United States, United Kingdom, Canada</failure>
+      <failure message="no clear number in reply" type="unclear">Right answer: United States, United Kingdom, Canada&#xA;Agent said: I can&#39;t rank those from the data I have access to.</failure>
     </testcase>
     <testcase name="t-0134 What were the top 3 product categories by average order value in calendar year 2026?" classname="Sales semantic model">
-      <failure message="no clear number in reply" type="unclear">Right answer: Bikes, Clothing, Helmets</failure>
+      <failure message="no clear number in reply" type="unclear">Right answer: Bikes, Clothing, Helmets&#xA;Agent said: I can&#39;t rank those from the data I have access to.</failure>
     </testcase>
     <testcase name="t-0135 What were the top 3 countries by units sold in calendar year 2024?" classname="Sales semantic model">
-      <failure message="no clear number in reply" type="unclear">Right answer: United States, United Kingdom, Canada</failure>
+      <failure message="no clear number in reply" type="unclear">Right answer: United States, United Kingdom, Canada&#xA;Agent said: I can&#39;t rank those from the data I have access to.</failure>
     </testcase>
     <testcase name="t-0136 What were the top 3 countries by units sold in calendar year 2026?" classname="Sales semantic model">
-      <failure message="no clear number in reply" type="unclear">Right answer: United States, United Kingdom, Canada</failure>
+      <failure message="no clear number in reply" type="unclear">Right answer: United States, United Kingdom, Canada&#xA;Agent said: I can&#39;t rank those from the data I have access to.</failure>
     </testcase>
     <testcase name="t-0137 What were the top 3 product categories by average order value in calendar year 2024?" classname="Sales semantic model">
-      <failure message="no clear number in reply" type="unclear">Right answer: Bikes, Clothing, Helmets</failure>
+      <failure message="no clear number in reply" type="unclear">Right answer: Bikes, Clothing, Helmets&#xA;Agent said: I can&#39;t rank those from the data I have access to.</failure>
     </testcase>
     <testcase name="t-0138 What were the top 3 product categories by sales amount in calendar year 2025?" classname="Sales semantic model"></testcase>
     <testcase name="t-0139 What were the top 3 countries by sales amount in calendar year 2026?" classname="Sales semantic model"></testcase>

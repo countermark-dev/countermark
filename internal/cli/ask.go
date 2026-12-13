@@ -147,7 +147,7 @@ func (a *App) ask(ctx context.Context, j askJob) (*model.Run, error) {
 	if prev == nil {
 		prev = j.Store.before(r.ID)
 	}
-	in := report.Input{Run: r, Previous: prev, Currency: j.Currency, Sample: j.Sample, NoCredit: j.NoCredit}
+	in := report.Input{Run: r, Previous: prev, Currency: j.Currency, Sample: j.Sample, NoCredit: j.NoCredit, FullReplies: a.Debug == "full"}
 	if j.MaxFlipRate >= 0 {
 		in.MaxFlipRate = &j.MaxFlipRate
 	}
