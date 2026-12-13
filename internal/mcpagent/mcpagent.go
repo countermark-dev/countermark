@@ -11,8 +11,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"mime"
 	"net/http"
 	"os/exec"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -49,6 +52,7 @@ type Agent struct {
 	Sleep func(ctx context.Context, d time.Duration) error
 
 	mu      sync.Mutex
+	seen    seen
 	session *mcp.ClientSession
 	tool    *mcp.Tool
 	arg     string
@@ -106,7 +110,7 @@ func (a *Agent) Connect(ctx context.Context) (*mcp.ClientSession, error) {
 		c := *hc
 		// tools/call runs your server's code, so it's sent again only if it
 		// never reached the server. Everything else is retried after a drop.
-		c.Transport = headerTransport{h: h, base: &netx.Transport{Base: hc.Transport, Repeatable: netx.RepeatableMCP, Sleep: a.Sleep}}
+		c.Transport = headerTransport{h: h, seen: &a.seen, base: &netx.Transport{Base: hc.Transport, Repeatable: netx.RepeatableMCP, Sleep: a.Sleep}}
 		t = &mcp.StreamableClientTransport{Endpoint: u, HTTPClient: &c, DisableStandaloneSSE: true}
 	case len(a.Command) > 0:
 		args := make([]string, len(a.Command))
@@ -141,10 +145,56 @@ func (a *Agent) Connect(ctx context.Context) (*mcp.ClientSession, error) {
 	client := mcp.NewClient(&mcp.Implementation{Name: "countermark", Version: a.Version}, nil)
 	s, err := client.Connect(ctx, t, nil)
 	if err != nil {
+		if p := a.problem(err); p != nil {
+			return nil, p
+		}
 		return nil, a.explain(fmt.Errorf("couldn't start an MCP session: %w", err))
 	}
 	a.session = s
 	return s, nil
+}
+
+// problem says in plain words why a session didn't start, or returns nil
+// when it can't tell. The SDK's errors don't carry the HTTP status, so it
+// is taken from the last answer the transport saw.
+func (a *Agent) problem(err error) *netx.Problem {
+	if len(a.Command) > 0 {
+		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
+			fix := "Check the name and that it's on PATH, or give its full path."
+			if strings.ContainsAny(a.Command[0], `/\`) {
+				fix = "Check the path."
+			} else if runtime.GOOS == "windows" {
+				fix = "Check the name and that it's on PATH, or give its full path, like C:\\tools\\my-agent.exe."
+			}
+			return &netx.Problem{Kind: netx.NoCommand, What: fmt.Sprintf("agent.command %s doesn't exist.", a.Command[0]), Fix: fix, Err: err}
+		}
+		return nil
+	}
+	where := a.Where()
+	if p := netx.Explain(err, netx.Target{URL: where, Setting: "agent.server"}); p != nil {
+		if p.Kind == netx.Refused {
+			p.Fix = "Start the MCP server, or check agent.server."
+		}
+		return p
+	}
+	endpoint := "agent.server should be the MCP endpoint, often ending in /mcp."
+	status, ct := a.seen.get()
+	switch {
+	case status == http.StatusUnauthorized || status == http.StatusForbidden:
+		return &netx.Problem{Kind: netx.Denied, What: fmt.Sprintf("The MCP server refused the request (HTTP %d).", status),
+			Fix: "Set its token in agent.headers.", Err: err}
+	case status == http.StatusNotFound:
+		return &netx.Problem{Kind: netx.NotFound, What: "There's no MCP server at " + where + " (HTTP 404).", Fix: endpoint, Err: err}
+	case status >= 500:
+		return &netx.Problem{Kind: netx.Failing, What: fmt.Sprintf("The MCP server failed (HTTP %d).", status), Fix: "Check its logs.", Err: err}
+	}
+	msg := err.Error()
+	mt, _, _ := mime.ParseMediaType(ct)
+	if (status >= 200 && status < 300 && mt != "" && mt != "application/json" && mt != "text/event-stream") ||
+		strings.Contains(msg, "failed to decode") || strings.Contains(msg, "unsupported content type") {
+		return &netx.Problem{Kind: netx.NotService, What: where + " isn't an MCP server.", Fix: endpoint, Err: err}
+	}
+	return nil
 }
 
 // explain adds the end of the command's error output.
@@ -336,6 +386,7 @@ func schemaArgs(schema any) (props, required []string) {
 
 type headerTransport struct {
 	h    map[string]string
+	seen *seen
 	base http.RoundTripper
 }
 
@@ -350,7 +401,31 @@ func (t headerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if base == nil {
 		base = http.DefaultTransport
 	}
-	return base.RoundTrip(r)
+	res, err := base.RoundTrip(r)
+	if err == nil && t.seen != nil && r.Method == http.MethodPost {
+		t.seen.set(res.StatusCode, res.Header.Get("Content-Type"))
+	}
+	return res, err
+}
+
+// seen keeps the status and content type of the last answer to a POST, to
+// explain a session that didn't start.
+type seen struct {
+	mu     sync.Mutex
+	status int
+	ct     string
+}
+
+func (s *seen) set(status int, ct string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.status, s.ct = status, ct
+}
+
+func (s *seen) get() (int, string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.status, s.ct
 }
 
 // tail keeps the last bytes written to it.

@@ -334,7 +334,7 @@ func (c *Client) send(ctx context.Context, method string, params any, isRequest 
 			if to == "" {
 				to = "the MCP server"
 			}
-			return raw, hdr, netx.Plain(to, err)
+			return raw, hdr, netx.Plainly(netx.Plain(to, err), netx.Target{URL: c.URL})
 		}
 		if err := c.wait(ctx, netx.Backoff(attempt)); err != nil {
 			return nil, nil, err

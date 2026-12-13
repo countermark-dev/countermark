@@ -89,6 +89,9 @@ func postForm(ctx context.Context, hc *http.Client, u string, form url.Values, b
 			if netx.CutOff(err) {
 				return nil, netx.Plain("Databricks", err)
 			}
+			if p := netx.Explain(err, netx.Target{URL: u, Setting: "agent.workspace"}); p != nil {
+				return nil, p
+			}
 			return nil, fmt.Errorf("can't reach the sign-in endpoint: %w", err)
 		}
 		if err := waitCtx(ctx, netx.Backoff(attempt)); err != nil {

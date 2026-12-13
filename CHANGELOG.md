@@ -26,6 +26,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Databricks: the browser sign-in over SSH or in CI now says to use a token, the Databricks CLI or a service principal, rather than waiting 5 minutes. A workspace URL that doesn't answer is named before a browser opens. A missing Databricks CLI says how to install it.
 - `init` help lists every source kind and says where each platform's sign-in methods are. The wizard no longer marks the workspace, endpoint or URL as optional. Without a terminal, `init` says it needs `--agent` without mentioning `--yes`.
 - A tests file that doesn't parse now comes with a fix. `--config` with a missing file names that file in the fix.
+- Network errors now say what went wrong and how to fix it, instead of a raw Go error: nothing listening at the address, a host that doesn't exist, http where https was expected, a certificate this machine doesn't trust (often a company proxy), a web page where JSON was expected, or an answer that can't be read. This covers doctor and run for every platform.
 
 ## [0.1.0] - 2026-12-12
 

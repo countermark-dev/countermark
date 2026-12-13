@@ -80,6 +80,9 @@ func (e *APIError) Error() string {
 	return fmt.Sprintf("%s (%d)", msg, e.Status)
 }
 
+// WorkspaceFix is the fix for an answer that isn't from a workspace.
+const WorkspaceFix = "Check agent.workspace is your workspace URL, like https://adb-123.7.azuredatabricks.net"
+
 // Denied reports whether err is a missing permission.
 func Denied(err error) bool {
 	var ae *APIError
@@ -177,6 +180,9 @@ func (c *Client) call(ctx context.Context, method, path string, query url.Values
 			if netx.CutOff(err) {
 				return netx.Plain("Databricks", err)
 			}
+			if p := netx.Explain(err, netx.Target{URL: c.Host, Setting: "agent.workspace"}); p != nil {
+				return p
+			}
 			return fmt.Errorf("can't reach %s: %w", c.Host, err)
 		}
 		if res.StatusCode/100 == 2 {
@@ -184,7 +190,7 @@ func (c *Client) call(ctx context.Context, method, path string, query url.Values
 				return nil
 			}
 			if err := json.Unmarshal(b, out); err != nil {
-				return fmt.Errorf("can't read the answer from %s: %w", path, err)
+				return netx.UnreadableAnswer("Databricks", b, fmt.Errorf("the answer from %s: %w", path, err), WorkspaceFix)
 			}
 			return nil
 		}

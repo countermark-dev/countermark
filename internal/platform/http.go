@@ -150,11 +150,19 @@ func askCheck(ctx context.Context, a model.AgentClient, name string) Check {
 		c := Check{Name: name, Detail: ErrText(err), Code: "unreachable"}
 		var ae *custom.AuthError
 		var ce *config.Error
+		var he *custom.HTTPError
 		switch {
 		case errors.As(err, &ae):
 			c.Code, c.Fix = "auth", "Check the headers in agent.headers, and that the environment variables they use are set."
 		case errors.As(err, &ce):
 			c.Code = "config"
+		case problemCheck(&c, err):
+		case errors.As(err, &he) && he.Status == http.StatusNotFound:
+			c.Code, c.Fix = "config", "Check the path in agent.url."
+		case errors.As(err, &he) && he.Status == http.StatusMethodNotAllowed:
+			c.Code, c.Fix = "config", "Check agent.method, and the path in agent.url."
+		case errors.As(err, &he) && he.Status >= 500:
+			c.Fix = "Your agent failed. Check its logs."
 		case strings.Contains(err.Error(), "has nothing at"), strings.Contains(err.Error(), "set answer:"):
 			c.Code, c.Fix = "config", "Point agent.answer at the answer text in the reply shown."
 		}

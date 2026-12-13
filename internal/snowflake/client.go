@@ -85,6 +85,9 @@ func (e *APIError) Error() string {
 	return fmt.Sprintf("%s (%d)", msg, e.Status)
 }
 
+// AccountFix is the fix for an account that doesn't answer as Snowflake.
+const AccountFix = "Check agent.account (like myorg-myaccount)."
+
 // Denied reports whether err is a missing permission.
 func Denied(err error) bool {
 	var ae *APIError
@@ -210,12 +213,18 @@ func (c *Client) call(ctx context.Context, method, path string, query url.Values
 			if netx.CutOff(err) {
 				return 0, netx.Plain("Snowflake", err)
 			}
+			if p := netx.Explain(err, netx.Target{URL: c.Host, Setting: "agent.account"}); p != nil {
+				if p.Kind == netx.NoHost {
+					p.Fix = AccountFix
+				}
+				return 0, p
+			}
 			return 0, fmt.Errorf("can't reach %s: %w", c.Host, err)
 		}
 		if res.StatusCode/100 == 2 {
 			if out != nil && len(b) > 0 {
 				if err := json.Unmarshal(b, out); err != nil {
-					return res.StatusCode, fmt.Errorf("can't read the answer from %s: %w", path, err)
+					return res.StatusCode, netx.UnreadableAnswer("Snowflake", b, fmt.Errorf("the answer from %s: %w", path, err), AccountFix)
 				}
 			}
 			return res.StatusCode, nil

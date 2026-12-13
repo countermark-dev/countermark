@@ -47,9 +47,22 @@ func Read(r io.Reader, contentType string) ([]Event, error) {
 		if ev, err := readLines(bytes.NewReader(b)); err == nil && len(ev) > 1 {
 			return ev, nil
 		}
-		return nil, fmt.Errorf("the reply says it's JSON but isn't")
+		return nil, &NotJSON{}
 	}
 	return []Event{{Data: string(b)}}, nil
+}
+
+// NotJSON is a reply that should be JSON and isn't, often because it was
+// cut short.
+type NotJSON struct {
+	Line string // the line that isn't, for NDJSON
+}
+
+func (e *NotJSON) Error() string {
+	if e.Line != "" {
+		return fmt.Sprintf("a line of the reply isn't JSON: %.80s", e.Line)
+	}
+	return "the reply says it's JSON but isn't"
 }
 
 func readLines(r io.Reader) ([]Event, error) {
@@ -63,7 +76,7 @@ func readLines(r io.Reader) ([]Event, error) {
 		}
 		var v any
 		if err := json.Unmarshal([]byte(line), &v); err != nil {
-			return nil, fmt.Errorf("a line of the reply isn't JSON: %.80s", line)
+			return nil, &NotJSON{Line: line}
 		}
 		out = append(out, Event{Data: v})
 	}

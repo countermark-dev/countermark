@@ -268,7 +268,9 @@ func fabricDoctor(ctx context.Context, s *fabric.Session, cred *entra.Credential
 				c.Why = "Your tenant doesn't allow the Countermark app yet: an admin has to consent to it, or it's blocked."
 				c.Fix = "Ask an admin to consent to Countermark, or sign in through the Azure CLI's app: set auth.client_id: " + entra.FallbackClientID
 			}
-			signInProblem(&c, err)
+			if !signInNetCheck(&c, err) {
+				signInProblem(&c, err)
+			}
 			add(c)
 			return out
 		}
@@ -403,6 +405,9 @@ func apiCheck(name string, err error, fix string) Check {
 	var ae *entra.AuthError
 	var te *entra.TimeoutError
 	switch {
+	case problemCheck(&c, err):
+		// The network, not the setting or a role: the fix above doesn't apply.
+		return c
 	case errors.As(err, &ae), errors.As(err, &te):
 		c.Code = "auth"
 	case errors.As(err, &nf):
@@ -430,9 +435,13 @@ func fabricAgentChecks(ctx context.Context, s *fabric.Session, workspace string,
 		_, _, err = agent.Tool(ctx)
 	}
 	if err != nil {
-		add(Check{Name: "Data agent answers over MCP", Code: "unreachable", Detail: ErrText(err),
+		c := Check{Name: "Data agent answers over MCP", Code: "unreachable", Detail: ErrText(err),
 			Why: "Only a published data agent can be called. It needs an F2 or higher (or P1 or higher) capacity and the Copilot and data agent tenant settings.",
-			Fix: "Publish the agent in Fabric, then run doctor again."})
+			Fix: "Publish the agent in Fabric, then run doctor again."}
+		if problemCheck(&c, err) {
+			c.Why = ""
+		}
+		add(c)
 	} else {
 		add(Check{Name: "Data agent answers over MCP", OK: true})
 	}

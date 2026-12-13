@@ -19,10 +19,11 @@ func StatusError(res *http.Response, what string) error {
 	if len(msg) > 300 {
 		msg = msg[:300] + "..."
 	}
-	err := fmt.Errorf("%s answered HTTP %d", what, res.StatusCode)
+	text := fmt.Sprintf("%s answered HTTP %d", what, res.StatusCode)
 	if msg != "" {
-		err = fmt.Errorf("%s answered HTTP %d: %s", what, res.StatusCode, msg)
+		text += ": " + msg
 	}
+	err := &HTTPError{Status: res.StatusCode, Text: text}
 	switch {
 	case res.StatusCode == http.StatusTooManyRequests, res.StatusCode == http.StatusRequestTimeout, res.StatusCode >= 500:
 		return &run.RetryableError{Err: err, Status: res.StatusCode, RetryAfter: RetryAfter(res.Header)}
@@ -31,6 +32,15 @@ func StatusError(res *http.Response, what string) error {
 	}
 	return err
 }
+
+// HTTPError is a failed answer from an agent you built. StatusError wraps
+// it in a RetryableError or an AuthError when that applies.
+type HTTPError struct {
+	Status int
+	Text   string
+}
+
+func (e *HTTPError) Error() string { return e.Text }
 
 // AuthError is a 401 or 403.
 type AuthError struct {
