@@ -231,7 +231,7 @@ func (c *Client) call(ctx context.Context, scope, method, u string, in any) (*re
 				}
 				continue
 			}
-			return nil, netx.Plain(to, err)
+			return nil, netx.Plainly(netx.Plain(to, err), netx.Target{URL: u})
 		}
 		if res.StatusCode == http.StatusTooManyRequests || res.StatusCode >= 500 {
 			ae := errorBody(res.StatusCode, u, res.Header, b)
@@ -267,8 +267,15 @@ func (c *Client) getJSON(ctx context.Context, scope, u string, out any) error {
 	if err != nil {
 		return err
 	}
-	return json.Unmarshal(r.body, out)
+	if err := json.Unmarshal(r.body, out); err != nil {
+		return netx.UnreadableAnswer("Fabric", r.body, err, NetworkFix)
+	}
+	return nil
 }
+
+// NetworkFix is the fix for an answer that isn't from Fabric: a proxy or a
+// sign-in page in the way.
+const NetworkFix = "A proxy or a sign-in page may be in the way. Check your network or proxy."
 
 // Workspace is a Fabric workspace.
 type Workspace struct {

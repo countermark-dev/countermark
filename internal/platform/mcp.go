@@ -128,6 +128,9 @@ func mcpDoctor(ctx context.Context, a *mcpagent.Agent) []Check {
 	s, err := a.Connect(ctx)
 	if err != nil {
 		c := Check{Name: "MCP server answers", Code: "unreachable", Detail: ErrText(err)}
+		if problemCheck(&c, err) {
+			return append(out, c)
+		}
 		if a.Server != "" {
 			c.Fix = "Check agent.server, and that the server is running. If it needs a token, set it in agent.headers."
 		} else {

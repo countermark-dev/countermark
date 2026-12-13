@@ -89,6 +89,9 @@ func postForm(ctx context.Context, hc *http.Client, u string, form url.Values, b
 			if netx.CutOff(err) {
 				return nil, netx.Plain("Databricks", err)
 			}
+			if p := netx.Explain(err, netx.Target{URL: u, Setting: "agent.workspace"}); p != nil {
+				return nil, p
+			}
 			return nil, fmt.Errorf("can't reach the sign-in endpoint: %w", err)
 		}
 		if err := waitCtx(ctx, netx.Backoff(attempt)); err != nil {
@@ -167,7 +170,9 @@ type UserOAuth struct {
 	Port int
 	// Wait is how long to wait for the browser. Five minutes unless set.
 	Wait time.Duration
-	c    cached
+	// NoBrowser says why there's no browser here, or "". Nil means entra.NoBrowser.
+	NoBrowser func() string
+	c         cached
 }
 
 type savedTokens map[string]string // host to refresh token
@@ -230,6 +235,26 @@ func (u *UserOAuth) CacheStatus() (bool, string) {
 	return u.Store.Status()
 }
 
+// reachable checks the workspace answers at all before a browser opens.
+// Any HTTP answer will do: only a connection that never happens fails.
+func reachable(ctx context.Context, c *http.Client, host string) error {
+	if c == nil {
+		c = http.DefaultClient
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, host+"/oidc/.well-known/oauth-authorization-server", nil)
+	if err != nil {
+		return fmt.Errorf("agent.workspace %q isn't a URL: %w", host, err)
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		return fmt.Errorf("can't reach %s. Check agent.workspace is your workspace URL, like https://adb-1234567890123456.7.azuredatabricks.net, and your network", host)
+	}
+	_ = resp.Body.Close()
+	return nil
+}
+
 func randomString(n int) string {
 	b := make([]byte, n)
 	_, _ = rand.Read(b)
@@ -237,6 +262,18 @@ func randomString(n int) string {
 }
 
 func (u *UserOAuth) signIn(ctx context.Context, host string) (*tokenAnswer, error) {
+	noBrowser := u.NoBrowser
+	if noBrowser == nil {
+		noBrowser = entra.NoBrowser
+	}
+	if why := noBrowser(); why != "" {
+		// The browser comes back to localhost, which can't work here.
+		return nil, fmt.Errorf("the Databricks browser sign-in can't work here, because %s. Use auth.method token, databricks-cli or service-principal", why)
+	}
+	// A mistyped workspace URL would open a dead page and wait for minutes.
+	if err := reachable(ctx, u.HTTP, host); err != nil {
+		return nil, err
+	}
 	port := u.Port
 	if port == 0 {
 		port = 8020
@@ -379,6 +416,9 @@ func (t *CLITokens) Token(ctx context.Context) (string, error) {
 		var ee *exec.ExitError
 		if errors.As(err, &ee) && len(ee.Stderr) > 0 {
 			return "", fmt.Errorf("the Databricks CLI couldn't give a token: %s", strings.TrimSpace(string(ee.Stderr)))
+		}
+		if errors.Is(err, exec.ErrNotFound) {
+			return "", fmt.Errorf("the Databricks CLI isn't installed. Get it from https://docs.databricks.com/dev-tools/cli/install.html, then run: databricks auth login --host %s", NormalizeHost(t.Host))
 		}
 		return "", fmt.Errorf("the Databricks CLI couldn't give a token: %w. Run: databricks auth login --host %s", err, NormalizeHost(t.Host))
 	}

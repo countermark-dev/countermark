@@ -87,7 +87,8 @@ func TestRetriesThenSucceeds(t *testing.T) {
 func TestGivesUp(t *testing.T) {
 	a := &agent{before: func(int32, string) error { return &RetryableError{Err: errors.New("503"), Status: 503} }}
 	o := Ask(context.Background(), a, tests(10), Options{Concurrency: 2, Retries: 3, Sleep: noSleep})
-	if o.Unreachable == nil || !errors.Is(o.Unreachable, ErrGaveUp) {
+	var g *GaveUpError
+	if o.Unreachable == nil || !errors.Is(o.Unreachable, ErrGaveUp) || !errors.As(o.Unreachable, &g) || g.Status != 503 || g.TimedOut {
 		t.Fatalf("unreachable = %v", o.Unreachable)
 	}
 	if n := a.calls.Load(); n > 2*4 {

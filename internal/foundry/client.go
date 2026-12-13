@@ -156,6 +156,25 @@ func (c *Client) request(ctx context.Context, method, path string, query url.Val
 	}
 }
 
+// EndpointFix is the fix for an answer that isn't Foundry's.
+const EndpointFix = "Check agent.endpoint is the project endpoint, not a portal page."
+
+// explain says a request that got no answer in plain words, when it can:
+// nothing listening, a host that doesn't exist, a certificate this machine
+// doesn't trust. A dropped connection is left for netx.Plain.
+func (c *Client) explain(err error) *netx.Problem {
+	if p := netx.Explain(err, netx.Target{URL: c.Endpoint, Setting: "agent.endpoint"}); p != nil {
+		switch p.Kind {
+		case netx.Refused, netx.Unreached, netx.TimedOut:
+			if u, _ := url.Parse(c.Endpoint); u != nil && u.Host != "" {
+				p.What = "Can't reach " + u.Host + "."
+			}
+		}
+		return p
+	}
+	return nil
+}
+
 func (c *Client) requestOnce(ctx context.Context, method, path string, query url.Values, body []byte, contentType string) (*http.Response, error) {
 	tok, err := c.Tokens.Token(ctx, entra.ScopeFoundry)
 	if err != nil {
@@ -183,7 +202,13 @@ func (c *Client) requestOnce(ctx context.Context, method, path string, query url
 	}
 	res, err := c.http().Do(req)
 	if err != nil {
-		if netx.CutOff(err) || netx.NotSent(err) {
+		if netx.CutOff(err) {
+			return nil, err
+		}
+		if p := c.explain(err); p != nil {
+			return nil, p
+		}
+		if netx.NotSent(err) {
 			return nil, err
 		}
 		return nil, fmt.Errorf("the Foundry project didn't answer: %w", err)
@@ -235,7 +260,14 @@ func (c *Client) getJSON(ctx context.Context, path string, out any) error {
 		return err
 	}
 	defer res.Body.Close()
-	return json.NewDecoder(io.LimitReader(res.Body, custom.MaxReply)).Decode(out)
+	b, err := io.ReadAll(io.LimitReader(res.Body, custom.MaxReply))
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(b, out); err != nil {
+		return netx.UnreadableAnswer("Foundry", b, err, EndpointFix)
+	}
+	return nil
 }
 
 // readOnlyTools are the tool types that can't change anything outside the

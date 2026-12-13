@@ -7,7 +7,9 @@ package httpagent
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -95,6 +97,12 @@ func (a *Agent) Ask(ctx context.Context, question string) (*model.Reply, error) 
 			if netx.CutOff(err) {
 				return nil, netx.Plain("the agent", err)
 			}
+			if p := netx.Explain(err, netx.Target{URL: req.URL.String(), Setting: "agent.url"}); p != nil {
+				if p.Kind == netx.Refused {
+					p.Fix = "Start your agent, or check agent.url."
+				}
+				return nil, p
+			}
 			return nil, fmt.Errorf("the agent didn't answer: %w", err)
 		}
 		if err := a.wait(ctx, netx.Backoff(attempt)); err != nil {
@@ -105,10 +113,26 @@ func (a *Agent) Ask(ctx context.Context, question string) (*model.Reply, error) 
 	if res.StatusCode < 200 || res.StatusCode > 299 {
 		return nil, custom.StatusError(res, "the agent")
 	}
-	events, err := custom.Read(res.Body, res.Header.Get("Content-Type"))
+	body, err := io.ReadAll(io.LimitReader(res.Body, custom.MaxReply))
 	if err != nil {
 		if netx.CutOff(err) {
 			return nil, netx.Plain("the agent", err)
+		}
+		return nil, fmt.Errorf("couldn't read the agent's reply: %w", err)
+	}
+	ct := res.Header.Get("Content-Type")
+	// A web page where JSON was expected is often a sign-in page, or a
+	// proxy. With no answer: set, a plain text reply is the answer, so only
+	// a whole page counts.
+	if (a.Answer != nil && netx.LooksHTML(ct, body)) || netx.IsPage(body) {
+		return nil, netx.WebPageAnswer("the agent", body, "It may need a token in agent.headers, or agent.url may point at a website.")
+	}
+	events, err := custom.Read(bytes.NewReader(body), ct)
+	if err != nil {
+		var nj *custom.NotJSON
+		if errors.As(err, &nj) {
+			return nil, &netx.Problem{Kind: netx.Unreadable, What: "The agent's reply isn't valid JSON (it starts: " + netx.Start(body) + ").",
+				Fix: "Check your agent returns a complete JSON body.", Err: err}
 		}
 		return nil, fmt.Errorf("couldn't read the agent's reply: %w", err)
 	}

@@ -133,15 +133,20 @@ type fakeEntra struct {
 	pending atomic.Bool
 	// verifier is the PKCE code verifier sent with the last auth code.
 	verifier atomic.Value
+	// fail, when set, is the error_description of a refused sign-in.
+	fail atomic.Value
 }
 
-func newFakeEntra(t *testing.T) *fakeEntra {
+func newFakeEntra(t *testing.T) *fakeEntra { return newFakeEntraIn(t, "tid1") }
+
+// newFakeEntraIn serves one tenant: a directory, or SharedTenant.
+func newFakeEntraIn(t *testing.T, tenant string) *fakeEntra {
 	f := &fakeEntra{}
 	mux := http.NewServeMux()
 	f.srv = httptest.NewTLSServer(mux)
 	t.Cleanup(f.srv.Close)
-	base := f.srv.URL + "/tid1"
-	mux.HandleFunc("/tid1/v2.0/.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
+	base := f.srv.URL + "/" + tenant
+	mux.HandleFunc("/"+tenant+"/v2.0/.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"authorization_endpoint":        base + "/oauth2/v2.0/authorize",
 			"token_endpoint":                base + "/oauth2/v2.0/token",
@@ -149,7 +154,7 @@ func newFakeEntra(t *testing.T) *fakeEntra {
 			"issuer":                        base + "/v2.0",
 		})
 	})
-	mux.HandleFunc("/tid1/oauth2/v2.0/devicecode", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/"+tenant+"/oauth2/v2.0/devicecode", func(w http.ResponseWriter, r *http.Request) {
 		f.deviceN.Add(1)
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"user_code": "ABCD1234", "device_code": "dc-1", "verification_uri": "https://microsoft.com/devicelogin",
@@ -157,8 +162,13 @@ func newFakeEntra(t *testing.T) *fakeEntra {
 			"message": "To sign in, use a web browser to open the page https://microsoft.com/devicelogin and enter the code ABCD1234 to authenticate.",
 		})
 	})
-	mux.HandleFunc("/tid1/oauth2/v2.0/token", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/"+tenant+"/oauth2/v2.0/token", func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
+		if d, _ := f.fail.Load().(string); d != "" {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": "invalid_request", "error_description": d})
+			return
+		}
 		switch r.Form.Get("grant_type") {
 		case "refresh_token":
 			f.refreshN.Add(1)
@@ -339,5 +349,55 @@ func TestAuthErrorSummary(t *testing.T) {
 		if got := e.Error(); got != "sign-in with auth.method user failed: "+want {
 			t.Errorf("%q: got %q", in, got)
 		}
+	}
+}
+
+const personalRefusal = "AADSTS500200: User account 'person@outlook.com' is a personal Microsoft account. Personal Microsoft accounts are not supported for this application unless explicitly invited to an organization."
+
+// TestPersonalAccount: on the shared endpoint, the sign-in prompt says what
+// to do with a personal account, and Microsoft's refusal names the fix.
+func TestPersonalAccount(t *testing.T) {
+	f := newFakeEntraIn(t, SharedTenant)
+	f.fail.Store(personalRefusal)
+	var prompts []string
+	c, err := New(Options{Method: "user", Authority: f.srv.URL, HTTP: f.srv.Client(), Keyring: &memRing{},
+		Prompt: func(m string) { prompts = append(prompts, m) }, DeviceCode: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.Token(context.Background(), ScopeFoundry)
+	if !PersonalAccount(err) || NotInTenant(err) {
+		t.Fatalf("not seen as a personal account: %v", err)
+	}
+	for _, want := range []string{"personal Microsoft account", TenantFix, "Tenant ID", "az account show"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error is missing %q: %v", want, err)
+		}
+	}
+	if strings.Contains(err.Error(), "outlook.com") {
+		t.Errorf("error repeats the account name: %v", err)
+	}
+	if !strings.Contains(strings.Join(prompts, " "), "Press Ctrl+C and run: "+TenantFix) {
+		t.Errorf("no hint with the sign-in code: %q", prompts)
+	}
+}
+
+// TestTenantNamed: with auth.tenant, no hint is shown, and an account that
+// isn't in the directory is told so.
+func TestTenantNamed(t *testing.T) {
+	f := newFakeEntra(t)
+	f.fail.Store("AADSTS50020: User account 'person@outlook.com' from identity provider 'live.com' does not exist in tenant 'Contoso' and cannot access the application.")
+	var prompts []string
+	c, _ := New(Options{Method: "user", TenantID: "tid1", Authority: f.srv.URL, HTTP: f.srv.Client(), Keyring: &memRing{},
+		Prompt: func(m string) { prompts = append(prompts, m) }, DeviceCode: true})
+	_, err := c.Token(context.Background(), ScopeFoundry)
+	if PersonalAccount(err) || !NotInTenant(err) || !strings.Contains(err.Error(), "isn't in the directory tid1") {
+		t.Fatalf("got %v", err)
+	}
+	if strings.Contains(strings.Join(prompts, " "), "Ctrl+C") {
+		t.Errorf("hint shown with a tenant named: %q", prompts)
+	}
+	if PersonalAccount(nil) || PersonalAccount(errors.New("AADSTS50126: Error validating credentials")) {
+		t.Error("wrong error seen as a personal account")
 	}
 }

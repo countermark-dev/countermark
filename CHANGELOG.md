@@ -6,7 +6,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-Nothing yet.
+## [0.1.1] - 2026-12-13
+
+### Added
+
+- `countermark init --tenant <directory ID>` (or `COUNTERMARK_TENANT`) writes `auth.tenant`, so a personal Microsoft account (outlook.com, hotmail.com) can sign in to Foundry. With `countermark.yaml` already there, `--tenant` alone sets it in the file and keeps everything else.
+
+### Fixed
+
+- `run` no longer ends as a pass when questions got errors instead of answers. If nothing was answered, it stops with the first error. If some were, it still writes the report, says how many weren't answered and why, and exits 3, and `run --resume` asks them again. The JSON report's `gate_passed` is false while any question is unanswered.
+- The first Microsoft sign-in during `run` on a Foundry agent was cut short after 60 seconds, then started again for each question. It now happens once, before the first question, with the full 10 minutes.
+- When `run` runs out of retries, the fix now matches the cause: a longer `run.timeout` for an agent that's too slow, its logs for an agent that keeps failing, your network for a dropped connection, and running slower only for rate limits.
+- Signing in with a personal Microsoft account failed with no explanation. Microsoft takes only work or school accounts unless you name your directory. The sign-in prompt, the error and `doctor` now say so, with the exact fix and where to find your directory ID.
+- Microsoft's sign-in refusals were shown as raw JSON with trace IDs. Multi-factor sign-in, Conditional Access, a wrong or expired client secret, a wrong tenant and an expired saved sign-in now each get a plain sentence and the fix.
+- With no network, sign-in said the browser couldn't start. It now says it can't reach Microsoft's sign-in.
+- `auth.method azure-cli`: the Azure CLI not being installed, not being signed in, or being slow to answer each get their own message. A slow `az` no longer fails after 10 seconds.
+- In a CI job, signing in as a person now fails at once with what to use instead, rather than waiting 10 minutes for a code nobody can enter. `--device-code` still allows it.
+- A sign-in setting that can't work, like a malformed `auth.tenant` or a service principal with no client ID, is now a config problem with its fix (exit 2), not "can't connect".
+- A misspelt setting under `auth:`, or one close to a known setting under `agent:`, is now caught, with "did you mean". A YAML value of the wrong type, or a tab, is explained in plain words. A misspelt agent kind suggests the right one, and the list of kinds includes http and mcp.
+- With an agent you built, a missing engine workspace or account now names the right setting, like `engine.powerbi.workspace`.
+- Databricks: the browser sign-in over SSH or in CI now says to use a token, the Databricks CLI or a service principal, rather than waiting 5 minutes. A workspace URL that doesn't answer is named before a browser opens. A missing Databricks CLI says how to install it.
+- `init` help lists every source kind and says where each platform's sign-in methods are. The wizard no longer marks the workspace, endpoint or URL as optional. Without a terminal, `init` says it needs `--agent` without mentioning `--yes`.
+- A tests file that doesn't parse now comes with a fix. `--config` with a missing file names that file in the fix.
+- Network errors now say what went wrong and how to fix it, instead of a raw Go error: nothing listening at the address, a host that doesn't exist, http where https was expected, a certificate this machine doesn't trust (often a company proxy), a web page where JSON was expected, or an answer that can't be read. This covers doctor and run for every platform.
 
 ## [0.1.0] - 2026-12-12
 

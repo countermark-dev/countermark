@@ -1,10 +1,12 @@
 package foundry
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -12,6 +14,7 @@ import (
 	"time"
 
 	"github.com/countermark-dev/countermark/internal/custom"
+	"github.com/countermark-dev/countermark/internal/netx"
 	"github.com/countermark-dev/countermark/internal/run"
 )
 
@@ -305,9 +308,9 @@ var storeWord = regexp.MustCompile(`(?i)\bstore\b`)
 // events, which end with response.completed (or failed or incomplete).
 func readResponse(res *http.Response) (*Response, error) {
 	defer res.Body.Close()
-	events, err := custom.Read(res.Body, res.Header.Get("Content-Type"))
+	events, err := readEvents(res, true)
 	if err != nil {
-		return nil, fmt.Errorf("couldn't read Foundry's answer: %w", err)
+		return nil, err
 	}
 	if len(events) == 1 && events[0].Name == "" {
 		if m, ok := events[0].Data.(map[string]any); ok {
@@ -380,5 +383,29 @@ func (c *Client) Invoke(ctx context.Context, agent string, body []byte, contentT
 		return nil, err
 	}
 	defer res.Body.Close()
-	return custom.Read(res.Body, res.Header.Get("Content-Type"))
+	return readEvents(res, false)
+}
+
+// readEvents reads an answer, which request has read in full already. A web
+// page there is a portal or sign-in page, not Foundry's API. strict says the
+// answer must be JSON; a hosted agent's own answer may be plain text, so
+// then only a whole page counts.
+func readEvents(res *http.Response, strict bool) ([]custom.Event, error) {
+	b, err := io.ReadAll(res.Body)
+	if err != nil {
+		return nil, fmt.Errorf("couldn't read Foundry's answer: %w", err)
+	}
+	ct := res.Header.Get("Content-Type")
+	if (strict && netx.LooksHTML(ct, b)) || netx.IsPage(b) {
+		return nil, netx.WebPageAnswer("Foundry", b, EndpointFix)
+	}
+	events, err := custom.Read(bytes.NewReader(b), ct)
+	if err != nil {
+		var nj *custom.NotJSON
+		if errors.As(err, &nj) {
+			return nil, netx.UnreadableAnswer("Foundry", b, err, EndpointFix)
+		}
+		return nil, fmt.Errorf("couldn't read Foundry's answer: %w", err)
+	}
+	return events, nil
 }

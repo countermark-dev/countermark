@@ -142,7 +142,15 @@ func openFoundry(ctx context.Context, cfg *config.Config) (*Conn, error) {
 	}
 	a := &foundryAgent{c: c, s: s}
 	conn := withData(data, "Microsoft Foundry agent",
-		func(ctx context.Context, _ []model.Test) (model.AgentClient, error) { return a, nil },
+		func(ctx context.Context, _ []model.Test) (model.AgentClient, error) {
+			// Sign in once, before the first question. Inside a question,
+			// the question's own time limit would cut the sign-in short,
+			// and each question would start a sign-in of its own.
+			if _, err := tokens.Token(ctx, entra.ScopeFoundry); err != nil {
+				return nil, err
+			}
+			return a, nil
+		},
 		func(ctx context.Context) []Check { return foundryDoctor(ctx, a, cred) })
 	conn.LeftBehind = func() string {
 		if c.KeepsAnswers() {
@@ -233,6 +241,9 @@ func (a *foundryAgent) Ask(ctx context.Context, question string) (*model.Reply, 
 	return r, nil
 }
 
+// FoundryFailingFix is the fix when Foundry answers with a server error.
+const FoundryFailingFix = "Foundry is failing right now. Try again in a few minutes."
+
 func foundryDoctor(ctx context.Context, a *foundryAgent, cred *entra.Credential) []Check {
 	var out []Check
 	add := func(c Check) { out = append(out, c) }
@@ -244,6 +255,9 @@ func foundryDoctor(ctx context.Context, a *foundryAgent, cred *entra.Credential)
 				c.Why = "Your tenant doesn't allow the Countermark app to sign in to Foundry yet: an admin has to consent to it, or it's blocked."
 				c.Fix = "Ask an admin to consent to Countermark, or sign in through the Azure CLI: auth.method azure-cli"
 			}
+		}
+		if !signInNetCheck(&c, err) {
+			signInProblem(&c, err)
 		}
 		return append(out, c)
 	}
@@ -269,8 +283,13 @@ func foundryDoctor(ctx context.Context, a *foundryAgent, cred *entra.Credential)
 		case err != nil && foundry.IsStatus(err, http.StatusForbidden):
 			add(Check{Name: "Agent found", Warn: true, Detail: "can't read the agent: " + ErrText(err),
 				Why: "Reading an agent needs more than asking it. The question below shows whether asking works.", Fix: roleFix})
+		case err != nil && foundry.IsStatus(err, http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout):
+			add(Check{Name: "Agent found", Code: "unreachable", Detail: ErrText(err), Fix: FoundryFailingFix})
+			return out
 		case err != nil:
-			add(Check{Name: "Agent found", Code: "unreachable", Detail: ErrText(err), Fix: "Check agent.endpoint: copy it from the Foundry portal."})
+			c := Check{Name: "Agent found", Code: "unreachable", Detail: ErrText(err), Fix: "Check agent.endpoint: copy it from the Foundry portal."}
+			problemCheck(&c, err)
+			add(c)
 			return out
 		default:
 			out = append(out, foundryAgentChecks(ctx, a, ag)...)
@@ -282,6 +301,9 @@ func foundryDoctor(ctx context.Context, a *foundryAgent, cred *entra.Credential)
 	}
 	if !c.OK && c.Code == "unreachable" && strings.Contains(c.Detail, "HTTP 401") {
 		c.Code, c.Fix = "auth", "Sign in again, as someone with access to the project."
+	}
+	if !c.OK && c.Code == "unreachable" && c.Fix == "" && strings.Contains(c.Detail, "Foundry answered HTTP 5") {
+		c.Fix = FoundryFailingFix
 	}
 	for i := range out {
 		if out[i].Note == fabricToolGone {
