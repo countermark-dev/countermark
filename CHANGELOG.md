@@ -34,6 +34,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - With `auth.method: user` and several saved Microsoft sign-ins, Countermark could reuse an account from another directory without saying so. It now picks the saved account whose home is `auth.tenant`, or, when `auth.tenant` is a domain, whose name is in that domain. A guest from another directory who signed in there before is still reused, with a line naming the account and how to sign in as someone else. Accounts from other directories are never used without asking.
 - `doctor` says who you're signed in as. When the workspace isn't found, the error names the signed-in account and says to run `countermark auth signout` if it's the wrong one.
 - Reading a Fabric definition that comes back as a long-running operation failed with 403 InsufficientScopes for people who signed in with `auth.method: user`, even after allowing Item.ReadWrite.All. The operation was checked with the default permissions instead of the ones the read asked for. `doctor` now says when the sign-in lacks the permission, instead of blaming the Contributor role.
+- `doctor` said a model's definition needed Contributor when the real reason was that Countermark hadn't asked for the permission, or you'd said no. It now says how to allow it (in a terminal, or with `agent.discovery: true`) or how to name the measures by hand.
 
 ## [0.1.1] - 2026-12-13
 
