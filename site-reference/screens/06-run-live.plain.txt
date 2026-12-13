@@ -1,2 +1,0 @@
-[....] asking 6 questions. Agents that run code can take 30 seconds or more each.
-[ok] done in 6m41s
