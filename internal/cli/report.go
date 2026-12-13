@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -44,7 +45,8 @@ func (a *App) reportCmd() *cobra.Command {
 			} else if r = st.latest(nil); r == nil {
 				return noRuns()
 			}
-			in := report.Input{Run: r, Previous: st.before(r.ID), Currency: r.SourceInfo["currency"], Sample: r.SourceInfo["data"] == "sample"}
+			in := report.Input{Run: r, Previous: st.before(r.ID), Currency: r.SourceInfo["currency"], Sample: r.SourceInfo["data"] == "sample",
+				NoCredit: r.SourceInfo["credit"] == "off"}
 			if out == "-" {
 				return report.Write(a.Out, f, in)
 			}
@@ -161,6 +163,9 @@ func diffRuns(from, to *model.Run, now time.Time) ui.DiffView {
 		if !ok {
 			continue
 		}
+		if r.Flipped() && !old.Flipped() {
+			d.Flipping = append(d.Flipping, ui.DiffFlip{Question: t.Question, Answers: strings.Join(report.RunsSaid(r, t.Unit, cur), " · ")})
+		}
 		switch {
 		case old.Verdict != model.Pass && r.Verdict == model.Pass:
 			d.Fixed = append(d.Fixed, t.Question)
@@ -169,14 +174,27 @@ func diffRuns(from, to *model.Run, now time.Time) ui.DiffView {
 			if now == "" {
 				now = "no clear answer"
 			}
+			if len(r.Attempts) > 1 {
+				now = strings.Join(report.RunsSaid(r, t.Unit, cur), " · ")
+			}
 			was := old.GotText
 			if was == "" {
 				was = model.FormatAnswer(t.Expected, t.Unit, cur)
+			}
+			if len(old.Attempts) > 1 {
+				was = strings.Join(report.RunsSaid(old, t.Unit, from.SourceInfo["currency"]), " · ")
 			}
 			d.Broken = append(d.Broken, ui.DiffBroken{Question: t.Question, Was: was, Now: now})
 		default:
 			d.Unchanged++
 		}
+	}
+	// Runs asked with --repeat also compare how often answers changed.
+	if c := score.ConsistencyOf(from.Repeat, from.Tests, from.Results, from.Headline); c != nil {
+		d.FlipFrom = &c.FlipRate
+	}
+	if c := score.ConsistencyOf(to.Repeat, to.Tests, to.Results, to.Headline); c != nil {
+		d.FlipTo = &c.FlipRate
 	}
 	return d
 }
@@ -194,6 +212,16 @@ func diffMarkdown(d ui.DiffView) string {
 		}
 		s += "\n"
 	}
+	if d.FlipFrom != nil || d.FlipTo != nil {
+		s += fmt.Sprintf("Flip rate: %s → %s.\n\n", flipMD(d.FlipFrom), flipMD(d.FlipTo))
+	}
+	if len(d.Flipping) > 0 {
+		s += "| Now gives different answers | Each run's answer |\n|---|---|\n"
+		for _, f := range d.Flipping {
+			s += fmt.Sprintf("| %s | %s |\n", f.Question, f.Answers)
+		}
+		s += "\n"
+	}
 	if len(d.Fixed) > 0 {
 		s += fmt.Sprintf("%d fixed", len(d.Fixed))
 		if d.All {
@@ -206,6 +234,13 @@ func diffMarkdown(d ui.DiffView) string {
 		}
 	}
 	return s + fmt.Sprintf("\n%d unchanged.\n", d.Unchanged)
+}
+
+func flipMD(rate *int) string {
+	if rate == nil {
+		return "asked once"
+	}
+	return fmt.Sprintf("%d%%", *rate)
 }
 
 func signedInt(n int) string {
