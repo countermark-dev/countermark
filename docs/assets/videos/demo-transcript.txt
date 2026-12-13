@@ -1,0 +1,23 @@
+Your finance team asks this agent questions about your sales data every day. It always sounds sure. But is it right? Today, most teams can't tell.
+
+One line installs it. No account, no sign-up.
+
+Point it at your agent and your sources of truth. Doctor checks every connection before anything runs. Countermark only reads. It never writes to your systems.
+
+It reads your semantic model and the example queries you already have, and writes questions from your real values. Then it works out every right answer from the model itself, and shows you the query. No AI guessing what's right. Your own data decides.
+
+Now it asks your agent the same questions and checks every number.
+
+You don't just get a score. Every miss has a cause. Here, the agent used the fiscal year when the question meant the calendar year. Now you know exactly what to fix.
+
+So you fix the agent's instructions.
+
+Run it again. The fix worked: the calendar-year questions pass now. But five questions about last month broke. Countermark caught the agent reading today's date differently between runs.
+
+So you tell it what today is.
+
+Then run it twice more. Agents vary between runs, so you test more than once. 100, both times. Now you can prove the fix worked.
+
+Add it to CI, and any change that makes your agent worse fails before it ships.
+
+Countermark. Open source. Know when your data agent is wrong.

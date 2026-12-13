@@ -31,13 +31,9 @@ Everything runs on your machine or in your CI. No data from your company ever co
 
 ## Watch it
 
-[![A walkthrough of Countermark, start to finish: install, the demo, the report, countermark.yaml and the GitHub Action. 2 min 30 s.](docs/assets/videos/demo-poster.png)](https://countermark.sh/videos#demo)
+[![The Countermark demo: four real runs on a Microsoft Foundry agent, two fixes to its instructions, and the CI gate. 3 min 8 s, with captions.](docs/assets/videos/demo-poster.png)](https://stcountermarkmedia.blob.core.windows.net/media/demo.mp4)
 
-A walkthrough, start to finish (2:30). [Read the transcript](https://countermark.sh/videos#demo-transcript).
-
-[![What Countermark does, with a real report from a live run. 1 min 24 s.](docs/assets/videos/launch-poster.png)](https://countermark.sh/videos#launch)
-
-What Countermark does (1:24). [Read the transcript](https://countermark.sh/videos#launch-transcript).
+The full demo (3:08). [Captions (.vtt)](https://stcountermarkmedia.blob.core.windows.net/media/demo.vtt) · [Transcript](docs/assets/videos/demo-transcript.txt)
 
 ## Try it in one minute
 
