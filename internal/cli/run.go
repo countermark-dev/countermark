@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/countermark-dev/countermark/internal/config"
 	"github.com/countermark-dev/countermark/internal/entra"
 	"github.com/countermark-dev/countermark/internal/gen"
 	"github.com/countermark-dev/countermark/internal/model"
@@ -202,6 +203,7 @@ func (a *App) runCmd() *cobra.Command {
 				info.Name = cfg.Agent.Name
 			}
 
+			cfg.Run.Timeout.Duration = answerTimeout(cfg.Run, conn.Timeout)
 			explain := conn.Explain
 			if explain == nil {
 				// Platforms with no measure definitions still get causes
@@ -268,6 +270,15 @@ func (a *App) confirmAsk(n, repeat int, label, note string, yes bool) error {
 	}
 	p.Line("%s Nothing was sent. Try a smaller run first: %s", m.Arrow(), m.Bold("countermark run --sample 20"))
 	return silent(ExitInterrupted)
+}
+
+// answerTimeout is how long to wait for one answer: run.timeout when it's
+// set, otherwise the longer of the general default and the platform's.
+func answerTimeout(r config.Run, platform time.Duration) time.Duration {
+	if r.TimeoutIsDefault && platform > r.Timeout.Duration {
+		return platform
+	}
+	return r.Timeout.Duration
 }
 
 // questionCount says how many questions a run sends: "60 questions", or

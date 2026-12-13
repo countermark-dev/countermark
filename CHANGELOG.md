@@ -19,6 +19,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - With `--repeat`, the progress bar counts single answers, so it moves with every answer instead of waiting for each question's last one. In plain mode (CI, or output that isn't a terminal), `run` prints a progress line every 30 seconds, so a long run never looks stuck.
 
+### Fixed
+
+- A Fabric data agent now gets 3 minutes to answer each question when `run.timeout` isn't set. A live data agent took about 55 seconds to answer, so the general 60 seconds made slow answers time out and get asked again. Setting `run.timeout` still wins.
+
 ## [0.1.1] - 2026-12-13
 
 ### Added
