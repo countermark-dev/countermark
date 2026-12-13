@@ -1,0 +1,2 @@
+[....] asking 40 questions, 3 times each. Agents that run code can take 30 seconds or more each.
+[ok] done in 31m5s

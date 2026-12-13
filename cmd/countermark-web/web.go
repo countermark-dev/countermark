@@ -62,7 +62,7 @@ func Demo(ctx context.Context, w io.Writer, o Options) (*Result, error) {
 		byID[t.ID] = t
 	}
 	info, _ := prep.Agent.Describe(ctx)
-	view := ui.NewRunView(w, m, info.Name, len(prep.Asked), 4, true)
+	view := ui.NewRunView(w, m, info.Name, len(prep.Asked), 4, 1, true)
 	r, _ := prep.Run(ctx, demo.RunOptions{
 		Version: version, Concurrency: 4, Latency: o.Latency,
 		OnResult: func(res model.Result) {

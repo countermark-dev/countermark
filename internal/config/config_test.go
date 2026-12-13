@@ -235,7 +235,7 @@ func TestSchemaCoversConfig(t *testing.T) {
 		}
 		for j := 0; j < f.Type.NumField(); j++ {
 			sub := strings.Split(f.Type.Field(j).Tag.Get("yaml"), ",")[0]
-			if sub == "" {
+			if sub == "" || sub == "-" {
 				continue
 			}
 			if _, ok := p.Properties[sub]; !ok {

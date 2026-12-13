@@ -1,0 +1,37 @@
+
+  Asking [1mSales Agent[0m 40 questions, 3 times each · 4 at a time
+
+  ▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱ 1/120 answers   2m 0s[90m · about 238m 0s left[0m
+  [32m✓[0m 0  [31m✗[0m 0  [33m?[0m 0[90m · 40 questions waiting[0m
+
+  [90mWaiting for every question's 3 answers.[0m
+[4A[J  ▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱ 2/120 answers   2m 0s[90m · about 118m 0s left[0m
+  [32m✓[0m 0  [31m✗[0m 0  [33m?[0m 0[90m · 40 questions waiting[0m
+
+  [90mWaiting for every question's 3 answers.[0m
+[4A[J  ▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱ 3/120 answers   2m 0s[90m · about 78m 0s left[0m
+  [32m✓[0m 0  [31m✗[0m 0  [33m?[0m 0[90m · 40 questions waiting[0m
+
+  [90mWaiting for every question's 3 answers.[0m
+[4A[J  ▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱ 4/120 answers   2m 0s[90m · about 58m 0s left[0m
+  [32m✓[0m 0  [31m✗[0m 0  [33m?[0m 0[90m · 40 questions waiting[0m
+
+  [90mWaiting for every question's 3 answers.[0m
+[4A[J  ▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱ 5/120 answers   2m 0s[90m · about 46m 0s left[0m
+  [32m✓[0m 0  [31m✗[0m 0  [33m?[0m 0[90m · 40 questions waiting[0m
+
+  [90mWaiting for every question's 3 answers.[0m
+[4A[J  ▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱ 6/120 answers   2m 0s[90m · about 38m 0s left[0m
+  [32m✓[0m 0  [31m✗[0m 0  [33m?[0m 0[90m · 40 questions waiting[0m
+
+  [90mWaiting for every question's 3 answers.[0m
+[4A[J  ▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱ 7/120 answers   4m 0s[90m · about 64m 34s left[0m
+  [32m✓[0m 0  [31m✗[0m 0  [33m?[0m 0[90m · 40 questions waiting[0m
+
+  [90mWaiting for every question's 3 answers.[0m
+[4A[J  ▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱ 7/120 answers   4m 0s[90m · about 64m 34s left[0m
+  [32m✓[0m 1  [31m✗[0m 0  [33m?[0m 0[90m · 39 questions waiting[0m
+
+  [90mlatest[0m
+  [32m✓[0m Orders from Canada last month        1,204
+[5A[J
