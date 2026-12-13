@@ -29,6 +29,12 @@ Countermark does the work for you:
 
 Everything runs on your machine or in your CI. No data from your company ever comes to us.
 
+## Watch it
+
+[![The Countermark demo: four real runs on a Microsoft Foundry agent, two fixes to its instructions, and the CI gate. 3 min 8 s, with captions.](docs/assets/videos/demo-poster.png)](https://stcountermarkmedia.blob.core.windows.net/media/demo.mp4)
+
+The full demo (3:08). [Captions (.vtt)](https://stcountermarkmedia.blob.core.windows.net/media/demo.vtt) · [Transcript](docs/assets/videos/demo-transcript.txt)
+
 ## Try it in one minute
 
 ```bash
