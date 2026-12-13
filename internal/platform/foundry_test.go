@@ -457,3 +457,22 @@ func TestFoundryDoctorPersonalAccount(t *testing.T) {
 		t.Errorf("timeout with a tenant named: %+v", c)
 	}
 }
+
+type countedTokens struct {
+	n   int
+	err error
+}
+
+func (c *countedTokens) Token(context.Context, string) (string, error) { c.n++; return "", c.err }
+
+// TestFoundrySignsInBeforeAsking: run signs in once, before the first
+// question, so a question's time limit can't cut the sign-in short.
+func TestFoundrySignsInBeforeAsking(t *testing.T) {
+	f := fakeFoundry(t)
+	tok := &countedTokens{err: &entra.TimeoutError{After: time.Minute}}
+	FoundryEnv.Tokens = tok
+	conn := foundryConn(t, f, "  name: SalesAgent\n")
+	if _, err := conn.Agent(context.Background(), nil); err == nil || tok.n != 1 {
+		t.Fatalf("got %v after %d sign-ins", err, tok.n)
+	}
+}

@@ -113,7 +113,7 @@ func Build(in Input) View {
 	r := in.Run
 	v := View{
 		Agent: r.Agent.Name, Version: r.Version, StartedAt: r.StartedAt, Duration: r.Duration, Sample: in.Sample,
-		Score: r.Score, Gate: r.Gate, GatePass: r.Gate == 0 || r.Score >= r.Gate, Counts: r.Counts,
+		Score: r.Score, Gate: r.Gate, GatePass: (r.Gate == 0 || r.Score >= r.Gate) && r.Counts.Errors == 0, Counts: r.Counts,
 		Scored: r.Counts.Scored(), Tolerance: r.Tolerance,
 	}
 	var hs []string
