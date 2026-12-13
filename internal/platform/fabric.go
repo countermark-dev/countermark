@@ -234,7 +234,10 @@ func openFabric(ctx context.Context, cfg *config.Config) (*Conn, error) {
 	}
 	s := &fabric.Session{C: c, S: settings, OpenSQL: FabricEnv.OpenSQL}
 	return &Conn{
-		Label:      "Fabric data agent",
+		Label: "Fabric data agent",
+		// A live Fabric data agent took about 55 seconds to answer one
+		// question on an F2 capacity, so the general 60 seconds is too tight.
+		Timeout:    FabricTimeout,
 		Engine:     s.Engine(),
 		ComputedBy: "Fabric (DAX on the semantic model, T-SQL on the SQL endpoint)",
 		Currency:   "$",
@@ -256,6 +259,10 @@ func openFabric(ctx context.Context, cfg *config.Config) (*Conn, error) {
 		Close:   s.Close,
 	}, nil
 }
+
+// FabricTimeout is how long run waits for a Fabric data agent's answer
+// when run.timeout isn't set.
+const FabricTimeout = 3 * time.Minute
 
 func fabricDoctor(ctx context.Context, s *fabric.Session, cred *entra.Credential, dataOnly bool) []Check {
 	var out []Check
