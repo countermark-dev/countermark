@@ -408,6 +408,25 @@ type Result struct {
 	OffBy        float64       `json:"off_by,omitempty"`
 	Error        string        `json:"error,omitempty"`
 	Duration     time.Duration `json:"duration_ns"`
+	// Attempts holds every answer when the question was asked more than once
+	// (run --repeat). The fields above are then the combined result: a pass
+	// only when every attempt passed, otherwise the first attempt that didn't.
+	Attempts []Attempt `json:"attempts,omitempty"`
+	// Answers is how many different answers the attempts gave. 2 or more
+	// means the answer flipped between runs.
+	Answers int `json:"answers,omitempty"`
+}
+
+// Flipped reports whether a repeated question got different answers.
+func (r Result) Flipped() bool { return r.Answers > 1 }
+
+// Attempt is one of the answers to a question asked more than once.
+type Attempt struct {
+	Verdict Verdict `json:"verdict"`
+	Got     Answer  `json:"got"`
+	GotText string  `json:"got_text,omitempty"`
+	Reply   string  `json:"reply,omitempty"`
+	Error   string  `json:"error,omitempty"`
 }
 
 // Span marks a byte range in a query.
@@ -432,14 +451,16 @@ func (c Counts) Scored() int { return c.Pass + c.Fail + c.Unclear }
 
 // Run is one `countermark run`, saved in .countermark/runs.
 type Run struct {
-	ID         string            `json:"id"`
-	Version    string            `json:"version"`
-	Agent      AgentInfo         `json:"agent"`
-	StartedAt  time.Time         `json:"started_at"`
-	Duration   time.Duration     `json:"duration_ns"`
-	Headline   []Grade           `json:"headline_grades"`
-	Tolerance  string            `json:"tolerance"`
-	Gate       int               `json:"gate"`
+	ID        string        `json:"id"`
+	Version   string        `json:"version"`
+	Agent     AgentInfo     `json:"agent"`
+	StartedAt time.Time     `json:"started_at"`
+	Duration  time.Duration `json:"duration_ns"`
+	Headline  []Grade       `json:"headline_grades"`
+	Tolerance string        `json:"tolerance"`
+	Gate      int           `json:"gate"`
+	// Repeat is how many times each question was asked. 0 and 1 both mean once.
+	Repeat     int               `json:"repeat,omitempty"`
 	Score      int               `json:"score"`
 	Counts     Counts            `json:"counts"`
 	Tests      []Test            `json:"tests"`

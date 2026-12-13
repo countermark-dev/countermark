@@ -34,6 +34,10 @@ const (
 	// CauseUnclear: the agent's query was read and nothing in it explains
 	// the number.
 	CauseUnclear = "unclear"
+	// CauseFlip: the question was asked more than once (run --repeat) and
+	// the answers differed. Agent holds the number of different answers,
+	// Right the number of runs that got an answer.
+	CauseFlip = "flipped"
 )
 
 // Named reports whether the cause says what went wrong, rather than
@@ -63,7 +67,7 @@ func (c Cause) GroupKey() string {
 			return c.Key + "|fiscal|calendar"
 		}
 		return c.Key + "|calendar|fiscal"
-	case c.Key == CausePeriod, c.Key == CauseChangeCount:
+	case c.Key == CausePeriod, c.Key == CauseChangeCount, c.Key == CauseFlip:
 		return c.Key
 	}
 	return c.Key + "|" + c.Agent + "|" + c.Right
@@ -101,6 +105,8 @@ func (c Cause) Short() string {
 		return "rounding"
 	case CauseUnreadable:
 		return "couldn't read the Python query"
+	case CauseFlip:
+		return "different answers between runs"
 	case CauseNoAnswer:
 		return "the query works nothing out"
 	case CauseUnclear:
@@ -139,6 +145,8 @@ func (c Cause) Long() string {
 		return "Rounding"
 	case CauseUnreadable:
 		return "Unclear: couldn't read this Python query."
+	case CauseFlip:
+		return "Different answers between runs"
 	case CauseNoAnswer:
 		return "Unclear: the agent's query doesn't work out an answer"
 	case CauseUnclear:
@@ -165,6 +173,8 @@ func (c Cause) Label() string {
 		return "unreadable query"
 	case CauseNoAnswer:
 		return "no answer in query"
+	case CauseFlip:
+		return "different answers between runs"
 	default:
 		return strings.ReplaceAll(c.Key, "-", " ")
 	}
@@ -206,6 +216,9 @@ func (c Cause) Explain() (why, fix string) {
 		return "The answer was rounded too far.", "ask the agent to give more precise numbers."
 	case CauseUnreadable:
 		return "Countermark couldn't read this Python query, so it doesn't guess a cause.", "look at the agent's query and reply."
+	case CauseFlip:
+		return fmt.Sprintf("Gave %s different answers in %s runs. Asked the same question, the agent doesn't always take the same path to the answer.", c.Agent, c.Right),
+			"make the agent's instructions say exactly how to answer this kind of question, then ask it again with --repeat to check it gives one answer every time."
 	case CauseNoAnswer:
 		return "The agent's query doesn't work out an answer, so there's nothing in it to compare.", "look at the reply: the agent may be missing data it needs."
 	case CauseUnclear:
