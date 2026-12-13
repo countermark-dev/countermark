@@ -3,6 +3,7 @@ package platform
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"sort"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/countermark-dev/countermark/internal/config"
 	"github.com/countermark-dev/countermark/internal/model"
+	"github.com/countermark-dev/countermark/internal/netx"
 	"github.com/countermark-dev/countermark/internal/score"
 )
 
@@ -38,6 +40,42 @@ func ErrText(err error) string {
 		}
 	}
 	return err.Error()
+}
+
+// problemCheck fills a failed check from a problem said in plain words
+// (see netx.Problem): its Detail, Fix and Code. It reports false, and
+// leaves c alone, when err holds no such problem.
+func problemCheck(c *Check, err error) bool {
+	var p *netx.Problem
+	if !errors.As(err, &p) {
+		return false
+	}
+	c.OK, c.Detail, c.Fix, c.Code = false, p.What, p.Fix, problemCode(p)
+	if DebugLog != nil && p.Err != nil {
+		c.Detail += " (" + fmt.Sprintf("%+v", p.Err) + ")"
+	}
+	return true
+}
+
+// signInNetCheck is problemCheck for a failed sign-in, whose errors don't
+// say network problems plainly: so a sign-in that can't reach the server
+// isn't taken for a wrong password or an expired token.
+func signInNetCheck(c *Check, err error) bool {
+	p := netx.Explain(err, netx.Target{})
+	if p == nil || !p.Network() || p.Kind == netx.TimedOut {
+		return false
+	}
+	return problemCheck(c, p)
+}
+
+func problemCode(p *netx.Problem) string {
+	switch p.Kind {
+	case netx.Denied:
+		return "auth"
+	case netx.NotFound, netx.NotService, netx.WebPage, netx.Unreadable, netx.NoCommand:
+		return "config"
+	}
+	return "unreachable"
 }
 
 // Conn is a connected platform.

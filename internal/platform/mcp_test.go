@@ -168,7 +168,8 @@ sources: [{file: q.csv}]
 	if err != nil {
 		t.Fatal(err)
 	}
-	if checks := conn.Doctor(ctx); checks[0].OK || checks[0].Code != "unreachable" || !strings.Contains(checks[0].Fix, "agent.command") {
+	if checks := conn.Doctor(ctx); checks[0].OK || checks[0].Code != "config" || !strings.Contains(checks[0].Detail, "agent.command") ||
+		!strings.Contains(checks[0].Detail, "doesn't exist") || checks[0].Fix != "Check the path." {
 		t.Fatalf("doctor: %+v", checks)
 	}
 }

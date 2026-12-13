@@ -214,7 +214,11 @@ func genieDoctor(ctx context.Context, s *databricks.Session, method string, toke
 		method = "user"
 	}
 	if _, err := tokens.Token(ctx); err != nil {
-		add(Check{Name: "Signed in to Databricks", Code: "auth", Detail: ErrText(err), Fix: genieSignInFix(method)})
+		c := Check{Name: "Signed in to Databricks", Code: "auth", Detail: ErrText(err), Fix: genieSignInFix(method)}
+		if problemCheck(&c, err) {
+			c.Name = "Databricks workspace answers"
+		}
+		add(c)
 		return out
 	}
 	add(Check{Name: "Signed in to Databricks", OK: true, Detail: "auth.method " + method})
@@ -294,13 +298,23 @@ func genieSignInFix(method string) string {
 func genieAPICheck(name string, err error, permFix string) Check {
 	c := Check{Name: name, Detail: ErrText(err)}
 	var se *databricks.SQLError
+	var ae *databricks.APIError
 	switch {
+	case problemCheck(&c, err):
 	case databricks.Denied(err) || (errors.As(err, &se) && se.PermissionDenied()):
 		c.Code, c.Fix = "permission", permFix
 	case databricks.NotFound(err):
 		c.Code = "config"
+		if errors.As(err, &ae) && ae.Code == "" {
+			// A 404 with no Databricks error code isn't from a workspace.
+			c.Fix = databricks.WorkspaceFix
+		}
 	case databricks.Unauthenticated(err):
 		c.Code = "auth"
+	case errors.As(err, &ae) && ae.Status >= 500 && ae.Code != "":
+		c.Code, c.Fix = "unreachable", "Databricks is failing right now. Try again in a few minutes."
+	case errors.As(err, &ae):
+		c.Code, c.Fix = "unreachable", databricks.WorkspaceFix
 	default:
 		c.Code = "unreachable"
 	}

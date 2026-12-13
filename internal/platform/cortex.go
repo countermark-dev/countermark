@@ -191,14 +191,25 @@ func cortexDoctor(ctx context.Context, s *snowflake.Session, method string, toke
 	var out []Check
 	add := func(c Check) { out = append(out, c) }
 	if _, _, err := tokens.Token(ctx); err != nil {
-		add(Check{Name: "Signed in to Snowflake", Code: "auth", Detail: ErrText(err), Fix: cortexSignInFix(method)})
+		c := Check{Name: "Signed in to Snowflake", Code: "auth", Detail: ErrText(err), Fix: cortexSignInFix(method)}
+		if problemCheck(&c, err) {
+			c.Name = "Snowflake account answers"
+		}
+		add(c)
 		return out
 	}
 	t, err := s.C.Execute(ctx, "SELECT CURRENT_USER() AS u, CURRENT_ROLE() AS r, CURRENT_WAREHOUSE() AS w")
 	if err != nil {
-		c := cortexAPICheck("Signed in to Snowflake", err, "")
-		if snowflake.Unauthenticated(err) {
-			c.Fix = cortexSignInFix(method)
+		// Only a refused token is a sign-in problem. Anything else means the
+		// account didn't answer as it should, or the role can't run SQL.
+		c := cortexAPICheck("Snowflake account answers", err, "The role can't run statements. Check agent.role and agent.warehouse.")
+		switch {
+		case snowflake.Unauthenticated(err):
+			c.Name, c.Fix = "Signed in to Snowflake", cortexSignInFix(method)
+		case c.Code == "permission":
+			c.Name = "Signed in to Snowflake"
+		case c.Fix == "":
+			c.Fix = snowflake.AccountFix
 		}
 		add(c)
 		return out
@@ -279,6 +290,7 @@ func cortexAPICheck(name string, err error, permFix string) Check {
 	var ce *config.Error
 	var nt *snowflake.NothingToTest
 	switch {
+	case problemCheck(&c, err):
 	case snowflake.Unauthenticated(err):
 		c.Code = "auth"
 	case snowflake.Denied(err):
