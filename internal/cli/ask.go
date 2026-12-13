@@ -2,8 +2,10 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/countermark-dev/countermark/internal/model"
@@ -71,12 +73,18 @@ func (a *App) ask(ctx context.Context, j askJob) (*model.Run, error) {
 		view.Finish()
 	}
 
+	var unanswered []model.Result
+	for _, x := range o.Results {
+		if x.Verdict == model.Errored {
+			unanswered = append(unanswered, x)
+		}
+	}
 	results := mergeResults(j.Prior, o.Results, j.Tests)
 	counts, sc := score.Summarize(j.Tests, results, j.Headline)
 	r := &model.Run{
 		ID: j.ID, Version: a.Build.Version, Agent: *j.Info, StartedAt: j.StartedAt, Duration: a.Now().Sub(started).Round(time.Millisecond),
 		Headline: j.Headline, Tolerance: j.Tolerance, Gate: j.Gate, Score: sc, Counts: counts,
-		Tests: j.Tests, Results: results, Finished: !o.Interrupted && o.Unreachable == nil,
+		Tests: j.Tests, Results: results, Finished: !o.Interrupted && o.Unreachable == nil && len(unanswered) == 0,
 	}
 	if j.Currency != "" {
 		// Saved so `countermark report` can show money the same way later.
@@ -105,12 +113,15 @@ func (a *App) ask(ctx context.Context, j askJob) (*model.Run, error) {
 	}
 	if o.Unreachable != nil {
 		return r, &ExitError{Code: ExitUnreachable, ErrCode: "unreachable", Err: o.Unreachable, Problem: &ui.Problem{
-			What: "Can't reach " + j.Info.Name,
-			Why:  []string{capital(o.Unreachable.Error()) + "."},
-			Fixes: []ui.Fix{{Label: "Fix", Text: "run slower:", Command: "countermark run --concurrency 1"},
-				{Label: "Or", Text: "pick up later:", Command: j.ResumeHint}},
-			Note: fmt.Sprintf("%d of %d answers saved. Nothing was lost.", len(o.Results), len(j.Asked)),
+			What:  "Can't reach " + j.Info.Name,
+			Why:   []string{capital(o.Unreachable.Error()) + "."},
+			Fixes: gaveUpFixes(o.Unreachable, j.ResumeHint),
+			Note:  fmt.Sprintf("%d of %d answers saved. Nothing was lost.", len(o.Results), len(j.Asked)),
 		}}
+	}
+	if len(unanswered) > 0 && len(unanswered) == len(o.Results) {
+		// Nothing reached the agent: there's no score to show.
+		return r, unansweredProblem(j, unanswered, len(j.Asked))
 	}
 	a.event.ScoreBand = score.Band(sc)
 
@@ -156,10 +167,47 @@ func (a *App) ask(ctx context.Context, j askJob) (*model.Run, error) {
 		}
 		ui.ResultBlock(a.Out, m, res)
 	}
+	if len(unanswered) > 0 {
+		// A run with unanswered questions isn't finished, whatever the score.
+		return r, unansweredProblem(j, unanswered, len(j.Asked))
+	}
 	if j.Gate > 0 && sc < j.Gate {
 		return r, &ExitError{Code: ExitBelowGate, ErrCode: "gate"}
 	}
 	return r, nil
+}
+
+// unansweredProblem says how many questions got an error instead of an
+// answer, shows the first error, and how to ask them again.
+func unansweredProblem(j askJob, errs []model.Result, asked int) *ExitError {
+	what := fmt.Sprintf("%d of %d questions weren't answered", len(errs), asked)
+	why := []string{capital(strings.TrimSuffix(errs[0].Error, ".")) + "."}
+	if len(errs) == asked {
+		what = j.Info.Name + " didn't answer any question"
+	} else {
+		why = append(why, "The score leaves them out, so this run doesn't count as finished.")
+	}
+	return &ExitError{Code: ExitUnreachable, ErrCode: "unanswered", Problem: &ui.Problem{
+		What: what, Why: why,
+		Fixes: []ui.Fix{{Label: "Fix", Text: "check every connection and permission:", Command: "countermark doctor"},
+			{Label: "Then", Text: "ask them again:", Command: j.ResumeHint}}}}
+}
+
+// gaveUpFixes picks the fix for a run that ran out of retries.
+func gaveUpFixes(err error, resume string) []ui.Fix {
+	again := ui.Fix{Label: "Or", Text: "pick up later:", Command: resume}
+	var g *run.GaveUpError
+	if errors.As(err, &g) {
+		switch {
+		case g.TimedOut:
+			return []ui.Fix{{Label: "Fix", Text: fmt.Sprintf("give it longer than %s: set run: { timeout: 3m } in countermark.yaml, then:", g.Timeout), Command: resume}}
+		case g.Status >= 500:
+			return []ui.Fix{{Label: "Fix", Text: fmt.Sprintf("the agent is failing (HTTP %d): check its logs, then:", g.Status), Command: resume}}
+		case g.Status == 0:
+			return []ui.Fix{{Label: "Fix", Text: "check your network, then:", Command: resume}}
+		}
+	}
+	return []ui.Fix{{Label: "Fix", Text: "run slower:", Command: "countermark run --concurrency 1"}, again}
 }
 
 // mergeResults keeps earlier results for tests not asked again, in test order.

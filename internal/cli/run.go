@@ -2,12 +2,14 @@ package cli
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/countermark-dev/countermark/internal/entra"
 	"github.com/countermark-dev/countermark/internal/gen"
 	"github.com/countermark-dev/countermark/internal/model"
 	"github.com/countermark-dev/countermark/internal/run"
@@ -155,6 +157,13 @@ func (a *App) runCmd() *cobra.Command {
 
 			agent, err := conn.Agent(ctx, tests)
 			if err != nil {
+				var ae *entra.AuthError
+				var te *entra.TimeoutError
+				if errors.As(err, &ae) || errors.As(err, &te) {
+					return &ExitError{Code: ExitConfig, ErrCode: "auth", Err: err, Problem: &ui.Problem{
+						What: "Couldn't sign in", Why: []string{capital(strings.TrimSuffix(err.Error(), ".")) + "."},
+						Fixes: []ui.Fix{{Label: "Fix", Text: "check the sign-in:", Command: "countermark doctor"}}}}
+				}
 				return &ExitError{Code: ExitUnreachable, ErrCode: "unreachable", Err: err, Problem: &ui.Problem{
 					What: "Can't reach the agent", Why: []string{capital(err.Error()) + "."},
 					Fixes: []ui.Fix{{Label: "Fix", Text: "check every connection and permission:", Command: "countermark doctor"}}}}

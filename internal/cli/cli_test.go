@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,6 +23,7 @@ import (
 	"github.com/countermark-dev/countermark/internal/fabric/fabrictest"
 	"github.com/countermark-dev/countermark/internal/foundry/foundrytest"
 	"github.com/countermark-dev/countermark/internal/platform"
+	"github.com/countermark-dev/countermark/internal/run"
 	"github.com/countermark-dev/countermark/internal/snowflake"
 	"github.com/countermark-dev/countermark/internal/snowflake/snowflaketest"
 	"github.com/countermark-dev/countermark/internal/ui"
@@ -662,6 +664,63 @@ func TestHTTPLoop(t *testing.T) {
 	}
 }
 
+const nl = "\n"
+
+// TestUnansweredQuestions: a run where questions get errors instead of
+// answers never ends as a clean pass, and --resume asks them again.
+func TestUnansweredQuestions(t *testing.T) {
+	t.Chdir(t.TempDir())
+	ex, err := exampleagent.New(context.Background(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mode atomic.Value
+	mode.Store("all")
+	var n atomic.Int32
+	inner := ex.Handler("")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch mode.Load() {
+		case "all":
+			http.Error(w, "no", http.StatusUnauthorized)
+			return
+		case "some":
+			if n.Add(1)%3 == 0 {
+				http.Error(w, "no", http.StatusUnauthorized)
+				return
+			}
+		}
+		inner.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	cfg := "version: 1" + nl + "agent:" + nl + "  kind: http" + nl + "  url: " + srv.URL + "/ask" + nl + "  answer: $.answer.text" + nl + "sources: [auto]" + nl + "engine: {demo: {}}" + nl
+	if err := os.WriteFile("countermark.yaml", []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r := cm(t, "gen", "--max", "12"); r.code != 0 {
+		t.Fatalf("gen: %d %s", r.code, r.err)
+	}
+	r := cm(t, "run", "--gate", "0")
+	if r.code != ExitUnreachable || !strings.Contains(r.err, "didn't answer any question") || !strings.Contains(r.err, "countermark run --resume") {
+		t.Fatalf("nothing answered: %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	mode.Store("some")
+	r = cm(t, "run", "--gate", "0", "--json")
+	if r.code != ExitUnreachable || !strings.Contains(r.err, "questions weren't answered") {
+		t.Fatalf("some answered: %d\n%s", r.code, r.err)
+	}
+	var got struct {
+		GatePassed bool `json:"gate_passed"`
+		Counts     struct{ Errors int }
+	}
+	if err := json.Unmarshal([]byte(r.out), &got); err != nil || got.GatePassed || got.Counts.Errors == 0 {
+		t.Fatalf("json: %v %+v\n%s", err, got, r.out)
+	}
+	mode.Store("ok")
+	if r = cm(t, "run", "--resume", "--gate", "0"); r.code != 0 {
+		t.Fatalf("resume: %d\n%s\n%s", r.code, r.out, r.err)
+	}
+}
+
 func TestInitMCP(t *testing.T) {
 	t.Chdir(t.TempDir())
 	if r := cm(t, "init", "--yes", "--agent", "mcp", "--workspace", "./my-agent --stdio", "--engine", "demo"); r.code != 0 {
@@ -828,5 +887,23 @@ func TestDoctorShowsSlowStep(t *testing.T) {
 	}
 	if r := cm(t, "doctor", "--quiet"); strings.Contains(r.err, platform.AskingNote) {
 		t.Errorf("--quiet showed progress: %q", r.err)
+	}
+}
+
+// TestGaveUpFixes: the fix matches why retries ran out.
+func TestGaveUpFixes(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		want string
+	}{
+		{&run.GaveUpError{Last: errors.New("x"), TimedOut: true, Timeout: time.Minute}, "run: { timeout: 3m }"},
+		{&run.GaveUpError{Last: errors.New("x"), Status: 500}, "the agent is failing (HTTP 500)"},
+		{&run.GaveUpError{Last: errors.New("x"), Status: 429}, "run slower"},
+		{&run.GaveUpError{Last: errors.New("cut off")}, "check your network"},
+	} {
+		f := gaveUpFixes(c.err, "countermark run --resume")
+		if !strings.Contains(f[0].Text, c.want) {
+			t.Errorf("%v: got %+v", c.err, f)
+		}
 	}
 }
