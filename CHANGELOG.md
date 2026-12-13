@@ -22,6 +22,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Fixed
 
 - A Fabric data agent now gets 3 minutes to answer each question when `run.timeout` isn't set. A live data agent took about 55 seconds to answer, so the general 60 seconds made slow answers time out and get asked again. Setting `run.timeout` still wins.
+- A reply that names an ID, like "Please grant access to artifact 63acb575-33f9-...", was scored as the answer 63. A GUID, or a run of 8 or more hex characters with a letter in it, is now read as an ID, not a number.
 
 ## [0.1.1] - 2026-12-13
 
