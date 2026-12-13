@@ -11,8 +11,11 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/countermark-dev/countermark/internal/config"
 	"github.com/countermark-dev/countermark/internal/exampleagent"
+	"github.com/countermark-dev/countermark/internal/platform"
 )
 
 // flipServer is an HTTP agent that answers like the example agent, except
@@ -274,5 +277,27 @@ func TestRepeatDemoAgent(t *testing.T) {
 	c := twice.Consistency
 	if c == nil || c.Flipped != 0 || c.FlipRate != 0 || len(c.Flips) != 0 || twice.Score != once.Score {
 		t.Fatalf("demo agent asked twice: score %d vs %d, %+v", twice.Score, once.Score, c)
+	}
+}
+
+// TestAnswerTimeout: a platform with slow agents, like Fabric, gets its
+// longer timeout unless run.timeout is set in countermark.yaml.
+func TestAnswerTimeout(t *testing.T) {
+	cfg, err := config.Parse([]byte("agent: {kind: demo}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := answerTimeout(cfg.Run, platform.FabricTimeout); got != 3*time.Minute {
+		t.Errorf("Fabric with no run.timeout: %s, want 3m", got)
+	}
+	if got := answerTimeout(cfg.Run, 0); got != time.Minute {
+		t.Errorf("no platform timeout: %s, want the 60s default", got)
+	}
+	set, err := config.Parse([]byte("agent: {kind: demo}\nrun: {timeout: 45s}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := answerTimeout(set.Run, platform.FabricTimeout); got != 45*time.Second {
+		t.Errorf("run.timeout 45s on Fabric: %s, want 45s", got)
 	}
 }
