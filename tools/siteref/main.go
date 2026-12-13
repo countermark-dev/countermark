@@ -195,6 +195,7 @@ func causes() []cause {
 		{Key: score.CauseDoubleCount},
 		{Key: score.CauseRounding},
 		{Key: score.CauseFlip, Agent: "<answers>", Right: "<runs>"},
+		{Key: score.CauseNoAccess},
 		{Key: score.CauseUnknown},
 	}
 	var out []cause

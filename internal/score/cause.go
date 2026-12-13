@@ -38,6 +38,10 @@ const (
 	// the answers differed. Agent holds the number of different answers,
 	// Right the number of runs that got an answer.
 	CauseFlip = "flipped"
+	// CauseNoAccess: the agent said it can't reach the data, so the
+	// question wasn't answered. The result is Errored, not Fail: the
+	// identity the agent runs as needs access, the agent isn't wrong.
+	CauseNoAccess = "no-access"
 )
 
 // Named reports whether the cause says what went wrong, rather than
@@ -107,6 +111,8 @@ func (c Cause) Short() string {
 		return "couldn't read the Python query"
 	case CauseFlip:
 		return "different answers between runs"
+	case CauseNoAccess:
+		return "agent can't access the data"
 	case CauseNoAnswer:
 		return "the query works nothing out"
 	case CauseUnclear:
@@ -147,6 +153,8 @@ func (c Cause) Long() string {
 		return "Unclear: couldn't read this Python query."
 	case CauseFlip:
 		return "Different answers between runs"
+	case CauseNoAccess:
+		return "Agent can't access the data"
 	case CauseNoAnswer:
 		return "Unclear: the agent's query doesn't work out an answer"
 	case CauseUnclear:
@@ -175,6 +183,8 @@ func (c Cause) Label() string {
 		return "no answer in query"
 	case CauseFlip:
 		return "different answers between runs"
+	case CauseNoAccess:
+		return "agent can't access the data"
 	default:
 		return strings.ReplaceAll(c.Key, "-", " ")
 	}
@@ -219,6 +229,8 @@ func (c Cause) Explain() (why, fix string) {
 	case CauseFlip:
 		return fmt.Sprintf("Gave %s different answers in %s runs. Asked the same question, the agent doesn't always take the same path to the answer.", c.Agent, c.Right),
 			"make the agent's instructions say exactly how to answer this kind of question, then ask it again with --repeat to check it gives one answer every time."
+	case CauseNoAccess:
+		return "The agent said it doesn't have access to the data it needs, so it didn't answer.", NoAccessFix + " Then ask again: countermark run --resume."
 	case CauseNoAnswer:
 		return "The agent's query doesn't work out an answer, so there's nothing in it to compare.", "look at the reply: the agent may be missing data it needs."
 	case CauseUnclear:
