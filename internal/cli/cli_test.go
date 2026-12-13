@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,6 +23,7 @@ import (
 	"github.com/countermark-dev/countermark/internal/fabric/fabrictest"
 	"github.com/countermark-dev/countermark/internal/foundry/foundrytest"
 	"github.com/countermark-dev/countermark/internal/platform"
+	"github.com/countermark-dev/countermark/internal/run"
 	"github.com/countermark-dev/countermark/internal/snowflake"
 	"github.com/countermark-dev/countermark/internal/snowflake/snowflaketest"
 	"github.com/countermark-dev/countermark/internal/ui"
@@ -254,6 +256,75 @@ func TestInitFlags(t *testing.T) {
 	}
 	if r := cm(t, "init", "--yes", "--agent", "demo", "--source", "magic"); r.code != ExitConfig {
 		t.Errorf("init with a bad source: %d", r.code)
+	}
+}
+
+const NL = "\n"
+
+// TestInitTenant: --tenant, or COUNTERMARK_TENANT, writes auth.tenant, so a
+// personal Microsoft account can sign in.
+func TestInitTenant(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("FOUNDRY_PROJECT_ENDPOINT", "")
+	ep := "https://r.services.ai.azure.com/api/projects/p"
+	r := cm(t, "--quiet", "init", "--yes", "--agent", "foundry:SalesAssistant", "--endpoint", ep, "--engine", "demo", "--tenant", "11111111-2222-3333-4444-555555555555")
+	if r.code != 0 {
+		t.Fatalf("init --tenant: %d %s", r.code, r.err)
+	}
+	b, _ := os.ReadFile("countermark.yaml")
+	if !strings.Contains(string(b), "tenant: 11111111-2222-3333-4444-555555555555") {
+		t.Errorf("auth.tenant not written:\n%s", b)
+	}
+	os.Remove("countermark.yaml")
+	var out, errb bytes.Buffer
+	plain := ui.Plain
+	a := &App{Build: Build{Version: "0.1.0-test"}, Out: &out, Err: &errb, Mode: &plain, CacheDir: t.TempDir(), Quiet: true,
+		Getenv: func(k string) string {
+			if k == "COUNTERMARK_TENANT" {
+				return "contoso.onmicrosoft.com"
+			}
+			return ""
+		}}
+	if code := a.Run([]string{"init", "--yes", "--agent", "foundry:SalesAssistant", "--endpoint", ep, "--engine", "demo"}); code != 0 {
+		t.Fatalf("init with COUNTERMARK_TENANT: %d %s", code, errb.String())
+	}
+	b, _ = os.ReadFile("countermark.yaml")
+	if !strings.Contains(string(b), "tenant: contoso.onmicrosoft.com") {
+		t.Errorf("COUNTERMARK_TENANT not written:\n%s", b)
+	}
+	os.Remove("countermark.yaml")
+	for _, args := range [][]string{
+		{"--agent", "foundry:SalesAssistant", "--endpoint", ep, "--tenant", "organizations"},
+		{"--agent", "foundry:SalesAssistant", "--endpoint", ep, "--tenant", "https://login.microsoftonline.com/x"},
+		{"--agent", "demo", "--tenant", "contoso.onmicrosoft.com"},
+	} {
+		if r := cm(t, append([]string{"init", "--yes"}, args...)...); r.code != ExitConfig || !strings.Contains(r.err, "--tenant") {
+			t.Errorf("%q: %d %s", args, r.code, r.err)
+		}
+	}
+	if _, err := os.Stat("countermark.yaml"); err == nil {
+		t.Error("a bad --tenant still wrote countermark.yaml")
+	}
+	// On an existing file, --tenant alone sets auth.tenant and keeps the rest.
+	own := "# my notes" + NL + "version: 1" + NL + "agent:" + NL + "  kind: foundry" + NL + "  name: SalesAssistant" + NL + "  endpoint: " + ep + NL +
+		"sources:" + NL + "  - model: Sales Model" + NL + "engine:" + NL + "  powerbi: { workspace: Sales }" + NL + "score:" + NL + "  gate: 90" + NL
+	os.WriteFile("countermark.yaml", []byte(own), 0o600)
+	for _, id := range []string{"11111111-2222-3333-4444-555555555555", "contoso.onmicrosoft.com"} {
+		if r := cm(t, "init", "--tenant", id); r.code != 0 || !strings.Contains(r.out, "Set auth.tenant") {
+			t.Fatalf("init --tenant on a file: %d %s %s", r.code, r.out, r.err)
+		}
+		b, _ = os.ReadFile("countermark.yaml")
+		for _, want := range []string{"# my notes", "model: Sales Model", "gate: 90", "tenant: " + id} {
+			if !strings.Contains(string(b), want) {
+				t.Errorf("after --tenant %s, missing %q:"+NL+"%s", id, want, b)
+			}
+		}
+	}
+	if strings.Count(string(b), "tenant:") != 1 {
+		t.Errorf("tenant written twice:"+NL+"%s", b)
+	}
+	if r := cm(t, "init", "--tenant", "x", "--agent", "demo"); r.code != ExitConfig || !strings.Contains(r.err, "already exists") {
+		t.Errorf("--tenant with other flags on a file: %d %s", r.code, r.err)
 	}
 }
 
@@ -662,6 +733,63 @@ func TestHTTPLoop(t *testing.T) {
 	}
 }
 
+const nl = "\n"
+
+// TestUnansweredQuestions: a run where questions get errors instead of
+// answers never ends as a clean pass, and --resume asks them again.
+func TestUnansweredQuestions(t *testing.T) {
+	t.Chdir(t.TempDir())
+	ex, err := exampleagent.New(context.Background(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mode atomic.Value
+	mode.Store("all")
+	var n atomic.Int32
+	inner := ex.Handler("")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch mode.Load() {
+		case "all":
+			http.Error(w, "no", http.StatusUnauthorized)
+			return
+		case "some":
+			if n.Add(1)%3 == 0 {
+				http.Error(w, "no", http.StatusUnauthorized)
+				return
+			}
+		}
+		inner.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	cfg := "version: 1" + nl + "agent:" + nl + "  kind: http" + nl + "  url: " + srv.URL + "/ask" + nl + "  answer: $.answer.text" + nl + "sources: [auto]" + nl + "engine: {demo: {}}" + nl
+	if err := os.WriteFile("countermark.yaml", []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r := cm(t, "gen", "--max", "12"); r.code != 0 {
+		t.Fatalf("gen: %d %s", r.code, r.err)
+	}
+	r := cm(t, "run", "--gate", "0")
+	if r.code != ExitUnreachable || !strings.Contains(r.err, "didn't answer any question") || !strings.Contains(r.err, "countermark run --resume") {
+		t.Fatalf("nothing answered: %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	mode.Store("some")
+	r = cm(t, "run", "--gate", "0", "--json")
+	if r.code != ExitUnreachable || !strings.Contains(r.err, "questions weren't answered") {
+		t.Fatalf("some answered: %d\n%s", r.code, r.err)
+	}
+	var got struct {
+		GatePassed bool `json:"gate_passed"`
+		Counts     struct{ Errors int }
+	}
+	if err := json.Unmarshal([]byte(r.out), &got); err != nil || got.GatePassed || got.Counts.Errors == 0 {
+		t.Fatalf("json: %v %+v\n%s", err, got, r.out)
+	}
+	mode.Store("ok")
+	if r = cm(t, "run", "--resume", "--gate", "0"); r.code != 0 {
+		t.Fatalf("resume: %d\n%s\n%s", r.code, r.out, r.err)
+	}
+}
+
 func TestInitMCP(t *testing.T) {
 	t.Chdir(t.TempDir())
 	if r := cm(t, "init", "--yes", "--agent", "mcp", "--workspace", "./my-agent --stdio", "--engine", "demo"); r.code != 0 {
@@ -828,5 +956,23 @@ func TestDoctorShowsSlowStep(t *testing.T) {
 	}
 	if r := cm(t, "doctor", "--quiet"); strings.Contains(r.err, platform.AskingNote) {
 		t.Errorf("--quiet showed progress: %q", r.err)
+	}
+}
+
+// TestGaveUpFixes: the fix matches why retries ran out.
+func TestGaveUpFixes(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		want string
+	}{
+		{&run.GaveUpError{Last: errors.New("x"), TimedOut: true, Timeout: time.Minute}, "run: { timeout: 3m }"},
+		{&run.GaveUpError{Last: errors.New("x"), Status: 500}, "the agent is failing (HTTP 500)"},
+		{&run.GaveUpError{Last: errors.New("x"), Status: 429}, "run slower"},
+		{&run.GaveUpError{Last: errors.New("cut off")}, "check your network"},
+	} {
+		f := gaveUpFixes(c.err, "countermark run --resume")
+		if !strings.Contains(f[0].Text, c.want) {
+			t.Errorf("%v: got %+v", c.err, f)
+		}
 	}
 }

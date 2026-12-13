@@ -142,7 +142,15 @@ func openFoundry(ctx context.Context, cfg *config.Config) (*Conn, error) {
 	}
 	a := &foundryAgent{c: c, s: s}
 	conn := withData(data, "Microsoft Foundry agent",
-		func(ctx context.Context, _ []model.Test) (model.AgentClient, error) { return a, nil },
+		func(ctx context.Context, _ []model.Test) (model.AgentClient, error) {
+			// Sign in once, before the first question. Inside a question,
+			// the question's own time limit would cut the sign-in short,
+			// and each question would start a sign-in of its own.
+			if _, err := tokens.Token(ctx, entra.ScopeFoundry); err != nil {
+				return nil, err
+			}
+			return a, nil
+		},
 		func(ctx context.Context) []Check { return foundryDoctor(ctx, a, cred) })
 	conn.LeftBehind = func() string {
 		if c.KeepsAnswers() {
@@ -248,7 +256,9 @@ func foundryDoctor(ctx context.Context, a *foundryAgent, cred *entra.Credential)
 				c.Fix = "Ask an admin to consent to Countermark, or sign in through the Azure CLI: auth.method azure-cli"
 			}
 		}
-		signInNetCheck(&c, err)
+		if !signInNetCheck(&c, err) {
+			signInProblem(&c, err)
+		}
 		return append(out, c)
 	}
 	if cred != nil {

@@ -131,6 +131,7 @@ func firstString(e ast.Expr) string {
 // it doesn't create, change or delete anything in someone's platform, and
 // say why here.
 var allowed = []struct{ call, why string }{
+	{"internal/databricks/auth.go reachable GET /oidc/.well-known/oauth-authorization-server", "reads the workspace's public OAuth metadata, only to check the host answers before a browser sign-in opens"},
 	{"internal/databricks/auth.go postForm POST (no path)", "gets a sign-in token"},
 	{"internal/databricks/genie.go Client.Ask GET (no path)", "polls Genie for the answer to our question"},
 	{"internal/databricks/genie.go Client.Ask GET /attachments/", "reads the result of the query Genie ran"},

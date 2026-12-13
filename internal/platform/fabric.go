@@ -93,7 +93,12 @@ func fabricCredential(cfg *config.Config) (*entra.Credential, error) {
 	o.Prompt = func(msg string) { fmt.Fprintln(os.Stderr, msg) }
 	o.Consent = askConsent
 	o.DeviceCode = DeviceCode
-	return entra.New(o)
+	c, err := entra.New(o)
+	var se *entra.SettingError
+	if errors.As(err, &se) {
+		return nil, &config.Error{What: se.What, Fix: se.Fix}
+	}
+	return c, err
 }
 
 // DeviceCode makes Microsoft sign-in use a device code instead of the
@@ -180,6 +185,10 @@ func fabricSettings(cfg *config.Config) (fabric.Settings, []model.TruthSource, e
 			return s, nil, &config.Error{What: fmt.Sprintf("a Fabric agent can't use a %s source", src.Kind), Fix: "use auto, model:, tables: or file:"}
 		}
 	}
+	if s.Workspace == "" && cfg.Agent.DataOnly {
+		return s, nil, &config.Error{What: "engine.powerbi.workspace is missing",
+			Fix: "set it to the Fabric workspace that holds your semantic model, like powerbi: { workspace: Sales }, and name your sources, like - model: Sales Model"}
+	}
 	if s.Workspace == "" {
 		return s, nil, &config.Error{What: "agent.workspace is missing", Fix: "set it to the Fabric workspace name or ID"}
 	}
@@ -259,7 +268,9 @@ func fabricDoctor(ctx context.Context, s *fabric.Session, cred *entra.Credential
 				c.Why = "Your tenant doesn't allow the Countermark app yet: an admin has to consent to it, or it's blocked."
 				c.Fix = "Ask an admin to consent to Countermark, or sign in through the Azure CLI's app: set auth.client_id: " + entra.FallbackClientID
 			}
-			signInNetCheck(&c, err)
+			if !signInNetCheck(&c, err) {
+				signInProblem(&c, err)
+			}
 			add(c)
 			return out
 		}
@@ -343,6 +354,37 @@ func fabricDoctor(ctx context.Context, s *fabric.Session, cred *entra.Credential
 		add(Check{Name: n + " SQL endpoint answers", OK: true, Detail: fmt.Sprintf("%d tables", tc.Tables)})
 	}
 	return out
+}
+
+// signInProblem explains a sign-in Microsoft turned away because of the
+// account or the directory: a personal Microsoft account on the shared
+// endpoint, or an account that isn't in auth.tenant. It reports whether it
+// changed the check.
+func signInProblem(c *Check, err error) bool {
+	var te *entra.TimeoutError
+	var ae *entra.AuthError
+	var ne *entra.NetworkError
+	switch {
+	case entra.PersonalAccount(err):
+		c.Detail = "Microsoft turned away a personal Microsoft account"
+		c.Why = "Without auth.tenant, Countermark signs in where Microsoft takes only work or school accounts."
+		c.Fix = "Name your directory: " + entra.TenantFix + ". Or add tenant: <directory ID> under auth: in countermark.yaml. " + entra.TenantWhere
+	case entra.NotInTenant(err) && errors.As(err, &ae):
+		c.Detail = "your account isn't in the directory " + ae.Tenant
+		c.Why = "auth.tenant names a directory your account doesn't belong to."
+		c.Fix = "Set auth.tenant to the directory that holds your Azure subscription. " + entra.TenantWhere
+	case errors.As(err, &ne):
+		c.Code = "unreachable"
+		c.Fix = "Check your network or proxy, then run doctor again."
+	case errors.Is(err, entra.ErrCIUser):
+		c.Code = "config"
+		c.Fix = "In CI, sign in as an app: auth.method service-principal, env or azure-cli. See https://countermark.sh/docs/github-actions"
+	case errors.As(err, &te) && te.Shared:
+		c.Fix = signInFix("user") + " If Microsoft said only work or school accounts can sign in, name your directory: " + entra.TenantFix + ". " + entra.TenantWhere
+	default:
+		return false
+	}
+	return true
 }
 
 func signInFix(method string) string {

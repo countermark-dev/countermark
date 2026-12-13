@@ -192,6 +192,10 @@ func capital(s string) string {
 	if s == "" {
 		return s
 	}
+	// A setting name like auth.method or agent.url stays as it's written.
+	if w, _, _ := strings.Cut(s, " "); strings.Contains(w, ".") && !strings.HasSuffix(w, ".") {
+		return s
+	}
 	return strings.ToUpper(s[:1]) + s[1:]
 }
 
@@ -278,8 +282,8 @@ func fileProblem(err error) *ExitError {
 	}
 	return &ExitError{Code: ExitConfig, ErrCode: "file", Err: err, Problem: &ui.Problem{
 		What:  "Problem in " + fe.Path,
-		Why:   []string{capital(fe.Problem) + "."},
-		Fixes: []ui.Fix{{Label: "Fix", Text: capital(fe.Fix) + "."}},
+		Why:   []string{sentence(fe.Problem)},
+		Fixes: []ui.Fix{{Label: "Fix", Text: sentence(fe.Fix)}},
 	}}
 }
 
@@ -309,4 +313,10 @@ func (a *App) sources(ctx context.Context, cfg *config.Config, conn *platform.Co
 		Why:   []string{capital(err.Error())},
 		Fixes: []ui.Fix{{Label: "Fix", Text: "check every connection and permission:", Command: "countermark doctor"}},
 	}}
+}
+
+// sentence is s with a capital letter and one full stop at the end.
+func sentence(s string) string {
+	s = strings.TrimRight(strings.TrimSpace(s), ".")
+	return capital(s) + "."
 }

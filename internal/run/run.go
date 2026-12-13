@@ -27,6 +27,24 @@ func (e *RetryableError) Unwrap() error { return e.Err }
 // ErrGaveUp is returned when retries ran out.
 var ErrGaveUp = errors.New("gave up after retries")
 
+// GaveUpError says why retries ran out, so the fix can match: a timeout,
+// a rate limit, or an agent that keeps failing.
+type GaveUpError struct {
+	Last     error
+	TimedOut bool          // the last try ran past Timeout
+	Timeout  time.Duration // the per-question limit
+	Status   int           // the last HTTP status, if the agent sent one
+}
+
+func (e *GaveUpError) Error() string {
+	if e.TimedOut {
+		return fmt.Sprintf("%s: the agent didn't answer within %s", ErrGaveUp, e.Timeout)
+	}
+	return fmt.Sprintf("%s: %s", ErrGaveUp, e.Last)
+}
+
+func (e *GaveUpError) Unwrap() []error { return []error{ErrGaveUp, e.Last} }
+
 // Options control asking.
 type Options struct {
 	Concurrency int
@@ -163,6 +181,7 @@ feed:
 
 func askOne(ctx context.Context, agent model.AgentClient, t model.Test, opt Options, lim *limiter) (model.Result, int, error) {
 	var lastErr error
+	lastTimedOut, lastStatus := false, 0
 	retries := 0
 	for attempt := 0; attempt <= opt.Retries; attempt++ {
 		if err := lim.wait(ctx, opt.Sleep); err != nil {
@@ -191,7 +210,10 @@ func askOne(ctx context.Context, agent model.AgentClient, t model.Test, opt Opti
 			// Not worth retrying: record it against this test and move on.
 			return model.Result{TestID: t.ID, Question: t.Question, Verdict: model.Errored, Error: err.Error(), Duration: took}, retries, nil
 		}
-		lastErr = err
+		lastErr, lastTimedOut, lastStatus = err, expired, 0
+		if re != nil {
+			lastStatus = re.Status
+		}
 		if attempt == opt.Retries {
 			break
 		}
@@ -204,7 +226,7 @@ func askOne(ctx context.Context, agent model.AgentClient, t model.Test, opt Opti
 			return model.Result{}, retries, err
 		}
 	}
-	return model.Result{}, retries, fmt.Errorf("%w: %w", ErrGaveUp, lastErr)
+	return model.Result{}, retries, &GaveUpError{Last: lastErr, TimedOut: lastTimedOut, Timeout: opt.Timeout, Status: lastStatus}
 }
 
 func tolFor(t model.Test, def score.Tolerance) score.Tolerance {
