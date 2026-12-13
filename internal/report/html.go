@@ -22,7 +22,8 @@ var (
 const shownFailures = 5
 
 var page = template.Must(template.New("report").Funcs(template.FuncMap{
-	"sub": func(a, b int) int { return a - b },
+	"sub":   func(a, b int) int { return a - b },
+	"deref": func(b *bool) bool { return b != nil && *b },
 	"deltaText": func(d int) string {
 		switch {
 		case d > 0:

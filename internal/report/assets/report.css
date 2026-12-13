@@ -79,6 +79,12 @@ table.sym tr:last-child td{border-bottom:0}
 .v-pass{color:var(--green);font-weight:600}.v-fail{color:var(--red);font-weight:600}.v-unclear,.v-conflict{color:var(--amber);font-weight:600}.v-error,.v-not-run{color:var(--muted);font-weight:600}
 .empty{color:var(--muted);text-align:center}
 .foot{color:var(--muted);font-size:13px;margin-top:40px}
+.consistency{padding:22px;margin-top:22px}
+.cgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin:14px 0}
+.big .of{font-size:18px;color:var(--muted);letter-spacing:0}
+table.flips{margin-top:6px}
+.credit{font-size:12px;margin:6px 0 0}
+.credit a{color:var(--muted)}
 [hidden]{display:none!important}
 @media (max-width:900px){
   .two,.score,.fail .fb{grid-template-columns:minmax(0,1fr)}

@@ -19,6 +19,7 @@ type Input struct {
 	Previous *model.Run // the run before, for "since last run"; may be nil
 	Currency string     // currency symbol for money values, like "$"; may be empty
 	Sample   bool       // the run used sample data (countermark demo)
+	NoCredit bool       // leave out the "Tested with Countermark" link
 }
 
 // View is a run worked into the shape every format needs.
@@ -47,6 +48,31 @@ type View struct {
 	Failures  []Failure
 	Conflicts []string
 	Tests     []TestRow
+
+	// Repeat is how many times each question was asked; 1 for most runs.
+	Repeat int
+	// Consistency is set only when each question was asked more than once.
+	Consistency *Consistency
+	// Credit shows the "Tested with Countermark" link.
+	Credit bool
+}
+
+// Consistency says how often questions asked more than once got the same
+// answer.
+type Consistency struct {
+	Repeat     int // times each question was asked
+	Asked      int // questions in the score that got an answer
+	RightEvery int // questions right in every run
+	Flipped    int // questions whose runs gave different answers
+	FlipRate   int // Flipped as a percent of Asked
+	Same       int // 100 minus FlipRate
+	Flips      []Flip
+}
+
+// Flip is a question whose runs gave different answers.
+type Flip struct {
+	ID, Question string
+	Answers      []string // each run's answer, in order
 }
 
 // Since compares this run with the one before.
@@ -94,6 +120,8 @@ type Failure struct {
 	Cause         string
 	Why, Fix      string
 	Prompt        string
+	// Runs is each run's answer when the question was asked more than once.
+	Runs []string
 }
 
 // TestRow is one line in the full test list.
@@ -106,6 +134,10 @@ type TestRow struct {
 	Said         string
 	Right        string
 	Note         string
+	// Runs is each run's answer when the question was asked more than once.
+	Runs []string
+	// Agreed is set with Runs: whether every run gave the same answer.
+	Agreed *bool
 }
 
 // Build works a run into a View.
@@ -114,7 +146,7 @@ func Build(in Input) View {
 	v := View{
 		Agent: r.Agent.Name, Version: r.Version, StartedAt: r.StartedAt, Duration: r.Duration, Sample: in.Sample,
 		Score: r.Score, Gate: r.Gate, GatePass: (r.Gate == 0 || r.Score >= r.Gate) && r.Counts.Errors == 0, Counts: r.Counts,
-		Scored: r.Counts.Scored(), Tolerance: r.Tolerance,
+		Scored: r.Counts.Scored(), Tolerance: r.Tolerance, Repeat: max(r.Repeat, 1), Credit: !in.NoCredit,
 	}
 	var hs []string
 	for _, g := range r.Headline {
@@ -191,6 +223,15 @@ func Build(in Input) View {
 
 	v.Conflicts = conflicts(r.Tests, in.Currency)
 
+	if c := score.ConsistencyOf(r.Repeat, r.Tests, r.Results, r.Headline); c != nil {
+		v.Consistency = &Consistency{Repeat: c.Repeat, Asked: c.Asked, RightEvery: c.RightEvery,
+			Flipped: c.Flipped, FlipRate: c.FlipRate, Same: c.Same}
+		for _, id := range c.FlipIDs {
+			t := tests[id]
+			v.Consistency.Flips = append(v.Consistency.Flips, Flip{ID: id, Question: t.Question, Answers: RunsSaid(results[id], t.Unit, in.Currency)})
+		}
+	}
+
 	for _, t := range r.Tests {
 		row := TestRow{ID: t.ID, Question: t.Question, Grade: string(t.Grade), Source: gen.Describe(t.Source),
 			InScore: score.InScore(t, r.Headline), Right: model.FormatAnswer(t.Expected, t.Unit, in.Currency)}
@@ -205,6 +246,11 @@ func Build(in Input) View {
 		default:
 			row.Verdict = string(res.Verdict)
 			row.Said = said(res, t.Unit, in.Currency)
+			if r.Repeat > 1 && len(res.Attempts) > 0 {
+				row.Runs = RunsSaid(res, t.Unit, in.Currency)
+				agreed := res.Answers <= 1
+				row.Agreed = &agreed
+			}
 			switch res.Verdict {
 			case model.Fail:
 				row.Note = causeOf(res).Label()
@@ -243,6 +289,27 @@ func unclearNote(r model.Result) string {
 		return "empty reply"
 	}
 	return "no clear number in reply"
+}
+
+// RunsSaid is each attempt's answer, in order, for a question asked more
+// than once.
+func RunsSaid(r model.Result, u model.Unit, currency string) []string {
+	out := make([]string, 0, len(r.Attempts))
+	for _, a := range r.Attempts {
+		switch {
+		case a.Verdict == model.Errored:
+			out = append(out, "no answer")
+		case a.GotText != "":
+			out = append(out, a.GotText)
+		case a.Got.Num != nil || len(a.Got.List) > 0:
+			out = append(out, model.FormatAnswer(a.Got, u, currency))
+		case a.Reply == "":
+			out = append(out, "empty reply")
+		default:
+			out = append(out, "no clear number")
+		}
+	}
+	return out
 }
 
 // said is what the agent answered, as it wrote it when possible.
@@ -309,6 +376,9 @@ func failure(t model.Test, res model.Result, g score.Group, tol score.Tolerance,
 		f.OffBy = fmt.Sprintf("Allowed: %s.", tol.String())
 	} else {
 		f.OffBy = "Names and order must match."
+	}
+	if len(res.Attempts) > 1 {
+		f.Runs = RunsSaid(res, t.Unit, currency)
 	}
 	f.Prompt = fixPrompt(t, res, c, len(g.TestIDs)-1, f)
 	return f
@@ -409,6 +479,9 @@ func fixPrompt(t model.Test, res model.Result, c score.Cause, others int, f Fail
 		fmt.Fprintf(&b, " from %s", f.SourceLabel)
 	}
 	b.WriteString(".")
+	if c.Key == score.CauseFlip && len(f.Runs) > 1 {
+		fmt.Fprintf(&b, " Asked %d times, it answered %s.", len(f.Runs), strings.Join(f.Runs, ", then "))
+	}
 	if h := highlighted(f.AgentQuery); h != "" {
 		fmt.Fprintf(&b, " The agent's query used %s instead.", h)
 	}
@@ -418,7 +491,11 @@ func fixPrompt(t model.Test, res model.Result, c score.Cause, others int, f Fail
 	case others > 1:
 		fmt.Fprintf(&b, " %d other questions fail the same way.", others)
 	}
-	fmt.Fprintf(&b, " Update the agent's instructions so %s, then run `countermark run --only failed`.", instruction(c))
+	again := "countermark run --only failed"
+	if len(res.Attempts) > 1 {
+		again += fmt.Sprintf(" --repeat %d", len(res.Attempts))
+	}
+	fmt.Fprintf(&b, " Update the agent's instructions so %s, then run `%s`.", instruction(c), again)
 	return b.String()
 }
 
@@ -448,6 +525,8 @@ func instruction(c score.Cause) string {
 		return "it gives exact numbers, not rounded ones"
 	case score.CauseNoAnswer:
 		return "it says which data it's missing when it can't work out an answer"
+	case score.CauseFlip:
+		return "it says exactly which measure, filters and period to use for this question, so it gives the same answer every time"
 	default:
 		return "it answers this kind of question with the right measure and filters"
 	}
