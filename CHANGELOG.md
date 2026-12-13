@@ -23,6 +23,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - With `--repeat`, the progress bar counts single answers, so it moves with every answer instead of waiting for each question's last one. In plain mode (CI, or output that isn't a terminal), `run` prints a progress line every 30 seconds, so a long run never looks stuck.
 - Fabric's write permissions are asked for only by `init`, `gen` and `doctor`, in a terminal, after saying in plain words that Fabric requires them even to read and that Countermark never writes. Both are asked for in one sign-in, and a no lasts for the rest of the command. `run` never asks: it asks the agent without the definition when the permission wasn't granted. Without a terminal, they aren't asked for, where before Countermark went ahead and opened a second sign-in.
 - Countermark's Fabric client refuses any request that isn't a read before it's sent: only GET, and POST to getDefinition and executeQueries.
+- For a Fabric data agent, "Why it failed" says the fix goes in the data agent's instructions and that the agent must be published after the change, and the fix prompt says the same. The fix for "Answered for a different period" now also says to tell the agent that today is the current date.
 
 ### Fixed
 
@@ -31,10 +32,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - With `auth.method: user` and several saved Microsoft sign-ins, Countermark could reuse an account from another directory without saying so. It now picks the saved account whose home is `auth.tenant`, or, when `auth.tenant` is a domain, whose name is in that domain. A guest from another directory who signed in there before is still reused, with a line naming the account and how to sign in as someone else. Accounts from other directories are never used without asking.
 - `doctor` says who you're signed in as. When the workspace isn't found, the error names the signed-in account and says to run `countermark auth signout` if it's the wrong one.
 - Reading a Fabric definition that comes back as a long-running operation failed with 403 InsufficientScopes for people who signed in with `auth.method: user`, even after allowing Item.ReadWrite.All. The operation was checked with the default permissions instead of the ones the read asked for. `doctor` now says when the sign-in lacks the permission, instead of blaming the Contributor role.
-
-### Changed
-
-- For a Fabric data agent, "Why it failed" says the fix goes in the data agent's instructions and that the agent must be published after the change, and the fix prompt says the same. The fix for "Answered for a different period" now also says to tell the agent that today is the current date.
 
 ## [0.1.1] - 2026-12-13
 
