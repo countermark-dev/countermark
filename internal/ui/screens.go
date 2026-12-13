@@ -38,7 +38,7 @@ func Help(w io.Writer, m Mode, version string) {
 		{"countermark diff", "Compare two runs"},
 	})
 	p.Line("%s", m.Bold("Other"))
-	p.Line("  %s", "telemetry · self-update · version")
+	p.Line("  %s", "auth signout · telemetry · self-update · version")
 	p.Blank()
 	p.Line("%s Docs %s   %s", m.Arrow(), m.Blue("countermark.sh/docs"), m.Grey("Help on one command: countermark run --help"))
 	p.Blank()

@@ -14,6 +14,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `diff` works across repeated runs: it shows every run's answer for newly broken questions, the flip rate before and after, and the questions that now give different answers.
 - The JSON report adds `repeat`, `consistency` (with `max_flip_rate` and `passed` when `--min-consistency` is set), and `runs` and `agreed` for each test, only when each question was asked more than once.
 - A small "Tested with Countermark" link to countermark.sh at the bottom of the HTML report, the Markdown report and the pull request comment. Turn it off with `report.credit: false`. The JSON report's `credit` field says whether it's on.
+- `countermark auth signout` forgets the Microsoft and Databricks sign-ins Countermark saved, so the next command asks who to sign in as.
+
+### Fixed
+
+- With `auth.method: user` and several saved Microsoft sign-ins, Countermark could reuse an account from another directory without saying so. It now picks the saved account whose home is `auth.tenant`, or, when `auth.tenant` is a domain, whose name is in that domain. A guest from another directory who signed in there before is still reused, with a line naming the account and how to sign in as someone else. Accounts from other directories are never used without asking.
+- `doctor` says who you're signed in as. When the workspace isn't found, the error names the signed-in account and says to run `countermark auth signout` if it's the wrong one.
 
 ## [0.1.1] - 2026-12-13
 

@@ -262,7 +262,7 @@ func foundryDoctor(ctx context.Context, a *foundryAgent, cred *entra.Credential)
 		return append(out, c)
 	}
 	if cred != nil {
-		add(Check{Name: "Signed in to Microsoft Entra ID", OK: true, Detail: "auth.method " + cred.Method()})
+		add(Check{Name: "Signed in to Microsoft Entra ID", OK: true, Detail: signedInDetail(cred)})
 	} else {
 		add(Check{Name: "Signed in to Microsoft Entra ID", OK: true})
 	}

@@ -274,7 +274,7 @@ func fabricDoctor(ctx context.Context, s *fabric.Session, cred *entra.Credential
 			add(c)
 			return out
 		}
-		add(Check{Name: "Signed in to Microsoft Entra ID", OK: true, Detail: "auth.method " + cred.Method()})
+		add(Check{Name: "Signed in to Microsoft Entra ID", OK: true, Detail: signedInDetail(cred)})
 		if cred.Method() == "user" {
 			if saved, d := cred.CacheStatus(); saved {
 				add(Check{Name: "Sign-in saved", OK: true, Detail: d})
@@ -286,7 +286,11 @@ func fabricDoctor(ctx context.Context, s *fabric.Session, cred *entra.Credential
 	}
 	w, err := s.Workspace(ctx)
 	if err != nil {
-		add(apiCheck("Workspace found", err, "Check agent.workspace. You need at least the Viewer role in it."))
+		fix := "Check agent.workspace. You need at least the Viewer role in it."
+		if cred != nil && cred.Method() == "user" {
+			fix += " If you signed in as the wrong account, run: " + entra.SignOutCommand
+		}
+		add(apiCheck("Workspace found", err, fix))
 		return out
 	}
 	add(Check{Name: "Workspace found", OK: true, Detail: w.DisplayName})
@@ -396,7 +400,16 @@ func signInFix(method string) string {
 	case "azure-cli":
 		return "Sign in first: az login"
 	}
-	return "Run the command again and finish signing in. On a machine with no browser, add --device-code."
+	return "Run the command again and finish signing in. On a machine with no browser, add --device-code. To sign in as someone else, run: " + entra.SignOutCommand
+}
+
+// signedInDetail says how, and as whom, doctor signed in.
+func signedInDetail(cred *entra.Credential) string {
+	d := "auth.method " + cred.Method()
+	if a := cred.Account(); a != "" {
+		d += ", signed in as " + a
+	}
+	return d
 }
 
 func apiCheck(name string, err error, fix string) Check {
