@@ -93,7 +93,7 @@ func TestGenSteps(t *testing.T) {
 
 func TestRunLive(t *testing.T) {
 	forModes(t, "06-run-live", func(w *bytes.Buffer, m Mode) {
-		v := NewRunView(w, m, "SalesAgent", 6, 4, false)
+		v := NewRunView(w, m, "SalesAgent", 6, 4, 1, false)
 		start := time.Date(2027, 1, 12, 9, 14, 0, 0, time.UTC)
 		v.start = start
 		v.now = func() time.Time { return start.Add(3 * time.Second) }
@@ -205,8 +205,8 @@ func TestDoctorShowsWhyAndFix(t *testing.T) {
 func TestRunLiveBeforeFirstAnswer(t *testing.T) {
 	var b syncBuffer
 	m := Mode{Animate: true, Width: 80}
-	v := &RunView{p: Printer{&b, m}, total: 6, conc: 4, start: time.Now(), now: time.Now, agent: "SalesAgent"}
-	v.tick(5 * time.Millisecond)
+	v := &RunView{p: Printer{&b, m}, total: 6, conc: 4, start: time.Now(), now: time.Now, agent: "SalesAgent", repeat: 1}
+	v.tick(5*time.Millisecond, v.draw)
 	deadline := time.Now().Add(2 * time.Second)
 	for !strings.Contains(b.String(), FirstAnswerNote) && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
@@ -281,4 +281,64 @@ func TestDiffRepeat(t *testing.T) {
 			Unchanged: 163, FlipFrom: &from, FlipTo: &to,
 			Flipping: []DiffFlip{{"Revenue for Bikes in 2025?", "$4.2M · $3.9M · $4.2M"}}})
 	})
+}
+
+func TestRunLiveRepeat(t *testing.T) {
+	forModes(t, "06-run-live-repeat", func(w *bytes.Buffer, m Mode) {
+		v := NewRunView(w, m, "Sales Agent", 40, 4, 3, false)
+		start := time.Date(2027, 1, 12, 9, 14, 0, 0, time.UTC)
+		v.start = start
+		v.now = func() time.Time { return start.Add(2 * time.Minute) }
+		// Four questions are under way: answers move the count before any
+		// question has all three.
+		for i := 0; i < 6; i++ {
+			v.Answered()
+		}
+		v.now = func() time.Time { return start.Add(4 * time.Minute) }
+		v.Answered()
+		v.Add(Latest{Verdict: "pass", Question: "Orders from Canada last month", Got: "1,204"})
+		v.now = func() time.Time { return start.Add(31*time.Minute + 5*time.Second) }
+		v.Finish()
+	})
+}
+
+// TestPlainProgress: in plain mode a long run prints a progress line every
+// PlainEvery, so CI logs never go quiet for long.
+func TestPlainProgress(t *testing.T) {
+	old := PlainEvery
+	PlainEvery = 20 * time.Millisecond
+	defer func() { PlainEvery = old }()
+	var mu sync.Mutex
+	var b bytes.Buffer
+	w := lockedWriter{&mu, &b}
+	v := NewRunView(w, Plain, "Sales Agent", 40, 4, 3, false)
+	v.Answered()
+	v.Answered()
+	time.Sleep(120 * time.Millisecond)
+	v.Finish()
+	mu.Lock()
+	out := b.String()
+	mu.Unlock()
+	if !strings.Contains(out, "[....] asking 40 questions, 3 times each.") || !strings.Contains(out, "[....] 2 of 120 answers in, 0 of 40 questions done") {
+		t.Fatalf("plain progress:\n%s", out)
+	}
+	var once bytes.Buffer
+	v = NewRunView(&once, Plain, "Sales Agent", 10, 4, 1, false)
+	v.Add(Latest{Verdict: "pass"})
+	time.Sleep(60 * time.Millisecond)
+	v.Finish()
+	if !strings.Contains(once.String(), "[....] 1 of 10 questions answered") {
+		t.Fatalf("plain progress, asked once:\n%s", once.String())
+	}
+}
+
+type lockedWriter struct {
+	mu *sync.Mutex
+	b  *bytes.Buffer
+}
+
+func (l lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
 }
