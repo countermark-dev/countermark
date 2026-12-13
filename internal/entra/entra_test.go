@@ -138,6 +138,8 @@ type fakeEntra struct {
 	verifier atomic.Value
 	// fail, when set, is the error_description of a refused sign-in.
 	fail atomic.Value
+	// scope is the scope of the last device code sign-in.
+	scope atomic.Value
 	// home, when set, is the signed-in person's home directory, for a guest.
 	home atomic.Value
 }
@@ -161,6 +163,8 @@ func newFakeEntraIn(t *testing.T, tenant string) *fakeEntra {
 	})
 	mux.HandleFunc("/"+tenant+"/oauth2/v2.0/devicecode", func(w http.ResponseWriter, r *http.Request) {
 		f.deviceN.Add(1)
+		_ = r.ParseForm()
+		f.scope.Store(r.Form.Get("scope"))
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"user_code": "ABCD1234", "device_code": "dc-1", "verification_uri": "https://microsoft.com/devicelogin",
 			"expires_in": 900, "interval": 1,
@@ -313,9 +317,22 @@ func TestWriteScopeAsksFirst(t *testing.T) {
 	if _, err := c.Token(ctx, ScopeAgentDefinition); !errors.Is(err, ErrConsentDeclined) || len(asked) != 1 {
 		t.Fatalf("declined: %v, asked %v", err, asked)
 	}
+	// A no stays a no for the rest of the run: the other write scope isn't asked.
+	if _, err := c.Token(ctx, ScopeModelDefinition); !errors.Is(err, ErrConsentDeclined) || len(asked) != 1 {
+		t.Fatalf("second scope after a no: %v, asked %v", err, asked)
+	}
+	// The next run asks again. A yes signs in once for both write scopes.
 	decline = false
+	c, _ = New(opts)
+	devices := f.deviceN.Load()
 	if _, err := c.Token(ctx, ScopeModelDefinition); err != nil || len(asked) != 2 {
 		t.Fatalf("agreed: %v, asked %v", err, asked)
+	}
+	if got, _ := f.scope.Load().(string); !strings.Contains(got, ScopeAgentDefinition) || !strings.Contains(got, ScopeModelDefinition) {
+		t.Fatalf("one sign-in asked for %q", got)
+	}
+	if _, err := c.Token(ctx, ScopeAgentDefinition); err != nil || len(asked) != 2 || f.deviceN.Load() != devices+1 {
+		t.Fatalf("other write scope: %v, asked %v, %d sign-ins", err, asked, f.deviceN.Load()-devices)
 	}
 	// Service principals use .default for write scopes and are never asked.
 	sp, _ := New(Options{Method: "service-principal", TenantID: "t", ClientID: "c", ClientSecret: "s"})
