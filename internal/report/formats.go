@@ -11,8 +11,8 @@ import (
 	"github.com/countermark-dev/countermark/internal/model"
 )
 
-// CreditURL is where the "Tested with Countermark" link goes.
-const CreditURL = "https://countermark.sh"
+// SiteURL is where the "Tested with Countermark" link goes.
+const SiteURL = "https://countermark.sh"
 
 // Format is a report format name.
 type Format string
@@ -275,7 +275,7 @@ func MarkdownText(v View) string {
 		fmt.Fprintf(&b, "Kept out of the score: %s.\n", strings.Join(kept, ", "))
 	}
 	if v.Credit {
-		b.WriteString("\n<sub>Tested with [Countermark](" + CreditURL + ")</sub>\n")
+		b.WriteString("\n<sub>Tested with [Countermark](" + SiteURL + ")</sub>\n")
 	}
 	return b.String()
 }
