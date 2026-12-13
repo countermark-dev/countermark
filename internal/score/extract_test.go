@@ -13,6 +13,13 @@ type extractCase struct {
 }
 
 var extractCases = []extractCase{
+	// IDs hold digits, not answers. A Fabric data agent with no access said this.
+	{"Please grant access to artifact **63acb575-33f9-47b8-b441-104dc2eb0145**.", nil, false, ""},
+	{"Grant access to artifact `63acb575-33f9-47b8-b441-104dc2eb0145` and I'll calculate it.", nil, false, ""},
+	{"Model 63acb575 has $1,234 in revenue", []float64{1234}, false, "$"},
+	{"commit 8ee2955dfdf2 gave 42", []float64{42}, false, ""},
+	{"Revenue was 12345678 dollars", []float64{12345678}, false, ""},
+	{"4.8bn in sales", []float64{4.8e9}, false, ""},
 	// Plain numbers and thousand separators.
 	{"4812336.52", []float64{4812336.52}, false, ""},
 	{"4,812,336.52", []float64{4812336.52}, false, ""},

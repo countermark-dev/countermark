@@ -15,6 +15,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The JSON report adds `repeat`, `consistency` (with `max_flip_rate` and `passed` when `--min-consistency` is set), and `runs` and `agreed` for each test, only when each question was asked more than once.
 - A small "Tested with Countermark" link to countermark.sh at the bottom of the HTML report, the Markdown report and the pull request comment. Turn it off with `report.credit: false`. The JSON report's `credit` field says whether it's on.
 
+### Fixed
+
+- A reply that names an ID, like "Please grant access to artifact 63acb575-33f9-...", was scored as the answer 63. A GUID, or a run of 8 or more hex characters with a letter in it, is now read as an ID, not a number.
+
 ## [0.1.1] - 2026-12-13
 
 ### Added
