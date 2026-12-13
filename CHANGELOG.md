@@ -14,6 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `diff` works across repeated runs: it shows every run's answer for newly broken questions, the flip rate before and after, and the questions that now give different answers.
 - The JSON report adds `repeat`, `consistency` (with `max_flip_rate` and `passed` when `--min-consistency` is set), and `runs` and `agreed` for each test, only when each question was asked more than once.
 - A small "Tested with Countermark" link to countermark.sh at the bottom of the HTML report, the Markdown report and the pull request comment. Turn it off with `report.credit: false`. The JSON report's `credit` field says whether it's on.
+- A new cause, "Agent can't access the data", for a reply like "I don't have access to the required sales-data artifact. Please grant access to artifact ...". The question counts as not answered, not as a wrong or unclear answer, so it's left out of the score and the run ends unfinished (exit 3), naming the cause and the fix: give the account or service principal the agent runs as access to the data it uses.
 
 ## [0.1.1] - 2026-12-13
 

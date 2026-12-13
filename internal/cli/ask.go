@@ -220,6 +220,28 @@ func unansweredProblem(j askJob, errs []model.Result, asked int) *ExitError {
 	} else {
 		why = append(why, "The score leaves them out, so this run doesn't count as finished.")
 	}
+	noAccess := 0
+	for _, e := range errs {
+		if e.Cause == score.CauseNoAccess {
+			noAccess++
+		}
+	}
+	if noAccess > 0 {
+		// The agent's own identity can't reach its data: a permission to
+		// grant, not an answer to score.
+		c := score.Cause{Key: score.CauseNoAccess}
+		what = fmt.Sprintf("%s: %d of %d questions", c.Long(), noAccess, asked)
+		for _, e := range errs {
+			if e.Cause == score.CauseNoAccess {
+				why = []string{capital(strings.TrimSuffix(e.Error, ".")) + "."}
+				break
+			}
+		}
+		why = append(why, "These questions aren't scored, so this run doesn't count as finished.")
+		return &ExitError{Code: ExitUnreachable, ErrCode: "no-access", Problem: &ui.Problem{
+			What: what, Why: why,
+			Fixes: []ui.Fix{{Label: "Fix", Text: capital(strings.TrimSuffix(score.NoAccessFix, ".")) + ", then:", Command: j.ResumeHint}}}}
+	}
 	return &ExitError{Code: ExitUnreachable, ErrCode: "unanswered", Problem: &ui.Problem{
 		What: what, Why: why,
 		Fixes: []ui.Fix{{Label: "Fix", Text: "check every connection and permission:", Command: "countermark doctor"},
