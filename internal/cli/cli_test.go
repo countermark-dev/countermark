@@ -257,6 +257,52 @@ func TestInitFlags(t *testing.T) {
 	}
 }
 
+// TestInitTenant: --tenant, or COUNTERMARK_TENANT, writes auth.tenant, so a
+// personal Microsoft account can sign in.
+func TestInitTenant(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("FOUNDRY_PROJECT_ENDPOINT", "")
+	ep := "https://r.services.ai.azure.com/api/projects/p"
+	r := cm(t, "--quiet", "init", "--yes", "--agent", "foundry:SalesAssistant", "--endpoint", ep, "--engine", "demo", "--tenant", "11111111-2222-3333-4444-555555555555")
+	if r.code != 0 {
+		t.Fatalf("init --tenant: %d %s", r.code, r.err)
+	}
+	b, _ := os.ReadFile("countermark.yaml")
+	if !strings.Contains(string(b), "tenant: 11111111-2222-3333-4444-555555555555") {
+		t.Errorf("auth.tenant not written:\n%s", b)
+	}
+	os.Remove("countermark.yaml")
+	var out, errb bytes.Buffer
+	plain := ui.Plain
+	a := &App{Build: Build{Version: "0.1.0-test"}, Out: &out, Err: &errb, Mode: &plain, CacheDir: t.TempDir(), Quiet: true,
+		Getenv: func(k string) string {
+			if k == "COUNTERMARK_TENANT" {
+				return "contoso.onmicrosoft.com"
+			}
+			return ""
+		}}
+	if code := a.Run([]string{"init", "--yes", "--agent", "foundry:SalesAssistant", "--endpoint", ep, "--engine", "demo"}); code != 0 {
+		t.Fatalf("init with COUNTERMARK_TENANT: %d %s", code, errb.String())
+	}
+	b, _ = os.ReadFile("countermark.yaml")
+	if !strings.Contains(string(b), "tenant: contoso.onmicrosoft.com") {
+		t.Errorf("COUNTERMARK_TENANT not written:\n%s", b)
+	}
+	os.Remove("countermark.yaml")
+	for _, args := range [][]string{
+		{"--agent", "foundry:SalesAssistant", "--endpoint", ep, "--tenant", "organizations"},
+		{"--agent", "foundry:SalesAssistant", "--endpoint", ep, "--tenant", "https://login.microsoftonline.com/x"},
+		{"--agent", "demo", "--tenant", "contoso.onmicrosoft.com"},
+	} {
+		if r := cm(t, append([]string{"init", "--yes"}, args...)...); r.code != ExitConfig || !strings.Contains(r.err, "--tenant") {
+			t.Errorf("%q: %d %s", args, r.code, r.err)
+		}
+	}
+	if _, err := os.Stat("countermark.yaml"); err == nil {
+		t.Error("a bad --tenant still wrote countermark.yaml")
+	}
+}
+
 func TestWizard(t *testing.T) {
 	w := newWizard("", "", "")
 	keys := []string{"down", "enter"}

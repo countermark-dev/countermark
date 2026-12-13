@@ -6,7 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- `countermark init --tenant <directory ID>` (or `COUNTERMARK_TENANT`) writes `auth.tenant`, so a personal Microsoft account (outlook.com, hotmail.com) can sign in to Foundry and Fabric.
+
+### Fixed
+
+- Signing in with a personal Microsoft account failed with no explanation. Microsoft takes only work or school accounts unless you name your directory. The sign-in prompt, the error and `doctor` now say so, with the exact fix and where to find your directory ID.
 
 ## [0.1.0] - 2026-12-12
 

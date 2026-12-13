@@ -423,3 +423,37 @@ func TestFoundryDroppedConnectionNotRepeatedForWritingTools(t *testing.T) {
 		t.Errorf("--debug shows no raw error: %s", s)
 	}
 }
+
+type refusedTokens struct{ err error }
+
+func (r refusedTokens) Token(context.Context, string) (string, error) { return "", r.err }
+
+// TestFoundryDoctorPersonalAccount: doctor names the fix when Microsoft
+// turns away a personal account, and when sign-in times out on the shared
+// endpoint.
+func TestFoundryDoctorPersonalAccount(t *testing.T) {
+	f := fakeFoundry(t)
+	ctx := context.Background()
+	refusal := errors.New("AADSTS500200: User account 'person@outlook.com' is a personal Microsoft account.")
+	for name, err := range map[string]error{
+		"refused":   &entra.AuthError{Method: "user", Tenant: entra.SharedTenant, Err: refusal},
+		"timed out": &entra.TimeoutError{After: 10 * time.Minute, Shared: true},
+	} {
+		FoundryEnv.Tokens = refusedTokens{err}
+		c := checkNamed(foundryConn(t, f, "  name: SalesAgent\n").Doctor(ctx), "Signed in to Microsoft Entra ID")
+		if c == nil || c.OK || c.Code != "auth" || !strings.Contains(c.Fix, entra.TenantFix) || !strings.Contains(c.Fix, "Tenant ID") {
+			t.Errorf("%s: %+v", name, c)
+		}
+	}
+	FoundryEnv.Tokens = refusedTokens{&entra.AuthError{Method: "user", Tenant: "tid1",
+		Err: errors.New("AADSTS50020: User account 'person@outlook.com' from identity provider 'live.com' does not exist in tenant 'Contoso'.")}}
+	c := checkNamed(foundryConn(t, f, "  name: SalesAgent\n").Doctor(ctx), "Signed in to Microsoft Entra ID")
+	if c == nil || c.OK || !strings.Contains(c.Detail, "isn't in the directory tid1") || strings.Contains(c.Fix, "--tenant") {
+		t.Errorf("not in tenant: %+v", c)
+	}
+	FoundryEnv.Tokens = refusedTokens{&entra.TimeoutError{After: 10 * time.Minute}}
+	c = checkNamed(foundryConn(t, f, "  name: SalesAgent\n").Doctor(ctx), "Signed in to Microsoft Entra ID")
+	if c == nil || strings.Contains(c.Fix, "--tenant") {
+		t.Errorf("timeout with a tenant named: %+v", c)
+	}
+}

@@ -17,12 +17,24 @@ import (
 const DefaultSignInTimeout = 10 * time.Minute
 
 // TimeoutError is a sign-in the person didn't finish in time.
-type TimeoutError struct{ After time.Duration }
+type TimeoutError struct {
+	After time.Duration
+	// Shared is true when the sign-in was on SharedTenant, where a personal
+	// Microsoft account is turned away and the person may have given up.
+	Shared bool
+}
 
 func (e *TimeoutError) Error() string {
 	n := Duration(e.After)
-	return fmt.Sprintf("Sign-in timed out after %s. Run the command again and finish signing in within %s.", n, n)
+	msg := fmt.Sprintf("Sign-in timed out after %s. Run the command again and finish signing in within %s.", n, n)
+	if e.Shared {
+		msg += " If Microsoft said only work or school accounts can sign in, you used a personal Microsoft account: run " + TenantFix + ". " + TenantWhere
+	}
+	return msg
 }
+
+// personalHint is shown with the sign-in link on the shared endpoint.
+const personalHint = "Personal Microsoft account (outlook.com, hotmail.com)? Microsoft takes only work or school accounts here. Press Ctrl+C and run: " + TenantFix
 
 // Duration says a sign-in time limit in words: "10 minutes", "1 minute", "30 seconds".
 func Duration(d time.Duration) string {
@@ -89,6 +101,7 @@ func (u *userCred) browserSignIn(ctx context.Context, scopes []string) (public.A
 		}
 		opened = true
 		u.prompt(fmt.Sprintf("Opening your browser to sign in to Microsoft. Finish within %s. If it doesn't open, go to:\n  %s", Duration(u.timeout), url))
+		u.hint()
 		return nil
 	}
 	opts := []public.AcquireInteractiveOption{public.WithRedirectURI("http://localhost"), public.WithOpenURL(open)}
@@ -111,7 +124,15 @@ func (u *userCred) deviceSignIn(ctx context.Context, scopes []string) (public.Au
 	} else {
 		u.prompt(fmt.Sprintf("%s Finish within %s.", res.Message, Duration(u.timeout)))
 	}
+	u.hint()
 	return dc.AuthenticationResult(ctx)
+}
+
+// hint says what to do with a personal account, on the shared endpoint only.
+func (u *userCred) hint() {
+	if u.tenant == SharedTenant {
+		u.prompt(personalHint)
+	}
 }
 
 // interactive signs a person in: in the browser when it can, else with a
@@ -121,7 +142,7 @@ func (u *userCred) interactive(parent context.Context, scopes []string) (public.
 	defer cancel()
 	r, err := u.signIn(ctx, scopes)
 	if err != nil && parent.Err() == nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return r, &TimeoutError{After: u.timeout}
+		return r, &TimeoutError{After: u.timeout, Shared: u.tenant == SharedTenant}
 	}
 	return r, err
 }

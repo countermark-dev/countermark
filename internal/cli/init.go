@@ -13,6 +13,7 @@ import (
 
 	"github.com/countermark-dev/countermark/internal/config"
 	"github.com/countermark-dev/countermark/internal/databricks"
+	"github.com/countermark-dev/countermark/internal/entra"
 	"github.com/countermark-dev/countermark/internal/fabric"
 	"github.com/countermark-dev/countermark/internal/gen"
 	"github.com/countermark-dev/countermark/internal/ui"
@@ -31,7 +32,7 @@ var agentChoices = []struct{ Kind, Label, Location string }{
 }
 
 func (a *App) initCmd() *cobra.Command {
-	var kind, name, location, auth, engine, endpoint string
+	var kind, name, location, auth, engine, endpoint, tenant string
 	var sources []string
 	var yes, force, noDiscovery bool
 	var measures []string
@@ -83,6 +84,15 @@ func (a *App) initCmd() *cobra.Command {
 				}
 				location = endpoint
 				cfg.Agent.Workspace = endpoint
+			}
+			if tenant == "" {
+				tenant = strings.TrimSpace(a.Getenv("COUNTERMARK_TENANT"))
+			}
+			if tenant != "" {
+				if pr := tenantProblem(kind, tenant); pr != nil {
+					return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: pr}
+				}
+				cfg.Auth.Settings = map[string]any{"tenant": tenant}
 			}
 			ownAgent(cfg, location)
 			if engine != "" {
@@ -138,12 +148,36 @@ func (a *App) initCmd() *cobra.Command {
 	f.StringSliceVar(&sources, "source", nil, "a source of truth: auto, model, examples, tables or file=PATH (repeat it)")
 	f.StringVar(&endpoint, "endpoint", "", "Foundry: the project endpoint, https://<resource>.services.ai.azure.com/api/projects/<project>")
 	f.StringVar(&engine, "engine", "", "for an agent you built: where right answers come from: powerbi, databricks, snowflake or demo")
+	f.StringVar(&tenant, "tenant", "", "Microsoft sign-in: your directory (tenant) ID, needed for a personal Microsoft account. Or set COUNTERMARK_TENANT")
 	f.StringVar(&auth, "auth", "user", "user, service-principal, keypair, token, oauth, env, azure-cli or databricks-cli")
 	f.BoolVar(&yes, "yes", false, "ask nothing; use the flags")
 	f.BoolVar(&force, "force", false, "overwrite an existing countermark.yaml")
 	f.BoolVar(&noDiscovery, "no-discovery", false, "Fabric: never read agent or model definitions, so no write permission is asked for")
 	f.StringSliceVar(&measures, "measures", nil, "Fabric: the model's measures, named by hand: Revenue,Orders")
 	return cmd
+}
+
+// tenantProblem checks --tenant: it's for agents that sign in to Microsoft,
+// and names one directory.
+func tenantProblem(kind, tenant string) *ui.Problem {
+	switch kind {
+	case config.KindCortex, config.KindCortexAgent, config.KindDemo:
+		return &ui.Problem{What: "--tenant is for Microsoft sign-in",
+			Why: []string{"Snowflake and the sample agent don't sign in to Microsoft."}, Fixes: []ui.Fix{{Label: "Fix", Text: "leave out --tenant and COUNTERMARK_TENANT"}}}
+	}
+	switch strings.ToLower(tenant) {
+	case "organizations", "common", "consumers":
+		return &ui.Problem{What: "--tenant needs your own directory, not " + tenant,
+			Fixes: []ui.Fix{{Label: "Fix", Text: entra.TenantWhere}}}
+	}
+	for _, r := range tenant {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '.') {
+			return &ui.Problem{What: fmt.Sprintf("--tenant %q isn't a directory ID", tenant),
+				Why:   []string{"It's a GUID like 72f988bf-86f1-41af-91ab-2d7cd011db47, or a domain like contoso.onmicrosoft.com."},
+				Fixes: []ui.Fix{{Label: "Fix", Text: entra.TenantWhere}}}
+		}
+	}
+	return nil
 }
 
 // ownAgent fills in the settings of an agent you built from --workspace,

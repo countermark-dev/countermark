@@ -71,6 +71,43 @@ func AppBlocked(err error) bool {
 	return false
 }
 
+// SharedTenant is where people sign in when auth.tenant isn't set. Microsoft
+// takes only work and school accounts there.
+const SharedTenant = "organizations"
+
+// TenantFix is the command that names your directory, so a personal
+// Microsoft account can sign in.
+const TenantFix = "countermark init --force --tenant <directory ID>"
+
+// TenantWhere says where to find the directory ID.
+const TenantWhere = "Your directory ID is the Tenant ID on the Overview page of Microsoft Entra ID in the Azure portal, or run: az account show --query tenantId -o tsv"
+
+// PersonalAccount reports whether Microsoft turned away a personal Microsoft
+// account (outlook.com, hotmail.com, live.com) on the shared endpoint.
+func PersonalAccount(err error) bool {
+	if err == nil {
+		return false
+	}
+	var s string
+	var ae *AuthError
+	if errors.As(err, &ae) {
+		if ae.Tenant != "" && ae.Tenant != SharedTenant {
+			return false
+		}
+		s = ae.Err.Error()
+	} else {
+		s = err.Error()
+	}
+	return strings.Contains(s, "AADSTS500200") || (strings.Contains(s, "AADSTS50020") && strings.Contains(s, "live.com"))
+}
+
+// NotInTenant reports whether the account isn't in the directory named by
+// auth.tenant.
+func NotInTenant(err error) bool {
+	var ae *AuthError
+	return errors.As(err, &ae) && ae.Tenant != "" && ae.Tenant != SharedTenant && strings.Contains(ae.Err.Error(), "AADSTS50020")
+}
+
 // ClientID is the app the credential signs in with, for user sign-in.
 func (c *Credential) ClientID() string {
 	if c.user == nil {
@@ -139,7 +176,11 @@ func (c *Credential) Token(ctx context.Context, scope string) (string, error) {
 		return "", err
 	}
 	if err != nil {
-		return "", &AuthError{Method: c.method, Err: err}
+		ae := &AuthError{Method: c.method, Err: err}
+		if c.user != nil {
+			ae.Tenant = c.user.tenant
+		}
+		return "", ae
 	}
 	return t.Token, nil
 }
@@ -170,10 +211,20 @@ func (c *Credential) CacheStatus() (saved bool, detail string) {
 // AuthError is a failed sign-in.
 type AuthError struct {
 	Method string
+	// Tenant is where a person signed in: a directory, or SharedTenant.
+	Tenant string
 	Err    error
 }
 
 func (e *AuthError) Error() string {
+	if PersonalAccount(e) {
+		return fmt.Sprintf("sign-in with auth.method %s failed: Microsoft takes only work or school accounts unless you name your directory, and this is a personal Microsoft account. Run: %s. %s",
+			e.Method, TenantFix, TenantWhere)
+	}
+	if NotInTenant(e) {
+		return fmt.Sprintf("sign-in with auth.method %s failed: your account isn't in the directory %s. Check auth.tenant in countermark.yaml is the directory that holds your Azure subscription. %s",
+			e.Method, e.Tenant, TenantWhere)
+	}
 	return fmt.Sprintf("sign-in with auth.method %s failed: %s", e.Method, summary(e.Err.Error()))
 }
 
@@ -312,7 +363,7 @@ func newUser(o Options) (*userCred, error) {
 	}
 	tenant := o.TenantID
 	if tenant == "" {
-		tenant = "organizations"
+		tenant = SharedTenant
 	}
 	base := o.Authority
 	if base == "" {

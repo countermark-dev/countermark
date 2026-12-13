@@ -245,6 +245,7 @@ func foundryDoctor(ctx context.Context, a *foundryAgent, cred *entra.Credential)
 				c.Fix = "Ask an admin to consent to Countermark, or sign in through the Azure CLI: auth.method azure-cli"
 			}
 		}
+		signInProblem(&c, err)
 		return append(out, c)
 	}
 	if cred != nil {
