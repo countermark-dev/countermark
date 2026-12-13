@@ -18,6 +18,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `countermark auth signout` forgets the Microsoft and Databricks sign-ins Countermark saved, so the next command asks who to sign in as.
 - `agent.discovery: true` allows Countermark to read Fabric agent and model definitions without asking. Fabric requires the Item.ReadWrite.All and SemanticModel.ReadWrite.All permissions for that, even to read.
 
+- The JSON, HTML and JUnit reports keep the agent's reply for each unclear answer, so you can see why it's unclear, like a reply saying the agent can't access the data. Every number in it shows as # and every ID as [id], so no figure or ID from your data is in the report; with `--debug=full` the reply is kept as it is. Long replies are cut at 400 characters.
+
 ### Changed
 
 - With `--repeat`, the progress bar counts single answers, so it moves with every answer instead of waiting for each question's last one. In plain mode (CI, or output that isn't a terminal), `run` prints a progress line every 30 seconds, so a long run never looks stuck.

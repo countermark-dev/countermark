@@ -178,7 +178,7 @@ func JSONOf(v View) JSONReport {
 	}
 	for _, t := range v.Tests {
 		jt := JSONTest{ID: t.ID, Grade: t.Grade, Source: t.Source, Question: t.Question, Verdict: t.Verdict, InScore: t.InScore,
-			Expected: t.Right, Note: t.Note, Runs: t.Runs, Agreed: t.Agreed}
+			Expected: t.Right, Note: t.Note, Reply: t.Reply, Runs: t.Runs, Agreed: t.Agreed}
 		if t.Said != "-" {
 			jt.Got = t.Said
 		}
@@ -361,7 +361,11 @@ func WriteJUnit(w io.Writer, v View) error {
 				Body: strings.TrimSpace(f.Why + " Fix: " + f.Fix)}
 			set.Failures++
 		case t.Verdict == "unclear":
-			c.Failure = &junitText{Message: t.Note, Type: "unclear", Body: "Right answer: " + t.Right}
+			body := "Right answer: " + t.Right
+			if t.Reply != "" {
+				body += "\nAgent said: " + t.Reply
+			}
+			c.Failure = &junitText{Message: t.Note, Type: "unclear", Body: body}
 			set.Failures++
 		case t.Verdict == "error":
 			c.Error = &junitText{Message: t.Note}

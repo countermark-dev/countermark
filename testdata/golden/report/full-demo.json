@@ -61,7 +61,8 @@
       "verdict": "unclear",
       "in_score": true,
       "expected": "United States",
-      "note": "no clear number in reply"
+      "note": "no clear number in reply",
+      "reply": "I can't rank those from the data I have access to."
     },
     {
       "id": "t-0002",
@@ -175,7 +176,8 @@
       "verdict": "unclear",
       "in_score": true,
       "expected": "Accessories",
-      "note": "no clear number in reply"
+      "note": "no clear number in reply",
+      "reply": "I can't rank those from the data I have access to."
     },
     {
       "id": "t-0011",
@@ -1525,7 +1527,8 @@
       "verdict": "unclear",
       "in_score": true,
       "expected": "United States, United Kingdom, Canada",
-      "note": "no clear number in reply"
+      "note": "no clear number in reply",
+      "reply": "I can't rank those from the data I have access to."
     },
     {
       "id": "t-0134",
@@ -1535,7 +1538,8 @@
       "verdict": "unclear",
       "in_score": true,
       "expected": "Bikes, Clothing, Helmets",
-      "note": "no clear number in reply"
+      "note": "no clear number in reply",
+      "reply": "I can't rank those from the data I have access to."
     },
     {
       "id": "t-0135",
@@ -1545,7 +1549,8 @@
       "verdict": "unclear",
       "in_score": true,
       "expected": "United States, United Kingdom, Canada",
-      "note": "no clear number in reply"
+      "note": "no clear number in reply",
+      "reply": "I can't rank those from the data I have access to."
     },
     {
       "id": "t-0136",
@@ -1555,7 +1560,8 @@
       "verdict": "unclear",
       "in_score": true,
       "expected": "United States, United Kingdom, Canada",
-      "note": "no clear number in reply"
+      "note": "no clear number in reply",
+      "reply": "I can't rank those from the data I have access to."
     },
     {
       "id": "t-0137",
@@ -1565,7 +1571,8 @@
       "verdict": "unclear",
       "in_score": true,
       "expected": "Bikes, Clothing, Helmets",
-      "note": "no clear number in reply"
+      "note": "no clear number in reply",
+      "reply": "I can't rank those from the data I have access to."
     },
     {
       "id": "t-0138",

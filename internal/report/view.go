@@ -23,6 +23,9 @@ type Input struct {
 	// MaxFlipRate is run --min-consistency: the highest flip rate allowed.
 	// Nil when there's no such check.
 	MaxFlipRate *int
+	// FullReplies keeps unclear replies as they are (--debug=full). Off, their
+	// numbers and IDs are hidden.
+	FullReplies bool
 }
 
 // View is a run worked into the shape every format needs.
@@ -141,6 +144,8 @@ type TestRow struct {
 	Said         string
 	Right        string
 	Note         string
+	// Reply is the agent's reply for an unclear answer, from UnclearReply.
+	Reply string
 	// Runs is each run's answer when the question was asked more than once.
 	Runs []string
 	// Agreed is set with Runs: whether every run gave the same answer.
@@ -264,6 +269,7 @@ func Build(in Input) View {
 				row.Note = causeOf(res).Label()
 			case model.Unclear:
 				row.Note = unclearNote(res)
+				row.Reply = UnclearReply(res.Reply, in.FullReplies)
 			case model.Errored:
 				row.Note = res.Error
 			}

@@ -46,7 +46,7 @@ func (a *App) reportCmd() *cobra.Command {
 				return noRuns()
 			}
 			in := report.Input{Run: r, Previous: st.before(r.ID), Currency: r.SourceInfo["currency"], Sample: r.SourceInfo["data"] == "sample",
-				NoCredit: r.SourceInfo["credit"] == "off"}
+				NoCredit: r.SourceInfo["credit"] == "off", FullReplies: a.Debug == "full"}
 			if out == "-" {
 				return report.Write(a.Out, f, in)
 			}
