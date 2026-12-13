@@ -1,0 +1,26 @@
+
+  [32m┃[0m [1mSalesAgent[0m
+  [32m┃[0m
+  [32m┃[0m Score [1m[97m76[0m / 100
+  [32m┃[0m [32m✓[0m 125 pass   [31m✗[0m 32 fail   [33m?[0m 7 unclear
+  [32m┃[0m Asked 3 times each. Right every time [1m[97m125[0m of 164   Flip rate [31m4%[0m[90m (allowed: 2%)[0m
+
+  [1mDifferent answers between runs (7)[0m
+    Revenue for Bikes in 2025?
+    [90m$4.2M · $3.9M · $4.2M[0m
+    Returns rate for Helmets this year?
+    [90m2.1% · 2,100 units · 2.1%[0m
+    another flipped question
+    [90m1 · 2 · 1[0m
+    another flipped question
+    [90m1 · 2 · 1[0m
+    another flipped question
+    [90m1 · 2 · 1[0m
+    [90m... 2 more in the report[0m
+
+  [1mWhy it failed[0m
+  [31m███████████[0m  11  wrong measure
+  [31m███████[0m      7   different answers between runs
+
+  → Report [34m./countermark-report.html[0m
+

@@ -1,0 +1,11 @@
+[ok] score 76 is above gate 75
+asked 3 times each: right every time 125 of 164, flip rate 4%
+flipped: Revenue for Bikes in 2025? ($4.2M, $3.9M, $4.2M)
+flipped: Returns rate for Helmets this year? (2.1%, 2,100 units, 2.1%)
+flipped: another flipped question (1, 2, 1)
+flipped: another flipped question (1, 2, 1)
+flipped: another flipped question (1, 2, 1)
+flipped: another flipped question (1, 2, 1)
+flipped: another flipped question (1, 2, 1)
+[fail] flip rate 4% is above 2%
+score=76 pass=125 fail=32 unclear=7 gate=75 repeat=3 flip_rate=4

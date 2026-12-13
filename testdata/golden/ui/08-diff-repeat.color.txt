@@ -1,0 +1,14 @@
+
+  Jan 27 → today     81 → [1m[97m79[0m   [31m▼ 2[0m
+  [90mFlip rate 1% → 4%[0m
+
+  [31m✗[0m [1mNewly broken (1)[0m
+    Revenue for Bikes in 2025?
+    [90mwas $4.2M · $4.2M · $4.2M   now $4.2M · $3.9M · $4.2M[0m
+
+  [33m?[0m [1mNow gives different answers between runs (1)[0m
+    Revenue for Bikes in 2025?
+    [90m$4.2M · $3.9M · $4.2M[0m
+
+  [90m163 unchanged[0m
+
