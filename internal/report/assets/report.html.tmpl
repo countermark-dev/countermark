@@ -36,7 +36,7 @@
 <p class="note">A question passes only when every run is right.</p>
 <div class="cgrid">
 <div><div class="lbl">Right every time</div><div class="big">{{.RightEvery}} <span class="of">of {{.Asked}}</span></div></div>
-<div><div class="lbl">Flip rate</div><div class="big">{{.FlipRate}}%</div><div class="lbl">{{.Flipped}} {{if eq .Flipped 1}}question{{else}}questions{{end}} gave different answers</div></div>
+<div><div class="lbl">Flip rate</div><div class="big">{{.FlipRate}}%</div><div class="lbl">{{.Flipped}} {{if eq .Flipped 1}}question{{else}}questions{{end}} gave different answers{{if .MaxFlipRate}} · allowed: {{num .MaxFlipRate}}%{{if not .Passed}}, <b class="c-red">failed</b>{{end}}{{end}}</div></div>
 </div>
 {{if .Flips}}<table class="sym flips"><thead><tr><th>ID</th><th>Question</th><th>Each run's answer</th></tr></thead><tbody>
 {{range .Flips}}<tr><td class="mono">{{.ID}}</td><td>{{.Question}}</td><td class="mono">{{range $i, $a := .Answers}}{{if $i}} · {{end}}{{$a}}{{end}}</td></tr>

@@ -12,7 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `run --min-consistency N` (or `score.min_consistency`) fails the run, exit 1, when the flip rate is above N percent. It needs `--repeat` of 2 or more.
 - "Why it failed" explains a flip in plain words, like "Gave 2 different answers in 3 runs.", and its fix prompt says to ask again with `--repeat`.
 - `diff` works across repeated runs: it shows every run's answer for newly broken questions, the flip rate before and after, and the questions that now give different answers.
-- The JSON report adds `repeat`, `consistency`, and `runs` and `agreed` for each test, only when each question was asked more than once.
+- The JSON report adds `repeat`, `consistency` (with `max_flip_rate` and `passed` when `--min-consistency` is set), and `runs` and `agreed` for each test, only when each question was asked more than once.
 - A small "Tested with Countermark" link to countermark.sh at the bottom of the HTML report, the Markdown report and the pull request comment. Turn it off with `report.credit: false`. The JSON report's `credit` field says whether it's on.
 
 ## [0.1.1] - 2026-12-13

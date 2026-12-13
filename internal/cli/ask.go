@@ -147,6 +147,9 @@ func (a *App) ask(ctx context.Context, j askJob) (*model.Run, error) {
 		prev = j.Store.before(r.ID)
 	}
 	in := report.Input{Run: r, Previous: prev, Currency: j.Currency, Sample: j.Sample, NoCredit: j.NoCredit}
+	if j.MaxFlipRate >= 0 {
+		in.MaxFlipRate = &j.MaxFlipRate
+	}
 	view2 := report.Build(in)
 	files := []string{}
 	if j.Report != "" {
@@ -201,7 +204,7 @@ func (a *App) ask(ctx context.Context, j askJob) (*model.Run, error) {
 	if j.Gate > 0 && sc < j.Gate {
 		return r, &ExitError{Code: ExitBelowGate, ErrCode: "gate"}
 	}
-	if c := view2.Consistency; c != nil && j.MaxFlipRate >= 0 && c.FlipRate > j.MaxFlipRate {
+	if c := view2.Consistency; c != nil && !c.Passed {
 		return r, &ExitError{Code: ExitBelowGate, ErrCode: "consistency"}
 	}
 	return r, nil

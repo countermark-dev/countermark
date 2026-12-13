@@ -201,6 +201,22 @@ func TestRepeatFindsFlips(t *testing.T) {
 	if r = cm(t, "run", "--repeat", "3", "--gate", "0", "--min-consistency", "0"); r.code != ExitBelowGate || !strings.Contains(r.out, "[fail] flip rate") {
 		t.Fatalf("--min-consistency 0: %d\n%s", r.code, r.out)
 	}
+	r = cm(t, "run", "--repeat", "3", "--gate", "0", "--min-consistency", "0", "--json")
+	var strict struct {
+		GatePassed  bool `json:"gate_passed"`
+		Consistency struct {
+			MaxFlipRate *int `json:"max_flip_rate"`
+			Passed      bool `json:"passed"`
+		} `json:"consistency"`
+	}
+	if err := json.Unmarshal([]byte(r.out), &strict); err != nil || r.code != ExitBelowGate || !strict.GatePassed ||
+		strict.Consistency.MaxFlipRate == nil || *strict.Consistency.MaxFlipRate != 0 || strict.Consistency.Passed {
+		t.Fatalf("--min-consistency 0 --json: %d %v %+v", r.code, err, strict)
+	}
+	html, _ = os.ReadFile("countermark-report.html")
+	if !strings.Contains(string(html), "allowed: 0%") {
+		t.Error("report doesn't say the flip rate allowed")
+	}
 	if r = cm(t, "run", "--repeat", "3", "--gate", "0", "--min-consistency", "100"); r.code != 0 || !strings.Contains(r.out, "[ok] flip rate") {
 		t.Fatalf("--min-consistency 100: %d\n%s", r.code, r.out)
 	}

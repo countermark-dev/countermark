@@ -20,6 +20,9 @@ type Input struct {
 	Currency string     // currency symbol for money values, like "$"; may be empty
 	Sample   bool       // the run used sample data (countermark demo)
 	NoCredit bool       // leave out the "Tested with Countermark" link
+	// MaxFlipRate is run --min-consistency: the highest flip rate allowed.
+	// Nil when there's no such check.
+	MaxFlipRate *int
 }
 
 // View is a run worked into the shape every format needs.
@@ -67,6 +70,10 @@ type Consistency struct {
 	FlipRate   int // Flipped as a percent of Asked
 	Same       int // 100 minus FlipRate
 	Flips      []Flip
+	// MaxFlipRate is the highest flip rate allowed, nil for no check, and
+	// Passed whether the run kept within it.
+	MaxFlipRate *int
+	Passed      bool
 }
 
 // Flip is a question whose runs gave different answers.
@@ -225,7 +232,8 @@ func Build(in Input) View {
 
 	if c := score.ConsistencyOf(r.Repeat, r.Tests, r.Results, r.Headline); c != nil {
 		v.Consistency = &Consistency{Repeat: c.Repeat, Asked: c.Asked, RightEvery: c.RightEvery,
-			Flipped: c.Flipped, FlipRate: c.FlipRate, Same: c.Same}
+			Flipped: c.Flipped, FlipRate: c.FlipRate, Same: c.Same, MaxFlipRate: in.MaxFlipRate,
+			Passed: in.MaxFlipRate == nil || c.FlipRate <= *in.MaxFlipRate}
 		for _, id := range c.FlipIDs {
 			t := tests[id]
 			v.Consistency.Flips = append(v.Consistency.Flips, Flip{ID: id, Question: t.Question, Answers: RunsSaid(results[id], t.Unit, in.Currency)})

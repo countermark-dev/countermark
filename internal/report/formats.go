@@ -100,6 +100,10 @@ type JSONConsistency struct {
 	Flipped    int        `json:"flipped"`
 	FlipRate   int        `json:"flip_rate"`
 	Flips      []JSONFlip `json:"flips"`
+	// MaxFlipRate is run --min-consistency, when set, and Passed whether
+	// the flip rate kept within it.
+	MaxFlipRate *int `json:"max_flip_rate,omitempty"`
+	Passed      bool `json:"passed"`
 }
 
 // JSONFlip is a question whose runs gave different answers.
@@ -154,7 +158,7 @@ func JSONOf(v View) JSONReport {
 	if c := v.Consistency; c != nil {
 		j.Repeat = c.Repeat
 		j.Consistency = &JSONConsistency{Repeat: c.Repeat, Asked: c.Asked, RightEvery: c.RightEvery, Flipped: c.Flipped,
-			FlipRate: c.FlipRate, Flips: []JSONFlip{}}
+			FlipRate: c.FlipRate, Flips: []JSONFlip{}, MaxFlipRate: c.MaxFlipRate, Passed: c.Passed}
 		for _, f := range c.Flips {
 			j.Consistency.Flips = append(j.Consistency.Flips, JSONFlip(f))
 		}
