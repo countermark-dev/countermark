@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-13
+
 ### Added
 
 - `countermark init --tenant <directory ID>` (or `COUNTERMARK_TENANT`) writes `auth.tenant`, so a personal Microsoft account (outlook.com, hotmail.com) can sign in to Foundry. With `countermark.yaml` already there, `--tenant` alone sets it in the file and keeps everything else.
