@@ -365,7 +365,7 @@ func (a *App) selfUpdateCmd() *cobra.Command {
 				res, err := u.Apply(ctx, rel, exe)
 				if err != nil {
 					return &ExitError{Code: ExitUnreachable, ErrCode: "update", Err: err, Problem: &ui.Problem{
-						What: "Update failed", Why: []string{capital(err.Error()) + "."}, Note: "The installed version still works."}}
+						What: "Update failed", Why: []string{sentence(err.Error())}, Note: "The installed version still works."}}
 				}
 				p.Line("%s Updated countermark %s %s %s", p.M.Ok(), res.From, p.M.Arrow(), res.To)
 				return nil

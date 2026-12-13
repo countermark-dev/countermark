@@ -85,7 +85,7 @@ func (a *App) genCmd() *cobra.Command {
 					return fe
 				}
 				return &ExitError{Code: ExitUnreachable, ErrCode: "gen", Err: err, Problem: &ui.Problem{
-					What: "Can't write the tests", Why: []string{capital(err.Error()) + "."},
+					What: "Can't write the tests", Why: []string{sentence(err.Error())},
 					Fixes: []ui.Fix{{Label: "Fix", Text: "check every connection and permission:", Command: "countermark doctor"}}}}
 			}
 			if len(only) > 0 {

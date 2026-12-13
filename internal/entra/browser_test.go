@@ -169,6 +169,22 @@ func TestSignInTimeouts(t *testing.T) {
 	}
 }
 
+// TestTimeoutOnSharedEndpoint: a personal account sees Microsoft's refusal
+// in the browser, not in the terminal, so the timeout says what to do.
+func TestTimeoutOnSharedEndpoint(t *testing.T) {
+	f := newFakeEntraIn(t, SharedTenant)
+	f.pending.Store(true)
+	p := &prompts{}
+	o := userOpts(f, &browser{t: t}, p)
+	o.TenantID, o.DeviceCode, o.SignInTimeout = "", true, time.Second
+	c, _ := New(o)
+	_, err := c.Token(context.Background(), ScopeFoundry)
+	var te *TimeoutError
+	if !errors.As(err, &te) || !te.Shared || !strings.Contains(err.Error(), TenantFix) {
+		t.Fatalf("got %v", err)
+	}
+}
+
 // TestCancelIsNotATimeout: Ctrl+C during sign-in isn't reported as a timeout.
 func TestCancelSignInIsNotATimeout(t *testing.T) {
 	f := newFakeEntra(t)

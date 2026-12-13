@@ -204,6 +204,17 @@ func (e *Error) Error() string {
 
 func lineErr(line int, what, fix string) error { return &Error{Line: line, What: what, Fix: fix} }
 
+// userKinds are the agent kinds people can test: all but the sample.
+func userKinds() []string {
+	var out []string
+	for _, k := range Kinds {
+		if k != KindDemo {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
 // ErrNotFound means there's no config file.
 var ErrNotFound = errors.New("no countermark.yaml")
 
@@ -214,7 +225,11 @@ func Load(path string) (*Config, error) {
 	}
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, &Error{Path: path, What: "there's no config file here", Fix: "create one: countermark init"}
+		fix := "create one: countermark init"
+		if path != DefaultPath {
+			fix = "create it: countermark init --config " + path + ", or check the path in --config"
+		}
+		return nil, &Error{Path: path, What: "there's no config file here", Fix: fix}
 	}
 	if err != nil {
 		return nil, &Error{Path: path, What: err.Error(), Fix: "check the file can be read"}
@@ -253,6 +268,26 @@ func Parse(b []byte) (*Config, error) {
 
 var yamlLine = regexp.MustCompile(`line (\d+): (.*)`)
 
+// yamlType matches yaml.v3's "cannot unmarshal !!str `lots` into int".
+var yamlType = regexp.MustCompile("cannot unmarshal !!\\w+ `([^`]*)` into (\\S+)")
+
+// typeWords says a Go type the way a person would.
+func typeWords(t string) string {
+	switch {
+	case strings.HasPrefix(t, "int"), strings.HasPrefix(t, "uint"), strings.HasPrefix(t, "float"):
+		return "a number"
+	case t == "bool":
+		return "true or false"
+	case t == "config.Duration":
+		return "a time like 90s or 3m"
+	case strings.HasPrefix(t, "[]"):
+		return "a list"
+	case strings.HasPrefix(t, "config."), strings.HasPrefix(t, "map["):
+		return "a block of settings, with each one on its own line below it"
+	}
+	return "a different kind of value"
+}
+
 func friendlyYAML(err error) error {
 	var ce *Error
 	if errors.As(err, &ce) {
@@ -265,6 +300,12 @@ func friendlyYAML(err error) error {
 		if strings.Contains(what, "not found in type") {
 			field := strings.Fields(what)[1]
 			return lineErr(n, fmt.Sprintf("%s isn't a setting Countermark knows", field), "check the spelling against https://countermark.sh/docs/config")
+		}
+		if m := yamlType.FindStringSubmatch(what); m != nil {
+			return lineErr(n, fmt.Sprintf("%q should be %s", m[1], typeWords(m[2])), "check the value at that line against https://countermark.sh/docs/config")
+		}
+		if strings.Contains(what, "found character that cannot start any token") || strings.Contains(what, "found a tab character") {
+			return lineErr(n, "YAML doesn't allow tabs", "indent with spaces instead of tabs")
 		}
 		return lineErr(n, what, "check the YAML at that line")
 	}
@@ -322,12 +363,91 @@ func (c *Config) Defaults() {
 }
 
 // Validate checks values, with a fix for each problem.
+// authKeys are every setting Countermark reads under auth:.
+var authKeys = []string{"tenant", "tenant_id", "client_id", "client_secret", "certificate", "certificate_password",
+	"token", "user", "username", "account", "private_key", "private_key_file", "private_key_path",
+	"private_key_passphrase", "passphrase", "profile"}
+
+// agentKeys are the settings read under agent:, for some kind of agent.
+var agentKeys = []string{"kind", "name", "workspace", "endpoint", "application", "version", "protocol", "body", "answer",
+	"query", "dialect", "stream", "url", "method", "headers", "server", "command", "env", "tool", "argument", "arguments",
+	"account", "warehouse", "role", "space", "discovery", "measures", "fiscal_start_month", "impersonate", "model_file",
+	"agent", "fixed", "size", "max", "currency"}
+
+// closest is the known key within two edits of k, or "".
+func closest(k string, known []string) string {
+	best, bestD := "", 3
+	for _, w := range known {
+		if d := editDistance(k, w); d < bestD {
+			best, bestD = w, d
+		}
+	}
+	return best
+}
+
+func editDistance(a, b string) int {
+	prev := make([]int, len(b)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		cur := make([]int, len(b)+1)
+		cur[0] = i
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+		}
+		prev = cur
+	}
+	return prev[len(b)]
+}
+
+func contains(list []string, k string) bool {
+	for _, w := range list {
+		if w == k {
+			return true
+		}
+	}
+	return false
+}
+
+// unknownKeys catches misspelt settings under auth: (which are all known)
+// and under agent: (only when they're close to a known one, since agents
+// you built can take settings of their own).
+func (c *Config) unknownKeys() error {
+	for k := range c.Auth.Settings {
+		if contains(authKeys, k) {
+			continue
+		}
+		fix := "check the spelling against https://countermark.sh/docs/config"
+		if w := closest(k, append(authKeys, "method")); w != "" {
+			fix = "did you mean auth." + w + "?"
+		}
+		return lineErr(0, "auth."+k+" isn't a setting Countermark knows", fix)
+	}
+	for k := range c.Agent.Settings {
+		if contains(agentKeys, k) {
+			continue
+		}
+		if w := closest(k, agentKeys); w != "" && len(k) > 3 {
+			return lineErr(0, "agent."+k+" isn't a setting Countermark knows", "did you mean agent."+w+"?")
+		}
+	}
+	return nil
+}
+
 func (c *Config) Validate() error {
+	if err := c.unknownKeys(); err != nil {
+		return err
+	}
 	if c.Version != 1 {
 		return lineErr(0, fmt.Sprintf("version %d isn't supported by this Countermark", c.Version), "set version: 1, or update: countermark self-update")
 	}
 	if c.Agent.Kind == "" {
-		return lineErr(0, "agent.kind is missing", "set it to one of: "+strings.Join(Kinds[:5], ", "))
+		return lineErr(0, "agent.kind is missing", "set it to one of: "+strings.Join(userKinds(), ", "))
 	}
 	known := false
 	for _, k := range Kinds {
@@ -336,7 +456,11 @@ func (c *Config) Validate() error {
 		}
 	}
 	if !known {
-		return lineErr(0, fmt.Sprintf("agent kind %q isn't one Countermark knows", c.Agent.Kind), "use one of: "+strings.Join(Kinds[:5], ", "))
+		fix := "use one of: " + strings.Join(userKinds(), ", ")
+		if w := closest(c.Agent.Kind, userKinds()); w != "" {
+			fix = "did you mean " + w + "? The kinds are: " + strings.Join(userKinds(), ", ")
+		}
+		return lineErr(0, fmt.Sprintf("agent kind %q isn't one Countermark knows", c.Agent.Kind), fix)
 	}
 	if c.Gen.Max < 1 || c.Gen.Max > 5000 {
 		return lineErr(0, fmt.Sprintf("gen.max is %d", c.Gen.Max), "use a number from 1 to 5000")
@@ -530,4 +654,59 @@ func minimal(c *Config) *Config {
 		out.Auth = Auth{}
 	}
 	return &out
+}
+
+// SetAuthTenant adds or replaces auth.tenant in a config file. The rest of
+// the file stays as it was, comments included.
+func SetAuthTenant(path, tenant string) error {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return &Error{Path: path, What: err.Error(), Fix: "check the file can be read"}
+	}
+	var doc yaml.Node
+	if err := yaml.Unmarshal(b, &doc); err != nil {
+		var ce *Error
+		if errors.As(friendlyYAML(err), &ce) {
+			ce.Path = path
+			return ce
+		}
+		return err
+	}
+	if doc.Kind != yaml.DocumentNode || len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
+		return &Error{Path: path, What: "the file has no settings in it", Fix: "start over: countermark init --force"}
+	}
+	root := doc.Content[0]
+	auth := mapValue(root, "auth")
+	if auth == nil {
+		auth = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+		root.Content = append(root.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "auth"}, auth)
+	}
+	if auth.Kind != yaml.MappingNode {
+		return &Error{Path: path, What: "auth: isn't a block of settings", Fix: "put tenant: <directory ID> on its own line under auth:"}
+	}
+	val := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: tenant}
+	if v := mapValue(auth, "tenant"); v != nil {
+		*v = *val
+	} else if v := mapValue(auth, "tenant_id"); v != nil {
+		*v = *val
+	} else {
+		auth.Content = append(auth.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "tenant"}, val)
+	}
+	var buf bytes.Buffer
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	if err := enc.Encode(&doc); err != nil {
+		return err
+	}
+	return os.WriteFile(path, buf.Bytes(), 0o644)
+}
+
+// mapValue is the value node for key in a YAML map, or nil.
+func mapValue(m *yaml.Node, key string) *yaml.Node {
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == key {
+			return m.Content[i+1]
+		}
+	}
+	return nil
 }

@@ -335,7 +335,11 @@ func cortexSources(cfg *config.Config, s *snowflake.Settings, what string) ([]mo
 func cortexClient(cfg *config.Config) (*snowflake.Client, snowflake.Tokens, error) {
 	host, jwtAccount := snowflake.Account(cortexAccount(cfg))
 	if host == "" {
-		return nil, nil, &config.Error{What: "agent.account is missing", Fix: "set it to the account identifier, like myorg-myaccount (run SELECT CURRENT_ORGANIZATION_NAME() || '-' || CURRENT_ACCOUNT_NAME() to see it)"}
+		what := "agent.account is missing"
+		if cfg.Agent.DataOnly {
+			what = "engine.snowflake.account is missing"
+		}
+		return nil, nil, &config.Error{What: what, Fix: "set it to the account identifier, like myorg-myaccount (run SELECT CURRENT_ORGANIZATION_NAME() || '-' || CURRENT_ACCOUNT_NAME() to see it)"}
 	}
 	tokens := CortexEnv.Tokens
 	if tokens == nil {

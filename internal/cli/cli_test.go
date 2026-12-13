@@ -259,6 +259,75 @@ func TestInitFlags(t *testing.T) {
 	}
 }
 
+const NL = "\n"
+
+// TestInitTenant: --tenant, or COUNTERMARK_TENANT, writes auth.tenant, so a
+// personal Microsoft account can sign in.
+func TestInitTenant(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("FOUNDRY_PROJECT_ENDPOINT", "")
+	ep := "https://r.services.ai.azure.com/api/projects/p"
+	r := cm(t, "--quiet", "init", "--yes", "--agent", "foundry:SalesAssistant", "--endpoint", ep, "--engine", "demo", "--tenant", "11111111-2222-3333-4444-555555555555")
+	if r.code != 0 {
+		t.Fatalf("init --tenant: %d %s", r.code, r.err)
+	}
+	b, _ := os.ReadFile("countermark.yaml")
+	if !strings.Contains(string(b), "tenant: 11111111-2222-3333-4444-555555555555") {
+		t.Errorf("auth.tenant not written:\n%s", b)
+	}
+	os.Remove("countermark.yaml")
+	var out, errb bytes.Buffer
+	plain := ui.Plain
+	a := &App{Build: Build{Version: "0.1.0-test"}, Out: &out, Err: &errb, Mode: &plain, CacheDir: t.TempDir(), Quiet: true,
+		Getenv: func(k string) string {
+			if k == "COUNTERMARK_TENANT" {
+				return "contoso.onmicrosoft.com"
+			}
+			return ""
+		}}
+	if code := a.Run([]string{"init", "--yes", "--agent", "foundry:SalesAssistant", "--endpoint", ep, "--engine", "demo"}); code != 0 {
+		t.Fatalf("init with COUNTERMARK_TENANT: %d %s", code, errb.String())
+	}
+	b, _ = os.ReadFile("countermark.yaml")
+	if !strings.Contains(string(b), "tenant: contoso.onmicrosoft.com") {
+		t.Errorf("COUNTERMARK_TENANT not written:\n%s", b)
+	}
+	os.Remove("countermark.yaml")
+	for _, args := range [][]string{
+		{"--agent", "foundry:SalesAssistant", "--endpoint", ep, "--tenant", "organizations"},
+		{"--agent", "foundry:SalesAssistant", "--endpoint", ep, "--tenant", "https://login.microsoftonline.com/x"},
+		{"--agent", "demo", "--tenant", "contoso.onmicrosoft.com"},
+	} {
+		if r := cm(t, append([]string{"init", "--yes"}, args...)...); r.code != ExitConfig || !strings.Contains(r.err, "--tenant") {
+			t.Errorf("%q: %d %s", args, r.code, r.err)
+		}
+	}
+	if _, err := os.Stat("countermark.yaml"); err == nil {
+		t.Error("a bad --tenant still wrote countermark.yaml")
+	}
+	// On an existing file, --tenant alone sets auth.tenant and keeps the rest.
+	own := "# my notes" + NL + "version: 1" + NL + "agent:" + NL + "  kind: foundry" + NL + "  name: SalesAssistant" + NL + "  endpoint: " + ep + NL +
+		"sources:" + NL + "  - model: Sales Model" + NL + "engine:" + NL + "  powerbi: { workspace: Sales }" + NL + "score:" + NL + "  gate: 90" + NL
+	os.WriteFile("countermark.yaml", []byte(own), 0o600)
+	for _, id := range []string{"11111111-2222-3333-4444-555555555555", "contoso.onmicrosoft.com"} {
+		if r := cm(t, "init", "--tenant", id); r.code != 0 || !strings.Contains(r.out, "Set auth.tenant") {
+			t.Fatalf("init --tenant on a file: %d %s %s", r.code, r.out, r.err)
+		}
+		b, _ = os.ReadFile("countermark.yaml")
+		for _, want := range []string{"# my notes", "model: Sales Model", "gate: 90", "tenant: " + id} {
+			if !strings.Contains(string(b), want) {
+				t.Errorf("after --tenant %s, missing %q:"+NL+"%s", id, want, b)
+			}
+		}
+	}
+	if strings.Count(string(b), "tenant:") != 1 {
+		t.Errorf("tenant written twice:"+NL+"%s", b)
+	}
+	if r := cm(t, "init", "--tenant", "x", "--agent", "demo"); r.code != ExitConfig || !strings.Contains(r.err, "already exists") {
+		t.Errorf("--tenant with other flags on a file: %d %s", r.code, r.err)
+	}
+}
+
 func TestWizard(t *testing.T) {
 	w := newWizard("", "", "")
 	keys := []string{"down", "enter"}
