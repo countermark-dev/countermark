@@ -6,7 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-Nothing yet.
+### Fixed
+
+- `run` no longer ends as a pass when questions got errors instead of answers. If nothing was answered, it stops with the first error. If some were, it still writes the report, says how many weren't answered and why, and exits 3, and `run --resume` asks them again. The JSON report's `gate_passed` is false while any question is unanswered.
+- The first Microsoft sign-in during `run` on a Foundry agent was cut short after 60 seconds, then started again for each question. It now happens once, before the first question, with the full 10 minutes.
+- When `run` runs out of retries, the fix now matches the cause: a longer `run.timeout` for an agent that's too slow, its logs for an agent that keeps failing, your network for a dropped connection, and running slower only for rate limits.
 
 ## [0.1.0] - 2026-12-12
 

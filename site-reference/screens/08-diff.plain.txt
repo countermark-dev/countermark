@@ -1,0 +1,14 @@
+
+  Jan 27 -> today     81 -> 88   up 7
+
+  [ok] Fixed (12)
+    Revenue for Bikes in 2025
+    Revenue by country, Q4
+    ... 10 more (--all)
+
+  [fail] Newly broken (1)
+    Returns rate for Helmets this year
+    was 2.1%   now 2,100 units
+
+  163 unchanged
+

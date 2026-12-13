@@ -1,0 +1,2426 @@
+{
+  "commands": [
+    {
+      "name": "demo",
+      "usage": "countermark demo [flags]",
+      "short": "Full run on built-in sample data",
+      "long": "Runs everything on a built-in sales model and a sample agent built to make\ncommon mistakes. No accounts, no setup.",
+      "flags": [
+        {
+          "name": "fix",
+          "type": "bool",
+          "usage": "run it again with the sample agent's mistakes fixed"
+        },
+        {
+          "name": "full",
+          "type": "bool",
+          "usage": "the bigger sample: 176 tests from 4 sources"
+        },
+        {
+          "name": "no-open",
+          "type": "bool",
+          "usage": "don't open the report in a browser"
+        },
+        {
+          "name": "out",
+          "type": "string",
+          "default": "countermark-demo-report.html",
+          "usage": "where to write the report"
+        }
+      ]
+    },
+    {
+      "name": "diff",
+      "usage": "countermark diff [old-run] [new-run] [flags]",
+      "short": "Compares two runs",
+      "long": "Compares the last two runs, or the two run IDs given. Run IDs are the file\nnames in .countermark/runs.",
+      "flags": [
+        {
+          "name": "all",
+          "type": "bool",
+          "usage": "list every fixed test, not just the first few"
+        },
+        {
+          "name": "format",
+          "type": "string",
+          "usage": "md for a pull request comment"
+        }
+      ]
+    },
+    {
+      "name": "doctor",
+      "usage": "countermark doctor",
+      "short": "Checks every connection and permission, with fixes"
+    },
+    {
+      "name": "gen",
+      "usage": "countermark gen [flags]",
+      "short": "Writes tests and gets right answers",
+      "long": "Reads your sources of truth, writes questions with real values, and gets each\nright answer from your platform. Test IDs stay the same between runs.",
+      "flags": [
+        {
+          "name": "max",
+          "type": "int",
+          "default": "200",
+          "usage": "most tests to write from the model"
+        },
+        {
+          "name": "only",
+          "type": "stringSlice",
+          "usage": "only these sources: model, examples, file, tables"
+        },
+        {
+          "name": "phrasings",
+          "type": "int",
+          "default": "3",
+          "usage": "ways to ask each question"
+        },
+        {
+          "name": "refresh",
+          "type": "bool",
+          "usage": "ignore the existing test file and write it again"
+        },
+        {
+          "name": "seed",
+          "type": "int64",
+          "default": "7",
+          "usage": "seed for picking questions; the same seed writes the same tests"
+        }
+      ]
+    },
+    {
+      "name": "init",
+      "usage": "countermark init [flags]",
+      "short": "Connects your agent and finds sources of truth",
+      "long": "Asks which agent to test, then writes countermark.yaml. With --yes it asks\nnothing and uses the flags, for scripts and CI.",
+      "flags": [
+        {
+          "name": "agent",
+          "type": "string",
+          "usage": "fabric, genie, cortex, cortex-agent, foundry, http, mcp or demo, with the name after a colon: fabric:SalesAgent"
+        },
+        {
+          "name": "auth",
+          "type": "string",
+          "default": "user",
+          "usage": "user, service-principal, keypair, token, oauth, env, azure-cli or databricks-cli"
+        },
+        {
+          "name": "endpoint",
+          "type": "string",
+          "usage": "Foundry: the project endpoint, https://<resource>.services.ai.azure.com/api/projects/<project>"
+        },
+        {
+          "name": "engine",
+          "type": "string",
+          "usage": "for an agent you built: where right answers come from: powerbi, databricks, snowflake or demo"
+        },
+        {
+          "name": "force",
+          "type": "bool",
+          "usage": "overwrite an existing countermark.yaml"
+        },
+        {
+          "name": "measures",
+          "type": "stringSlice",
+          "usage": "Fabric: the model's measures, named by hand: Revenue,Orders"
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "usage": "the agent's name"
+        },
+        {
+          "name": "no-discovery",
+          "type": "bool",
+          "usage": "Fabric: never read agent or model definitions, so no write permission is asked for"
+        },
+        {
+          "name": "source",
+          "type": "stringSlice",
+          "usage": "a source of truth: auto, model, examples, tables or file=PATH (repeat it)"
+        },
+        {
+          "name": "tenant",
+          "type": "string",
+          "usage": "Microsoft sign-in: your directory (tenant) ID, needed for a personal Microsoft account. Or set COUNTERMARK_TENANT"
+        },
+        {
+          "name": "workspace",
+          "type": "string",
+          "usage": "workspace, space, account or URL, depending on the agent"
+        },
+        {
+          "name": "yes",
+          "type": "bool",
+          "usage": "ask nothing; use the flags"
+        }
+      ]
+    },
+    {
+      "name": "report",
+      "usage": "countermark report [flags]",
+      "short": "Rebuilds or exports the last report",
+      "flags": [
+        {
+          "name": "format",
+          "type": "string",
+          "default": "html",
+          "usage": "html, md, json or junit"
+        },
+        {
+          "name": "open",
+          "type": "bool",
+          "usage": "open the report in a browser"
+        },
+        {
+          "name": "out",
+          "type": "string",
+          "usage": "file to write, or - for the terminal"
+        },
+        {
+          "name": "run",
+          "type": "string",
+          "usage": "a saved run ID instead of the latest"
+        }
+      ]
+    },
+    {
+      "name": "run",
+      "usage": "countermark run [flags]",
+      "short": "Asks the agent, scores, writes the report",
+      "long": "Asks your agent every question in the test file, compares each answer with the\nright one, and writes the report. Ctrl+C keeps every finished answer.",
+      "flags": [
+        {
+          "name": "badge",
+          "type": "bool",
+          "usage": "also write countermark-badge.svg"
+        },
+        {
+          "name": "concurrency",
+          "type": "int",
+          "default": "4",
+          "usage": "questions asked at the same time"
+        },
+        {
+          "name": "gate",
+          "type": "int",
+          "default": "0",
+          "usage": "fail (exit 1) when the score is below this"
+        },
+        {
+          "name": "no-open",
+          "type": "bool",
+          "usage": "don't open the report in a browser"
+        },
+        {
+          "name": "only",
+          "type": "string",
+          "usage": "failed: ask only the tests that failed or were unclear last time"
+        },
+        {
+          "name": "resume",
+          "type": "bool",
+          "usage": "pick up an interrupted run"
+        },
+        {
+          "name": "sample",
+          "type": "int",
+          "default": "0",
+          "usage": "ask only N tests, picked across every source and kind, to try a small run first"
+        },
+        {
+          "name": "yes",
+          "type": "bool",
+          "usage": "don't ask before sending questions to an agent that may bill for them"
+        }
+      ]
+    },
+    {
+      "name": "self-update",
+      "usage": "countermark self-update [flags]",
+      "short": "Updates a script install",
+      "flags": [
+        {
+          "name": "check",
+          "type": "bool",
+          "usage": "only say whether an update is out"
+        }
+      ]
+    },
+    {
+      "name": "telemetry",
+      "usage": "countermark telemetry [status|off|on]",
+      "short": "Shows or changes usage data"
+    },
+    {
+      "name": "version",
+      "usage": "countermark version",
+      "short": "Version and build"
+    }
+  ],
+  "global_flags": [
+    {
+      "name": "config",
+      "type": "string",
+      "usage": "use another config file"
+    },
+    {
+      "name": "debug",
+      "type": "string",
+      "usage": "full errors and HTTP logs, with data values hidden; --debug=full keeps them"
+    },
+    {
+      "name": "device-code",
+      "type": "bool",
+      "usage": "sign in to Microsoft with a code instead of the browser"
+    },
+    {
+      "name": "json",
+      "type": "bool",
+      "usage": "machine-readable output"
+    },
+    {
+      "name": "no-color",
+      "type": "bool",
+      "usage": "plain output (also NO_COLOR=1)"
+    },
+    {
+      "name": "quiet",
+      "type": "bool",
+      "usage": "only the result line"
+    }
+  ],
+  "exit_codes": [
+    {
+      "code": 0,
+      "name": "ExitOK",
+      "meaning": "ran fine, score at or above the gate"
+    },
+    {
+      "code": 1,
+      "name": "ExitBelowGate",
+      "meaning": "score below the gate"
+    },
+    {
+      "code": 2,
+      "name": "ExitConfig",
+      "meaning": "config or permission problem"
+    },
+    {
+      "code": 3,
+      "name": "ExitUnreachable",
+      "meaning": "platform or agent unreachable, or rate limited past retries"
+    },
+    {
+      "code": 4,
+      "name": "ExitInterrupted",
+      "meaning": "interrupted; finished answers are saved"
+    }
+  ],
+  "config_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://countermark.sh/schema/countermark.v1.json",
+    "title": "countermark.yaml",
+    "description": "Countermark config. Docs: https://countermark.sh/docs/config",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "agent"
+    ],
+    "properties": {
+      "version": {
+        "type": "integer",
+        "const": 1,
+        "description": "Config format version."
+      },
+      "agent": {
+        "type": "object",
+        "description": "The agent being tested.",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "fabric",
+              "genie",
+              "cortex",
+              "cortex-agent",
+              "foundry",
+              "http",
+              "mcp",
+              "demo"
+            ],
+            "description": "Which platform the agent runs on: fabric, genie, cortex (Cortex Analyst), cortex-agent, foundry, http, mcp, or demo for the built-in sample."
+          },
+          "name": {
+            "type": "string",
+            "description": "The agent's name, for example SalesAgent."
+          },
+          "workspace": {
+            "type": "string",
+            "description": "Fabric workspace name or ID."
+          },
+          "space": {
+            "type": "string",
+            "description": "Databricks Genie space ID."
+          },
+          "host": {
+            "type": "string",
+            "description": "Databricks workspace URL."
+          },
+          "account": {
+            "type": "string",
+            "description": "Snowflake account identifier."
+          },
+          "warehouse": {
+            "type": "string",
+            "description": "Snowflake warehouse for right answers, or Databricks SQL warehouse ID."
+          },
+          "role": {
+            "type": "string",
+            "description": "Snowflake role to use."
+          },
+          "semantic_view": {
+            "type": "string",
+            "description": "Snowflake semantic view, as database.schema.view."
+          },
+          "semantic_model_file": {
+            "type": "string",
+            "description": "Snowflake semantic model YAML on a stage."
+          },
+          "endpoint": {
+            "type": "string",
+            "description": "Foundry project endpoint: https://<resource>.services.ai.azure.com/api/projects/<project>."
+          },
+          "application": {
+            "type": "string",
+            "description": "Foundry: a published agent application, instead of name."
+          },
+          "version": {
+            "type": "string",
+            "description": "Foundry: pins a prompt agent's version."
+          },
+          "protocol": {
+            "enum": [
+              "responses",
+              "invocations"
+            ],
+            "description": "Foundry: responses (the default), or invocations for a hosted agent with body and answer."
+          },
+          "url": {
+            "type": "string",
+            "description": "HTTP agent endpoint. ${ENV} is expanded."
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "HTTP headers. Use ${ENV} for secrets."
+          },
+          "method": {
+            "enum": [
+              "POST",
+              "PUT",
+              "PATCH",
+              "GET"
+            ],
+            "description": "HTTP method. POST by default; GET puts {{question}} in the URL."
+          },
+          "body": {
+            "type": [
+              "object",
+              "array",
+              "string"
+            ],
+            "description": "Request body template. {{question}} is replaced, and ${ENV} expanded. A map becomes JSON."
+          },
+          "answer": {
+            "type": "string",
+            "description": "JSONPath to the answer text in the reply."
+          },
+          "query": {
+            "type": "string",
+            "description": "JSONPath to the agent's own query in the reply, if it shares one."
+          },
+          "dialect": {
+            "type": "string",
+            "description": "What the query at query: is written in: sql, dax or kql."
+          },
+          "stream": {
+            "enum": [
+              "auto",
+              "join",
+              "last"
+            ],
+            "description": "For streamed replies: join every piece, take the last, or tell by itself (auto)."
+          },
+          "server": {
+            "type": "string",
+            "description": "MCP server URL."
+          },
+          "command": {
+            "type": [
+              "string",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Command that starts a stdio MCP server: a line, or a list of words."
+          },
+          "env": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Extra environment for the MCP command. Use ${ENV} for secrets."
+          },
+          "tool": {
+            "type": "string",
+            "description": "MCP tool to call. Optional when the server has one tool."
+          },
+          "argument": {
+            "type": "string",
+            "description": "Name of the tool argument that takes the question. Optional when the tool has one required argument."
+          },
+          "arguments": {
+            "type": "object",
+            "description": "Other tool arguments, sent with every call."
+          },
+          "discovery": {
+            "type": "boolean",
+            "description": "Fabric: false stops Countermark reading the agent's and models' definitions. Name the sources instead."
+          },
+          "impersonate": {
+            "type": "string",
+            "description": "Fabric: the user whose row-level security the right answers use, passed to executeQueries."
+          },
+          "model_file": {
+            "type": "string",
+            "description": "Cortex Analyst: a local copy of the semantic model file named in name, when the model is a file on a stage."
+          },
+          "fiscal_start_month": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 12,
+            "description": "The month the fiscal year starts in, when Countermark can't tell."
+          }
+        }
+      },
+      "sources": {
+        "type": "array",
+        "description": "Sources of truth. auto uses everything init found.",
+        "items": {
+          "oneOf": [
+            {
+              "const": "auto"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "description": "CSV, Excel, YAML or JSON with question and answer columns."
+                }
+              },
+              "required": [
+                "file"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "model": {
+                  "type": "string"
+                },
+                "workspace": {
+                  "type": "string",
+                  "description": "Another workspace than the agent's."
+                },
+                "measures": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The measures to test, when the model's definition can't be read."
+                },
+                "fiscal_start_month": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 12
+                },
+                "max": {
+                  "type": "integer",
+                  "description": "Most tests from this source."
+                }
+              },
+              "required": [
+                "model"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "examples": {}
+              },
+              "required": [
+                "examples"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "tables": {}
+              },
+              "required": [
+                "tables"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "metric_view": {
+                  "type": "string"
+                },
+                "fiscal_start_month": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 12
+                },
+                "max": {
+                  "type": "integer",
+                  "description": "Most tests from this source."
+                }
+              },
+              "required": [
+                "metric_view"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "semantic_view": {
+                  "type": "string"
+                },
+                "fiscal_start_month": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 12
+                },
+                "max": {
+                  "type": "integer",
+                  "description": "Most tests from this source."
+                }
+              },
+              "required": [
+                "semantic_view"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "space": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "space"
+              ]
+            }
+          ]
+        }
+      },
+      "engine": {
+        "type": "object",
+        "description": "For an agent you built (http, mcp): the data platform right answers are worked out on. Name one.",
+        "properties": {
+          "powerbi": {
+            "type": "object",
+            "description": "Fabric or Power BI: workspace, and auth if it differs from the top-level one."
+          },
+          "fabric": {
+            "type": "object",
+            "description": "Same as powerbi."
+          },
+          "databricks": {
+            "type": "object",
+            "description": "Databricks: workspace URL, warehouse ID, auth."
+          },
+          "snowflake": {
+            "type": "object",
+            "description": "Snowflake: account, warehouse, role, auth."
+          },
+          "demo": {
+            "type": "object",
+            "description": "The built-in sample data."
+          }
+        },
+        "additionalProperties": false,
+        "maxProperties": 1
+      },
+      "auth": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "enum": [
+              "user",
+              "service-principal",
+              "keypair",
+              "token",
+              "oauth",
+              "env",
+              "azure-cli",
+              "databricks-cli"
+            ],
+            "default": "user",
+            "description": "How to sign in. Each platform takes some of these, with its own settings next to method: tenant, client_id, client_secret, user, private_key, token and so on. Use ${ENV} for secrets."
+          },
+          "tenant": {
+            "type": "string",
+            "description": "Microsoft Entra tenant ID or domain."
+          },
+          "tenant_id": {
+            "type": "string",
+            "description": "Same as tenant."
+          },
+          "client_id": {
+            "type": "string",
+            "description": "App or service principal client ID."
+          },
+          "client_secret": {
+            "type": "string",
+            "description": "Service principal secret. Use ${ENV}."
+          },
+          "certificate": {
+            "type": "string",
+            "description": "Service principal certificate file, PEM or PFX."
+          },
+          "certificate_password": {
+            "type": "string",
+            "description": "Password of the certificate file. Use ${ENV}."
+          },
+          "user": {
+            "type": "string",
+            "description": "Snowflake user."
+          },
+          "private_key": {
+            "type": "string",
+            "description": "Snowflake key pair: a file path, or the key itself from ${ENV}."
+          },
+          "private_key_path": {
+            "type": "string",
+            "description": "Same as private_key, as a file path."
+          },
+          "private_key_passphrase": {
+            "type": "string",
+            "description": "Passphrase of an encrypted private key. Use ${ENV}."
+          },
+          "token": {
+            "type": "string",
+            "description": "A Databricks personal access token, or a Snowflake programmatic access or OAuth token. Use ${ENV}."
+          },
+          "profile": {
+            "type": "string",
+            "description": "databricks-cli: the profile to use."
+          }
+        }
+      },
+      "gen": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "max": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5000,
+            "default": 200,
+            "description": "Most tests gen writes from a model."
+          },
+          "phrasings": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3,
+            "default": 3,
+            "description": "Ways gen writes each question."
+          },
+          "seed": {
+            "type": "integer",
+            "default": 7,
+            "description": "Seed for picking questions. The same seed writes the same tests."
+          },
+          "tests": {
+            "type": "string",
+            "default": "tests/countermark.tests.yaml",
+            "description": "Where gen writes the tests and run reads them."
+          }
+        }
+      },
+      "score": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "headline_grades": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "A",
+                "B",
+                "C"
+              ]
+            },
+            "default": [
+              "A",
+              "B"
+            ],
+            "description": "Grades whose tests count in the score."
+          },
+          "tolerance": {
+            "type": "string",
+            "default": "0.5%",
+            "description": "Relative like 0.5%, or absolute like 2."
+          },
+          "gate": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "run exits with 1 below this score."
+          }
+        }
+      },
+      "run": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "concurrency": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 64,
+            "default": 4,
+            "description": "Questions asked at the same time."
+          },
+          "timeout": {
+            "type": "string",
+            "default": "60s",
+            "description": "Longest wait for one answer, like 60s or 5m."
+          },
+          "retries": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 5,
+            "description": "Times to ask a question again after a rate limit, a server error or a timeout."
+          },
+          "rate_per_minute": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Most questions a minute. 0 uses the platform's own limit."
+          }
+        }
+      },
+      "report": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "out": {
+            "type": "string",
+            "default": "./countermark-report.html",
+            "description": "Where run writes the HTML report."
+          },
+          "badge": {
+            "type": "string",
+            "default": "./countermark-badge.svg",
+            "description": "Where run --badge writes the badge."
+          }
+        }
+      }
+    }
+  },
+  "causes": [
+    {
+      "key": "wrong-measure",
+      "label": "wrong measure",
+      "title": "Wrong measure: <measure the agent used> used for <measure the question needs>",
+      "why": "The agent used <measure the agent used> where the question needs <measure the question needs>.",
+      "fix": "tell the agent \"<measure the question needs> means the [<measure the question needs>] measure\", or add this as an example query."
+    },
+    {
+      "key": "fiscal-calendar",
+      "label": "fiscal vs calendar year",
+      "title": "Fiscal year read as calendar year",
+      "why": "The agent used calendar dates where the business uses a fiscal year.",
+      "fix": "tell the agent which month the fiscal year starts in, and that quarters mean fiscal quarters."
+    },
+    {
+      "key": "filter-value",
+      "label": "filter value",
+      "title": "Filter value: \"<value the agent used>\" vs \"<value in the data>\"",
+      "why": "The agent filtered on \"<value the agent used>\", but the data says \"<value in the data>\".",
+      "fix": "tell the agent that \"<value the agent used>\" is written \"<value in the data>\" in the data."
+    },
+    {
+      "key": "missed-filter",
+      "label": "missed filter",
+      "title": "Missed a filter on <column>",
+      "why": "The agent's query has no filter on <column>.",
+      "fix": "add an example query that filters this way."
+    },
+    {
+      "key": "other-period",
+      "label": "different period",
+      "title": "Answered for a different period",
+      "why": "The agent answered for <period answered>, but the question means <period asked>.",
+      "fix": "tell the agent that \"last month\" and \"last quarter\" mean the full period before the one today is in."
+    },
+    {
+      "key": "change-count",
+      "label": "change as a count",
+      "title": "Answered the change as a count, not a percent",
+      "why": "The question asks for a percent change. The agent gave the difference as a count.",
+      "fix": "tell the agent to give changes as a percent, or ask for the count in the question."
+    },
+    {
+      "key": "units",
+      "label": "units",
+      "title": "Units: <unit given> instead of <unit expected>",
+      "why": "The number is in the wrong unit.",
+      "fix": "tell the agent how this measure is formatted."
+    },
+    {
+      "key": "double-count",
+      "label": "double count",
+      "title": "Double count: counted rows, not distinct values",
+      "why": "The agent counted every row instead of distinct values.",
+      "fix": "tell the agent to count distinct values for this measure."
+    },
+    {
+      "key": "rounding",
+      "label": "rounding",
+      "title": "Rounding",
+      "why": "The answer was rounded too far.",
+      "fix": "ask the agent to give more precise numbers."
+    },
+    {
+      "key": "unknown",
+      "label": "unknown",
+      "title": "Cause unknown: the agent didn't share its query",
+      "why": "The agent didn't share its query, so the cause can't be worked out.",
+      "fix": "look at the reply, then add an example query for this question."
+    }
+  ],
+  "usage_data": {
+    "allowed_fields": [
+      "install_id",
+      "version",
+      "os",
+      "arch",
+      "command",
+      "platform",
+      "tests",
+      "score_band",
+      "run_seconds",
+      "error_code",
+      "ci",
+      "$process_person_profile"
+    ],
+    "endpoint": "https://us.i.posthog.com/i/v0/e/",
+    "timeout": "2s",
+    "example": {
+      "api_key": "<project key, set in release builds>",
+      "distinct_id": "<random install ID>",
+      "event": "command",
+      "properties": {
+        "$process_person_profile": false,
+        "arch": "amd64",
+        "ci": true,
+        "command": "run",
+        "install_id": "<random install ID>",
+        "os": "linux",
+        "platform": "fabric",
+        "run_seconds": 372,
+        "score_band": "70-84",
+        "tests": 176,
+        "version": "0.1.0"
+      }
+    },
+    "score_bands": [
+      "85-100",
+      "70-84",
+      "50-69",
+      "0-49"
+    ]
+  },
+  "messages": [
+    {
+      "area": "Commands",
+      "file": "internal/cli/app.go",
+      "kind": "problem",
+      "title": "No … here",
+      "why": [
+        "Countermark needs to know which agent to test."
+      ],
+      "fix": [
+        "connect your agent: countermark init",
+        "try it on sample data: countermark demo"
+      ]
+    },
+    {
+      "area": "Commands",
+      "file": "internal/cli/app.go",
+      "kind": "problem",
+      "title": "Problem in …",
+      "why": [
+        "…"
+      ]
+    },
+    {
+      "area": "Commands",
+      "file": "internal/cli/app.go",
+      "kind": "problem",
+      "title": "This build can't connect to … agents",
+      "why": [
+        "It supports: …."
+      ],
+      "fix": [
+        "update countermark: countermark self-update",
+        "check agent.kind in …"
+      ]
+    },
+    {
+      "area": "Commands",
+      "file": "internal/cli/app.go",
+      "kind": "problem",
+      "title": "Problem in …",
+      "why": [
+        "…."
+      ]
+    },
+    {
+      "area": "Commands",
+      "file": "internal/cli/app.go",
+      "kind": "problem",
+      "title": "Can't connect to the …",
+      "why": [
+        "…"
+      ],
+      "fix": [
+        "check every connection and permission: countermark doctor"
+      ]
+    },
+    {
+      "area": "Commands",
+      "file": "internal/cli/app.go",
+      "kind": "problem",
+      "title": "Problem in …",
+      "why": [
+        "…. / … ."
+      ],
+      "fix": [
+        "…. / … ."
+      ]
+    },
+    {
+      "area": "Commands",
+      "file": "internal/cli/app.go",
+      "kind": "problem",
+      "title": "Can't read the sources of the …",
+      "why": [
+        "…"
+      ],
+      "fix": [
+        "check every connection and permission: countermark doctor"
+      ]
+    },
+    {
+      "area": "Commands",
+      "file": "internal/cli/ask.go",
+      "kind": "problem",
+      "title": "Can't save the run",
+      "why": [
+        "…"
+      ]
+    },
+    {
+      "area": "Commands",
+      "file": "internal/cli/ask.go",
+      "kind": "problem",
+      "title": "Stopped",
+      "why": [
+        "… of … answers saved. Nothing was lost."
+      ],
+      "fix": [
+        "pick up where it stopped: …"
+      ]
+    },
+    {
+      "area": "Commands",
+      "file": "internal/cli/ask.go",
+      "kind": "problem",
+      "title": "Can't reach …",
+      "why": [
+        "…."
+      ],
+      "fix": [
+        "run slower: countermark run --concurrency 1",
+        "pick up later: …"
+      ]
+    },
+    {
+      "area": "Commands",
+      "file": "internal/cli/ask.go",
+      "kind": "problem",
+      "title": "Can't write …",
+      "why": [
+        "…"
+      ],
+      "fix": [
+        "write it somewhere else, with report.out in countermark.yaml"
+      ]
+    },
+    {
+      "area": "Commands",
+      "file": "internal/cli/gen.go",
+      "kind": "problem",
+      "title": "Can't read …",
+      "why": [
+        "…"
+      ],
+      "fix": [
+        "write it again from scratch: countermark gen --refresh"
+      ]
+    },
+    {
+      "area": "Commands",
+      "file": "internal/cli/gen.go",
+      "kind": "problem",
+      "title": "Stopped",
+      "why": [
+        "Nothing was written. … is as it was."
+      ]
+    },
+    {
+      "area": "Commands",
+      "file": "internal/cli/gen.go",
+      "kind": "problem",
+      "title": "Can't write the tests",
+      "why": [
+        "…."
+      ],
+      "fix": [
+        "check every connection and permission: countermark doctor"
+      ]
+    },
+    {
+      "area": "Commands",
+      "file": "internal/cli/gen.go",
+      "kind": "problem",
+      "title": "Can't write …",
+      "why": [
+        "…"
+      ]
+    },
+    {
+      "area": "Commands",
+      "file": "internal/cli/gen.go",
+      "kind": "problem",
+      "title": "No source matches --only …",
+      "why": [
+        "The sources here are: …."
+      ]
+    },
+    {
+      "area": "Commands",
+      "file": "internal/cli/init.go",
+      "kind": "problem",
+      "title": "… already exists",
+      "why": [
+        "init won't overwrite it."
+      ],
+      "fix": [
+        "check it: countermark doctor",
+        "start over: countermark init --force"
+      ]
+    },
+    {
+      "area": "Commands",
+      "file": "internal/cli/init.go",
+      "kind": "problem",
+      "title": "Which agent?",
+      "why": [
+        "With --yes, init needs --agent."
+      ],
+      "fix": [
+        "for example: countermark init --yes --agent fabric:SalesAgent --workspace \"Northwind Sales\""
+      ]
+    },
+    {
+      "area": "Commands",
+      "file": "internal/cli/init.go",
+      "kind": "problem",
+      "title": "--endpoint is for Foundry agents",
+      "fix": [
+        "use --workspace for the URL or command of other agents"
+      ]
+    },
+    {
+      "area": "Commands",
+      "file": "internal/cli/init.go",
+      "kind": "problem",
+      "title": "--measures needs exactly one --source model=NAME",
+      "fix": [
+        "for example: countermark init --agent fabric:SalesAgent --no-discovery --source model=\"Sales Model\" --measures Revenue,Orders"
+      ]
+    },
+    {
+      "area": "Commands",
+      "file": "internal/cli/init.go",
+      "kind": "problem",
+      "title": "--no-discovery is for Fabric agents",
+      "why": [
+        "Only Fabric asks for a write permission to read an agent's setup."
+      ]
+    },
+    {
+      "area": "Commands",
+      "file": "internal/cli/init.go",
+      "kind": "problem",
+      "title": "--tenant is for Microsoft sign-in",
+      "why": [
+        "Snowflake and the sample agent don't sign in to Microsoft."
+      ],
+      "fix": [
+        "leave out --tenant and COUNTERMARK_TENANT"
+      ]
+    },
+    {
+      "area": "Commands",
+      "file": "internal/cli/init.go",
+      "kind": "problem",
+      "title": "--tenant needs your own directory, not …",
+      "fix": [
+        "Your directory ID is the Tenant ID on the Overview page of Microsoft Entra ID in the Azure portal, or run: az account show --query tenantId -o tsv"
+      ]
+    },
+    {
+      "area": "Commands",
+      "file": "internal/cli/init.go",
+      "kind": "problem",
+      "title": "--tenant … isn't a directory ID",
+      "why": [
+        "It's a GUID like 72f988bf-86f1-41af-91ab-2d7cd011db47, or a domain like contoso.onmicrosoft.com."
+      ],
+      "fix": [
+        "Your directory ID is the Tenant ID on the Overview page of Microsoft Entra ID in the Azure portal, or run: az account show --query tenantId -o tsv"
+      ]
+    },
+    {
+      "area": "Commands",
+      "file": "internal/cli/report.go",
+      "kind": "problem",
+      "title": "No saved runs here",
+      "why": [
+        "Runs are saved in .countermark/runs when countermark run finishes."
+      ],
+      "fix": [
+        "run your tests: countermark run"
+      ]
+    },
+    {
+      "area": "Commands",
+      "file": "internal/cli/report.go",
+      "kind": "problem",
+      "title": "Only one run so far",
+      "why": [
+        "diff needs two runs to compare."
+      ],
+      "fix": [
+        "fix something in the agent, then: countermark run"
+      ]
+    },
+    {
+      "area": "Commands",
+      "file": "internal/cli/report.go",
+      "kind": "problem",
+      "title": "Can't save the setting",
+      "why": [
+        "…"
+      ],
+      "fix": [
+        "set it for this shell: DO_NOT_TRACK=1"
+      ]
+    },
+    {
+      "area": "Commands",
+      "file": "internal/cli/report.go",
+      "kind": "problem",
+      "title": "… isn't a telemetry command",
+      "why": [
+        "Use status, off or on."
+      ]
+    },
+    {
+      "area": "Commands",
+      "file": "internal/cli/report.go",
+      "kind": "problem",
+      "title": "Update failed",
+      "why": [
+        "…."
+      ]
+    },
+    {
+      "area": "Commands",
+      "file": "internal/cli/root.go",
+      "kind": "problem",
+      "title": "--debug=… isn't known",
+      "fix": [
+        "use --debug for a log without data values, or --debug=full for everything"
+      ]
+    },
+    {
+      "area": "Commands",
+      "file": "internal/cli/run.go",
+      "kind": "problem",
+      "title": "--only … isn't known",
+      "why": [
+        "Use --only failed to ask the failed and unclear tests again."
+      ]
+    },
+    {
+      "area": "Commands",
+      "file": "internal/cli/run.go",
+      "kind": "problem",
+      "title": "Can't read …",
+      "why": [
+        "…"
+      ]
+    },
+    {
+      "area": "Commands",
+      "file": "internal/cli/run.go",
+      "kind": "problem",
+      "title": "No tests yet",
+      "why": [
+        "… is missing or empty."
+      ],
+      "fix": [
+        "write them: countermark gen"
+      ]
+    },
+    {
+      "area": "Commands",
+      "file": "internal/cli/run.go",
+      "kind": "problem",
+      "title": "Nothing to resume",
+      "why": [
+        "The last run finished."
+      ],
+      "fix": [
+        "start a new run: countermark run"
+      ]
+    },
+    {
+      "area": "Commands",
+      "file": "internal/cli/run.go",
+      "kind": "problem",
+      "title": "No finished run to take failures from",
+      "fix": [
+        "run everything first: countermark run"
+      ]
+    },
+    {
+      "area": "Commands",
+      "file": "internal/cli/run.go",
+      "kind": "problem",
+      "title": "--sample works on a new run only",
+      "why": [
+        "It can't be used with --resume or --only."
+      ]
+    },
+    {
+      "area": "Commands",
+      "file": "internal/cli/run.go",
+      "kind": "problem",
+      "title": "Can't reach the agent",
+      "why": [
+        "…."
+      ],
+      "fix": [
+        "check every connection and permission: countermark doctor"
+      ]
+    },
+    {
+      "area": "Databricks Genie",
+      "file": "internal/platform/genie.go",
+      "kind": "config",
+      "title": "a metric_view source needs its full name",
+      "fix": [
+        "write it like metric_view: main.sales.orders_mv"
+      ]
+    },
+    {
+      "area": "Databricks Genie",
+      "file": "internal/platform/genie.go",
+      "kind": "config",
+      "title": "fiscal_start_month for … is …",
+      "fix": [
+        "use a month number from 1 to 12"
+      ]
+    },
+    {
+      "area": "Databricks Genie",
+      "file": "internal/platform/genie.go",
+      "kind": "config",
+      "title": "a tables source needs a table or schema name",
+      "fix": [
+        "write it like tables: main.sales (every table in it) or main.sales.orders"
+      ]
+    },
+    {
+      "area": "Databricks Genie",
+      "file": "internal/platform/genie.go",
+      "kind": "config",
+      "title": "a Genie space reads metric views, not models",
+      "fix": [
+        "use metric_view: catalog.schema.view"
+      ]
+    },
+    {
+      "area": "Databricks Genie",
+      "file": "internal/platform/genie.go",
+      "kind": "config",
+      "title": "a Genie space can't use a … source",
+      "fix": [
+        "use auto, metric_view:, tables: or file:"
+      ]
+    },
+    {
+      "area": "Databricks Genie",
+      "file": "internal/platform/genie.go",
+      "kind": "config",
+      "title": "auto reads a Genie space's sources, and this agent isn't one",
+      "fix": [
+        "name the sources: - metric_view: catalog.schema.view or - tables: catalog.schema"
+      ]
+    },
+    {
+      "area": "Databricks Genie",
+      "file": "internal/platform/genie.go",
+      "kind": "config",
+      "title": "engine.databricks.warehouse is missing",
+      "fix": [
+        "set it to the ID of a SQL warehouse you can use"
+      ]
+    },
+    {
+      "area": "Databricks Genie",
+      "file": "internal/platform/genie.go",
+      "kind": "config",
+      "title": "agent.name is missing",
+      "fix": [
+        "set it to the Genie space's title or ID"
+      ]
+    },
+    {
+      "area": "Databricks Genie",
+      "file": "internal/platform/genie.go",
+      "kind": "config",
+      "title": "auth.token is missing",
+      "fix": [
+        "set it from an environment variable: token: ${DATABRICKS_TOKEN}"
+      ]
+    },
+    {
+      "area": "Databricks Genie",
+      "file": "internal/platform/genie.go",
+      "kind": "config",
+      "title": "a service principal needs client_id and client_secret",
+      "fix": [
+        "set them from environment variables: client_id: ${DATABRICKS_CLIENT_ID}, client_secret: ${DATABRICKS_CLIENT_SECRET}"
+      ]
+    },
+    {
+      "area": "Databricks Genie",
+      "file": "internal/platform/genie.go",
+      "kind": "config",
+      "title": "auth.method env found no Databricks credentials",
+      "fix": [
+        "set DATABRICKS_TOKEN, or DATABRICKS_CLIENT_ID and DATABRICKS_CLIENT_SECRET"
+      ]
+    },
+    {
+      "area": "Databricks Genie",
+      "file": "internal/platform/genie.go",
+      "kind": "config",
+      "title": "auth.method … doesn't work with Databricks",
+      "fix": [
+        "use user, service-principal, token, env, azure-cli or databricks-cli"
+      ]
+    },
+    {
+      "area": "Databricks Genie",
+      "file": "internal/platform/genie.go",
+      "kind": "config",
+      "title": "agent.workspace is missing",
+      "fix": [
+        "set it to the workspace URL, like https://adb-1234567890123456.7.azuredatabricks.net"
+      ]
+    },
+    {
+      "area": "Databricks Genie",
+      "file": "internal/platform/genie.go",
+      "kind": "check",
+      "title": "Signed in to Databricks",
+      "what": "…",
+      "fix": [
+        "Check the token in auth.token: it may have expired or been revoked. Make one under Settings, Developer, Access tokens.",
+        "Check client_id and client_secret, and that the service principal is added to the workspace.",
+        "Run: databricks auth login --host <workspace URL>",
+        "Run: az login",
+        "Run countermark doctor again to sign in, or use auth.method token or service-principal."
+      ]
+    },
+    {
+      "area": "Databricks Genie",
+      "file": "internal/platform/genie.go",
+      "kind": "check",
+      "title": "Sign-in saved",
+      "what": "…",
+      "fix": [
+        "On a server with no keychain, use a service principal: auth.method service-principal"
+      ]
+    },
+    {
+      "area": "Databricks Genie",
+      "file": "internal/platform/genie.go",
+      "kind": "check",
+      "title": "SQL warehouse",
+      "what": "…",
+      "fix": [
+        "Set agent.warehouse to a SQL warehouse ID."
+      ]
+    },
+    {
+      "area": "Databricks Genie",
+      "file": "internal/platform/genie.go",
+      "kind": "check",
+      "title": "SQL warehouse",
+      "what": "… is stopped",
+      "why": [
+        "It starts on the first query, which can take a few minutes, and it costs money while it runs."
+      ]
+    },
+    {
+      "area": "Databricks Genie",
+      "file": "internal/platform/genie.go",
+      "kind": "check",
+      "title": "SQL warehouse",
+      "what": "… is …",
+      "fix": [
+        "Set agent.warehouse to a working SQL warehouse."
+      ]
+    },
+    {
+      "area": "Databricks Genie",
+      "file": "internal/platform/genie.go",
+      "kind": "check",
+      "title": "…",
+      "what": "… measures, no date field, so no model questions",
+      "fix": [
+        "Add a date field to the metric view."
+      ]
+    },
+    {
+      "area": "Databricks Genie",
+      "file": "internal/platform/genie.go",
+      "kind": "check",
+      "title": "Space setup readable",
+      "what": "not read: that needs CAN EDIT on the space",
+      "why": [
+        "Without it, Countermark can't see the space's example SQL, metric views and tables."
+      ],
+      "fix": [
+        "Name the sources by hand in sources:, like - metric_view: main.sales.orders_mv and - tables: main.sales"
+      ]
+    },
+    {
+      "area": "Fabric and Power BI",
+      "file": "internal/platform/fabric.go",
+      "kind": "config",
+      "title": "measures for model … isn't a list",
+      "fix": [
+        "write it like measures: [Revenue, Orders]"
+      ]
+    },
+    {
+      "area": "Fabric and Power BI",
+      "file": "internal/platform/fabric.go",
+      "kind": "config",
+      "title": "fiscal_start_month for model … is …",
+      "fix": [
+        "use a month number from 1 to 12"
+      ]
+    },
+    {
+      "area": "Fabric and Power BI",
+      "file": "internal/platform/fabric.go",
+      "kind": "config",
+      "title": "a Fabric agent can't use a … source",
+      "fix": [
+        "use auto, model:, tables: or file:"
+      ]
+    },
+    {
+      "area": "Fabric and Power BI",
+      "file": "internal/platform/fabric.go",
+      "kind": "config",
+      "title": "agent.workspace is missing",
+      "fix": [
+        "set it to the Fabric workspace name or ID"
+      ]
+    },
+    {
+      "area": "Fabric and Power BI",
+      "file": "internal/platform/fabric.go",
+      "kind": "config",
+      "title": "auto reads a Fabric data agent's sources, and this agent isn't one",
+      "fix": [
+        "name the sources: - model: <semantic model> or - tables: <lakehouse or warehouse>"
+      ]
+    },
+    {
+      "area": "Fabric and Power BI",
+      "file": "internal/platform/fabric.go",
+      "kind": "config",
+      "title": "agent.name is missing",
+      "fix": [
+        "set it to the data agent's name"
+      ]
+    },
+    {
+      "area": "Fabric and Power BI",
+      "file": "internal/platform/fabric.go",
+      "kind": "check",
+      "title": "Signed in to Microsoft Entra ID",
+      "what": "…",
+      "fix": [
+        "Check auth.tenant, auth.client_id and the secret or certificate.",
+        "Set AZURE_TENANT_ID, AZURE_CLIENT_ID and AZURE_CLIENT_SECRET.",
+        "Sign in first: az login",
+        "Run the command again and finish signing in. On a machine with no browser, add --device-code."
+      ]
+    },
+    {
+      "area": "Fabric and Power BI",
+      "file": "internal/platform/fabric.go",
+      "kind": "check",
+      "title": "Sign-in saved",
+      "what": "…",
+      "fix": [
+        "On a server with no keychain, use a service principal: auth.method service-principal"
+      ]
+    },
+    {
+      "area": "Fabric and Power BI",
+      "file": "internal/platform/fabric.go",
+      "kind": "check",
+      "title": "… read",
+      "what": "…",
+      "fix": [
+        "Check the model has a date table with a date column; or read its definition (needs Contributor)."
+      ]
+    },
+    {
+      "area": "Fabric and Power BI",
+      "file": "internal/platform/fabric.go",
+      "kind": "check",
+      "title": "… answers DAX queries",
+      "what": "…",
+      "why": [
+        "The executeQueries API needs the tenant setting \"Dataset Execute Queries REST API\" and both Read and Build permission on the model."
+      ],
+      "fix": [
+        "In the Power BI admin portal, turn on Integration settings > Dataset Execute Queries REST API, and give your account Read and Build on …."
+      ]
+    },
+    {
+      "area": "Fabric and Power BI",
+      "file": "internal/platform/fabric.go",
+      "kind": "check",
+      "title": "… row-level security",
+      "what": "can't tell: …",
+      "fix": [
+        "Service principals also need the tenant setting \"Allow service principals to use Power BI APIs\"."
+      ]
+    },
+    {
+      "area": "Fabric and Power BI",
+      "file": "internal/platform/fabric.go",
+      "kind": "check",
+      "title": "… row-level security",
+      "what": "the model uses RLS, and executeQueries doesn't support service principals on RLS models",
+      "fix": [
+        "Sign in as a user instead: auth.method user"
+      ]
+    },
+    {
+      "area": "Fabric and Power BI",
+      "file": "internal/platform/fabric.go",
+      "kind": "check",
+      "title": "… SQL endpoint answers",
+      "what": "…",
+      "why": [
+        "Table mode uses T-SQL on the SQL analytics endpoint, over TCP port 1433, with an Entra token."
+      ],
+      "fix": [
+        "Check that port 1433 is open to *.datawarehouse.fabric.microsoft.com and that you can read …."
+      ]
+    },
+    {
+      "area": "Fabric and Power BI",
+      "file": "internal/platform/fabric.go",
+      "kind": "check",
+      "title": "…",
+      "what": "…",
+      "fix": [
+        "…"
+      ]
+    },
+    {
+      "area": "Fabric and Power BI",
+      "file": "internal/platform/fabric.go",
+      "kind": "check",
+      "title": "Data agent answers over MCP",
+      "what": "…",
+      "why": [
+        "Only a published data agent can be called. It needs an F2 or higher (or P1 or higher) capacity and the Copilot and data agent tenant settings."
+      ],
+      "fix": [
+        "Publish the agent in Fabric, then run doctor again."
+      ]
+    },
+    {
+      "area": "Fabric and Power BI",
+      "file": "internal/platform/fabric.go",
+      "kind": "check",
+      "title": "Agent definition readable",
+      "what": "not read: the permission it needs wasn't granted",
+      "fix": [
+        "Name the sources by hand in sources:, or set agent.discovery: false so it isn't asked again."
+      ]
+    },
+    {
+      "area": "Fabric and Power BI",
+      "file": "internal/platform/fabric.go",
+      "kind": "check",
+      "title": "Agent definition readable",
+      "what": "…",
+      "why": [
+        "Auto-discovery reads the agent's definition, which needs the Contributor role; without it, list the sources by hand."
+      ],
+      "fix": [
+        "Ask for Contributor on …, or add `- model: <semantic model>` and `- tables: <lakehouse>` under sources: in countermark.yaml."
+      ]
+    },
+    {
+      "area": "HTTP agents",
+      "file": "internal/platform/http.go",
+      "kind": "config",
+      "title": "agent.url is missing",
+      "fix": [
+        "set it to the address your agent takes questions at, like http://localhost:8000/ask"
+      ]
+    },
+    {
+      "area": "HTTP agents",
+      "file": "internal/platform/http.go",
+      "kind": "config",
+      "title": "agent.url … isn't an http or https address",
+      "fix": [
+        "write it like http://localhost:8000/ask"
+      ]
+    },
+    {
+      "area": "HTTP agents",
+      "file": "internal/platform/http.go",
+      "kind": "config",
+      "title": "agent.body doesn't put the question anywhere",
+      "fix": [
+        "put {{question}} where the question goes, like body: { question: \"{{question}}\" }"
+      ]
+    },
+    {
+      "area": "HTTP agents",
+      "file": "internal/platform/http.go",
+      "kind": "config",
+      "title": "agent.method is GET, and agent.url doesn't put the question anywhere",
+      "fix": [
+        "put {{question}} in the URL, like http://localhost:8000/ask?q={{question}}"
+      ]
+    },
+    {
+      "area": "HTTP agents",
+      "file": "internal/platform/http.go",
+      "kind": "config",
+      "title": "agent.method … isn't supported",
+      "fix": [
+        "use POST (the default), PUT, PATCH or GET"
+      ]
+    },
+    {
+      "area": "HTTP agents",
+      "file": "internal/platform/http.go",
+      "kind": "config",
+      "title": "agent.headers isn't a map",
+      "fix": [
+        "write it like headers: { Authorization: \"Bearer ${AGENT_TOKEN}\" }"
+      ]
+    },
+    {
+      "area": "HTTP agents",
+      "file": "internal/platform/http.go",
+      "kind": "config",
+      "title": "agent.…: …",
+      "fix": [
+        "write a JSONPath like $.answer.text or $.choices[0].message.content"
+      ]
+    },
+    {
+      "area": "HTTP agents",
+      "file": "internal/platform/http.go",
+      "kind": "config",
+      "title": "agent.stream is …",
+      "fix": [
+        "use auto, join (each event has a piece of the answer) or last (the last event has all of it)"
+      ]
+    },
+    {
+      "area": "MCP agents",
+      "file": "internal/mcpagent/mcpagent.go",
+      "kind": "config",
+      "title": "the server has no tool …. It has: …",
+      "fix": [
+        "set agent.tool to one of them"
+      ]
+    },
+    {
+      "area": "MCP agents",
+      "file": "internal/mcpagent/mcpagent.go",
+      "kind": "config",
+      "title": "the server has … tools: …",
+      "fix": [
+        "set agent.tool to the one that answers questions"
+      ]
+    },
+    {
+      "area": "MCP agents",
+      "file": "internal/mcpagent/mcpagent.go",
+      "kind": "config",
+      "title": "tool … has no argument …. It has: …",
+      "fix": [
+        "set agent.argument to the one that takes the question"
+      ]
+    },
+    {
+      "area": "MCP agents",
+      "file": "internal/mcpagent/mcpagent.go",
+      "kind": "config",
+      "title": "can't tell which argument of tool … takes the question. It has: …",
+      "fix": [
+        "set agent.argument"
+      ]
+    },
+    {
+      "area": "MCP agents",
+      "file": "internal/platform/mcp.go",
+      "kind": "config",
+      "title": "agent.command: …",
+      "fix": [
+        "close the quote, or write the command as a list: [./my-agent, --stdio]"
+      ]
+    },
+    {
+      "area": "MCP agents",
+      "file": "internal/platform/mcp.go",
+      "kind": "config",
+      "title": "agent.command isn't text or a list",
+      "fix": [
+        "write it like command: ./my-agent --stdio"
+      ]
+    },
+    {
+      "area": "MCP agents",
+      "file": "internal/platform/mcp.go",
+      "kind": "config",
+      "title": "agent has both server and command",
+      "fix": [
+        "keep server: for an MCP server over HTTP, or command: for one Countermark starts"
+      ]
+    },
+    {
+      "area": "MCP agents",
+      "file": "internal/platform/mcp.go",
+      "kind": "config",
+      "title": "agent.server or agent.command is missing",
+      "fix": [
+        "set server: http://localhost:3333/mcp, or command: ./my-agent --stdio"
+      ]
+    },
+    {
+      "area": "MCP agents",
+      "file": "internal/platform/mcp.go",
+      "kind": "config",
+      "title": "agent.server … isn't an http or https address",
+      "fix": [
+        "write it like http://localhost:3333/mcp"
+      ]
+    },
+    {
+      "area": "MCP agents",
+      "file": "internal/platform/mcp.go",
+      "kind": "config",
+      "title": "agent.… isn't a map",
+      "fix": [
+        "write it like …: { name: value }"
+      ]
+    },
+    {
+      "area": "Microsoft Foundry",
+      "file": "internal/platform/foundry.go",
+      "kind": "config",
+      "title": "agent.endpoint is missing",
+      "fix": [
+        "set it to the project endpoint from the Foundry portal, like https://<resource>.services.ai.azure.com/api/projects/<project>"
+      ]
+    },
+    {
+      "area": "Microsoft Foundry",
+      "file": "internal/platform/foundry.go",
+      "kind": "config",
+      "title": "agent.endpoint: …",
+      "fix": [
+        "set the environment variable"
+      ]
+    },
+    {
+      "area": "Microsoft Foundry",
+      "file": "internal/platform/foundry.go",
+      "kind": "config",
+      "title": "agent.endpoint …",
+      "fix": [
+        "copy the project endpoint from the Foundry portal: https://<resource>.services.ai.azure.com/api/projects/<project>"
+      ]
+    },
+    {
+      "area": "Microsoft Foundry",
+      "file": "internal/platform/foundry.go",
+      "kind": "config",
+      "title": "agent has both a name and an application",
+      "fix": [
+        "keep name: for an agent in the project, or application: for a published agent application"
+      ]
+    },
+    {
+      "area": "Microsoft Foundry",
+      "file": "internal/platform/foundry.go",
+      "kind": "config",
+      "title": "agent.name is missing",
+      "fix": [
+        "set it to the agent's name in the Foundry project, or set application: to a published agent application"
+      ]
+    },
+    {
+      "area": "Microsoft Foundry",
+      "file": "internal/platform/foundry.go",
+      "kind": "config",
+      "title": "agent applications answer over the Responses protocol",
+      "fix": [
+        "remove protocol: invocations"
+      ]
+    },
+    {
+      "area": "Microsoft Foundry",
+      "file": "internal/platform/foundry.go",
+      "kind": "config",
+      "title": "agent.protocol is …",
+      "fix": [
+        "use responses (the default) or invocations"
+      ]
+    },
+    {
+      "area": "Microsoft Foundry",
+      "file": "internal/platform/foundry.go",
+      "kind": "config",
+      "title": "agent.body doesn't put the question anywhere",
+      "fix": [
+        "put {{question}} where the question goes, like body: { message: \"{{question}}\" }"
+      ]
+    },
+    {
+      "area": "Microsoft Foundry",
+      "file": "internal/platform/foundry.go",
+      "kind": "check",
+      "title": "Agent found",
+      "what": "…",
+      "fix": [
+        "Check agent.name against the agents in the Foundry project."
+      ]
+    },
+    {
+      "area": "Microsoft Foundry",
+      "file": "internal/platform/foundry.go",
+      "kind": "check",
+      "title": "Agent found",
+      "what": "…",
+      "fix": [
+        "Sign in again, as someone with access to the project."
+      ]
+    },
+    {
+      "area": "Microsoft Foundry",
+      "file": "internal/platform/foundry.go",
+      "kind": "check",
+      "title": "Agent found",
+      "what": "can't read the agent: …",
+      "why": [
+        "Reading an agent needs more than asking it. The question below shows whether asking works."
+      ],
+      "fix": [
+        "…"
+      ]
+    },
+    {
+      "area": "Microsoft Foundry",
+      "file": "internal/platform/foundry.go",
+      "kind": "check",
+      "title": "Agent found",
+      "what": "…",
+      "fix": [
+        "Check agent.endpoint: copy it from the Foundry portal."
+      ]
+    },
+    {
+      "area": "Microsoft Foundry",
+      "file": "internal/platform/foundry.go",
+      "kind": "check",
+      "title": "Test answers kept",
+      "what": "This agent keeps each test answer in your project for up to 60 days.",
+      "why": [
+        "Foundry turned down store: false for this agent, so it keeps answers as it does by default."
+      ],
+      "fix": [
+        "If that matters, ask the project owner to delete them after a run, or tell us what Foundry said in the --debug log."
+      ]
+    },
+    {
+      "area": "Microsoft Foundry",
+      "file": "internal/platform/foundry.go",
+      "kind": "check",
+      "title": "Agent kind",
+      "what": "workflow agents were retired on December 1, 2026. Microsoft keeps running workflows only when they're deployed as hosted agents",
+      "fix": [
+        "Deploy the workflow's YAML as a hosted agent, and test that."
+      ]
+    },
+    {
+      "area": "Microsoft Foundry",
+      "file": "internal/platform/foundry.go",
+      "kind": "check",
+      "title": "Protocol",
+      "what": "invocations is for hosted agents, and this is a … agent",
+      "fix": [
+        "Remove protocol: invocations."
+      ]
+    },
+    {
+      "area": "Microsoft Foundry",
+      "file": "internal/platform/foundry.go",
+      "kind": "check",
+      "title": "Version …",
+      "what": "a hosted agent's endpoint serves one version at a time, so agent.version isn't used",
+      "fix": [
+        "Remove agent.version, or point the endpoint at that version in Foundry."
+      ]
+    },
+    {
+      "area": "Microsoft Foundry",
+      "file": "internal/platform/foundry.go",
+      "kind": "check",
+      "title": "Version …",
+      "what": "…",
+      "fix": [
+        "Check agent.version against the agent's versions in Foundry."
+      ]
+    },
+    {
+      "area": "Microsoft Foundry",
+      "file": "internal/platform/foundry.go",
+      "kind": "check",
+      "title": "Model deployment …",
+      "what": "…",
+      "fix": [
+        "The agent's model deployment is missing. Deploy the model again, or point the agent at another deployment."
+      ]
+    },
+    {
+      "area": "Other",
+      "file": "internal/platform/data.go",
+      "kind": "config",
+      "title": "engine: names …",
+      "fix": [
+        "name one data platform under engine:"
+      ]
+    },
+    {
+      "area": "Other",
+      "file": "internal/platform/data.go",
+      "kind": "config",
+      "title": "engine: … isn't known",
+      "fix": [
+        "use one of …"
+      ]
+    },
+    {
+      "area": "Other",
+      "file": "internal/platform/data.go",
+      "kind": "config",
+      "title": "engine.….auth isn't a map",
+      "fix": [
+        "write it like auth: { method: keypair, user: ..., private_key: ${SNOWFLAKE_KEY} }"
+      ]
+    },
+    {
+      "area": "Other",
+      "file": "internal/platform/data.go",
+      "kind": "config",
+      "title": "auto needs a data platform, and … has none of its own",
+      "fix": [
+        "list a question file (- file: tests/questions.csv), or name the platform under engine:, like engine: { powerbi: { workspace: Sales } }"
+      ]
+    },
+    {
+      "area": "Other",
+      "file": "internal/platform/data.go",
+      "kind": "config",
+      "title": "a … source needs a data platform to work out the right answers for …",
+      "fix": [
+        "name it under engine:, like engine: { snowflake: { account: myorg-myaccount } }, or use a question file"
+      ]
+    },
+    {
+      "area": "Other",
+      "file": "internal/platform/data.go",
+      "kind": "config",
+      "title": "there are no sources",
+      "fix": [
+        "add a question file under sources: (- file: tests/questions.csv), or a data platform under engine:"
+      ]
+    },
+    {
+      "area": "Question files",
+      "file": "internal/sources/file/file.go",
+      "kind": "file",
+      "title": "row …: …",
+      "fix": [
+        "correct that row, or remove it"
+      ]
+    },
+    {
+      "area": "Question files",
+      "file": "internal/sources/file/file.go",
+      "kind": "file",
+      "title": "the first row has no column named … (found: …)",
+      "fix": [
+        "add a column named … to the first row. Every question file needs a question and an answer column, in any order"
+      ]
+    },
+    {
+      "area": "Question files",
+      "file": "internal/sources/file/file.go",
+      "kind": "file",
+      "title": "the file doesn't exist",
+      "fix": [
+        "check the path under sources: in countermark.yaml. It's relative to the folder you run countermark in"
+      ]
+    },
+    {
+      "area": "Snowflake Cortex Agents",
+      "file": "internal/platform/cortex_agent.go",
+      "kind": "config",
+      "title": "agent.name is missing",
+      "fix": [
+        "set it to the agent object's full name, like SALES.PUBLIC.SALES_AGENT"
+      ]
+    },
+    {
+      "area": "Snowflake Cortex Agents",
+      "file": "internal/platform/cortex_agent.go",
+      "kind": "config",
+      "title": "agent.name …",
+      "fix": [
+        "write the agent's full name, like SALES.PUBLIC.SALES_AGENT"
+      ]
+    },
+    {
+      "area": "Snowflake Cortex Agents",
+      "file": "internal/platform/cortex_agent.go",
+      "kind": "config",
+      "title": "the agent's spec can't be read, so auto can't find its semantic views",
+      "fix": [
+        "name them under sources:, like - semantic_view: SALES.PUBLIC.ORDERS_SV (a secure agent shows its spec only to its owner role)"
+      ]
+    },
+    {
+      "area": "Snowflake Cortex Agents",
+      "file": "internal/platform/cortex_agent.go",
+      "kind": "check",
+      "title": "Agent found",
+      "what": "…",
+      "fix": [
+        "…"
+      ]
+    },
+    {
+      "area": "Snowflake Cortex Agents",
+      "file": "internal/platform/cortex_agent.go",
+      "kind": "check",
+      "title": "Agent found",
+      "what": "…",
+      "why": [
+        "Countermark reads the agent to find its tools; the same grant lets you ask it."
+      ],
+      "fix": [
+        "Ask an admin to run: GRANT USAGE ON AGENT … TO ROLE …"
+      ]
+    },
+    {
+      "area": "Snowflake Cortex Agents",
+      "file": "internal/platform/cortex_agent.go",
+      "kind": "check",
+      "title": "Tool …",
+      "what": "…, no execution_environment warehouse",
+      "why": [
+        "The docs don't say whether the agent runs Analyst's SQL without one. If it answers with SQL only, Countermark runs a single SELECT on your warehouse."
+      ]
+    },
+    {
+      "area": "Snowflake Cortex Agents",
+      "file": "internal/platform/cortex_agent.go",
+      "kind": "check",
+      "title": "Cortex Agents allowed",
+      "what": "the role has neither SNOWFLAKE.CORTEX_USER nor SNOWFLAKE.CORTEX_AGENT_USER",
+      "why": [
+        "Cortex Agents answer only roles with one of them."
+      ],
+      "fix": [
+        "Ask an admin to run: GRANT DATABASE ROLE SNOWFLAKE.CORTEX_AGENT_USER TO ROLE …"
+      ]
+    },
+    {
+      "area": "Snowflake Cortex Agents",
+      "file": "internal/platform/cortex_agent.go",
+      "kind": "check",
+      "title": "Cortex Agents allowed",
+      "what": "the role has SNOWFLAKE.CORTEX_AGENT_USER, which doesn't include Cortex Analyst",
+      "why": [
+        "The agent has Cortex Analyst tools."
+      ],
+      "fix": [
+        "Ask an admin to run: GRANT DATABASE ROLE SNOWFLAKE.CORTEX_ANALYST_USER TO ROLE …"
+      ]
+    },
+    {
+      "area": "Snowflake Cortex Analyst",
+      "file": "internal/platform/cortex.go",
+      "kind": "config",
+      "title": "agent.fiscal_start_month is …",
+      "fix": [
+        "use a month number from 1 to 12"
+      ]
+    },
+    {
+      "area": "Snowflake Cortex Analyst",
+      "file": "internal/platform/cortex.go",
+      "kind": "config",
+      "title": "auto reads Cortex Analyst's semantic view, and this agent isn't Cortex Analyst",
+      "fix": [
+        "name the sources: - semantic_view: DB.SCHEMA.VIEW or - tables: DB.SCHEMA"
+      ]
+    },
+    {
+      "area": "Snowflake Cortex Analyst",
+      "file": "internal/platform/cortex.go",
+      "kind": "config",
+      "title": "agent.name is missing",
+      "fix": [
+        "set it to the semantic view Cortex Analyst answers from, like SALES.PUBLIC.ORDERS_SV, or a model file on a stage, like @SALES.PUBLIC.MODELS/orders.yaml"
+      ]
+    },
+    {
+      "area": "Snowflake Cortex Analyst",
+      "file": "internal/platform/cortex.go",
+      "kind": "config",
+      "title": "key-pair sign-in needs user and private_key",
+      "fix": [
+        "set auth.user to the Snowflake user, and auth.private_key to the key file's path: private_key: ${SNOWFLAKE_PRIVATE_KEY_PATH}"
+      ]
+    },
+    {
+      "area": "Snowflake Cortex Analyst",
+      "file": "internal/platform/cortex.go",
+      "kind": "config",
+      "title": "auth.token is missing",
+      "fix": [
+        "set it from an environment variable: token: ${SNOWFLAKE_TOKEN}"
+      ]
+    },
+    {
+      "area": "Snowflake Cortex Analyst",
+      "file": "internal/platform/cortex.go",
+      "kind": "config",
+      "title": "auth.token is missing",
+      "fix": [
+        "set it to an OAuth access token from an environment variable: token: ${SNOWFLAKE_OAUTH_TOKEN}"
+      ]
+    },
+    {
+      "area": "Snowflake Cortex Analyst",
+      "file": "internal/platform/cortex.go",
+      "kind": "config",
+      "title": "auth.method env found no Snowflake credentials",
+      "fix": [
+        "set SNOWFLAKE_TOKEN to a programmatic access token, or SNOWFLAKE_USER and SNOWFLAKE_PRIVATE_KEY_PATH"
+      ]
+    },
+    {
+      "area": "Snowflake Cortex Analyst",
+      "file": "internal/platform/cortex.go",
+      "kind": "config",
+      "title": "Snowflake needs key-pair, token or OAuth sign-in here",
+      "fix": [
+        "set auth.method keypair with user and private_key, or auth.method token with token: ${SNOWFLAKE_TOKEN}"
+      ]
+    },
+    {
+      "area": "Snowflake Cortex Analyst",
+      "file": "internal/platform/cortex.go",
+      "kind": "config",
+      "title": "auth.method … doesn't work with Snowflake",
+      "fix": [
+        "use keypair, token, oauth or env"
+      ]
+    },
+    {
+      "area": "Snowflake Cortex Analyst",
+      "file": "internal/platform/cortex.go",
+      "kind": "check",
+      "title": "Signed in to Snowflake",
+      "what": "…",
+      "fix": [
+        "Check auth.user and auth.private_key, and that the public key is set on the user: ALTER USER <user> SET RSA_PUBLIC_KEY = '...'. DESC USER shows its fingerprint.",
+        "Check the token in auth.token: it may have expired (the default is 15 days), or need a network policy. Make one in Snowsight under your user, Programmatic access tokens.",
+        "The OAuth token may have expired. Get a new one from your identity provider.",
+        "Set auth.method keypair or token."
+      ]
+    },
+    {
+      "area": "Snowflake Cortex Analyst",
+      "file": "internal/platform/cortex.go",
+      "kind": "check",
+      "title": "Warehouse",
+      "what": "no warehouse: the user has no default one",
+      "fix": [
+        "Set agent.warehouse to a warehouse your role can use."
+      ]
+    },
+    {
+      "area": "Snowflake Cortex Analyst",
+      "file": "internal/platform/cortex.go",
+      "kind": "check",
+      "title": "…",
+      "what": "… metrics, no date dimension, so no questions about them",
+      "fix": [
+        "Add a time dimension to the semantic view."
+      ]
+    },
+    {
+      "area": "Snowflake Cortex Analyst",
+      "file": "internal/platform/cortex.go",
+      "kind": "config",
+      "title": "a semantic_view source needs its full name",
+      "fix": [
+        "write it like semantic_view: SALES.PUBLIC.ORDERS_SV"
+      ]
+    },
+    {
+      "area": "Snowflake Cortex Analyst",
+      "file": "internal/platform/cortex.go",
+      "kind": "config",
+      "title": "fiscal_start_month for … is …",
+      "fix": [
+        "use a month number from 1 to 12"
+      ]
+    },
+    {
+      "area": "Snowflake Cortex Analyst",
+      "file": "internal/platform/cortex.go",
+      "kind": "config",
+      "title": "a tables source needs a schema or table name",
+      "fix": [
+        "write it like tables: SALES.RAW (every table in it) or SALES.RAW.RETURNS"
+      ]
+    },
+    {
+      "area": "Snowflake Cortex Analyst",
+      "file": "internal/platform/cortex.go",
+      "kind": "config",
+      "title": "Cortex Analyst reads semantic views, not models",
+      "fix": [
+        "use semantic_view: DB.SCHEMA.VIEW"
+      ]
+    },
+    {
+      "area": "Snowflake Cortex Analyst",
+      "file": "internal/platform/cortex.go",
+      "kind": "config",
+      "title": "… can't use a … source",
+      "fix": [
+        "use auto, semantic_view:, tables: or file:"
+      ]
+    },
+    {
+      "area": "Snowflake Cortex Analyst",
+      "file": "internal/platform/cortex.go",
+      "kind": "config",
+      "title": "agent.account is missing",
+      "fix": [
+        "set it to the account identifier, like myorg-myaccount (run SELECT CURRENT_ORGANIZATION_NAME() || '-' || CURRENT_ACCOUNT_NAME() to see it)"
+      ]
+    },
+    {
+      "area": "Snowflake Cortex Analyst",
+      "file": "internal/platform/cortex.go",
+      "kind": "check",
+      "title": "Cortex Analyst allowed",
+      "what": "the role has neither SNOWFLAKE.CORTEX_USER nor SNOWFLAKE.CORTEX_ANALYST_USER",
+      "why": [
+        "Cortex Analyst answers only roles with one of them."
+      ],
+      "fix": [
+        "…"
+      ]
+    },
+    {
+      "area": "countermark.yaml",
+      "file": "internal/config/config.go",
+      "kind": "config",
+      "title": "there's no config file here",
+      "fix": [
+        "create one: countermark init"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+
+  [32m◉[0m [1mcountermark 0.1.0 · tests for data agents[0m
+
+  [1mStart here[0m
+    countermark demo      [90mTry it on sample data (1 min)[0m
+    countermark init      [90mConnect your agent and sources[0m
+
+  [1mTesting[0m
+    countermark doctor    [90mCheck access and permissions[0m
+    countermark gen       [90mWrite the tests[0m
+    countermark run       [90mAsk the agent and score it[0m
+    countermark report    [90mOpen or export the report[0m
+    countermark diff      [90mCompare two runs[0m
+
+  [1mOther[0m
+    telemetry · self-update · version
+
+  → Docs [34mcountermark.sh/docs[0m   [90mHelp on one command: countermark run --help[0m
+

@@ -1,0 +1,5 @@
+writing tests for SalesAgent
+[ok] reading the model: 41 measures, 4 date columns
+[ok] sampling real values: Bikes, Canada, 2025, Q3 ...
+[ok] writing questions: 176 questions, 3 ways each
+[ok] getting right answers: 176 right answers

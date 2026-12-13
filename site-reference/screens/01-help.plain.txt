@@ -1,0 +1,19 @@
+
+  countermark 0.1.0 - tests for data agents
+
+  Start here
+    countermark demo      Try it on sample data (1 min)
+    countermark init      Connect your agent and sources
+
+  Testing
+    countermark doctor    Check access and permissions
+    countermark gen       Write the tests
+    countermark run       Ask the agent and score it
+    countermark report    Open or export the report
+    countermark diff      Compare two runs
+
+  Other
+    telemetry - self-update - version
+
+  -> Docs countermark.sh/docs   Help on one command: countermark run --help
+

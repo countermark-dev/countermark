@@ -1,0 +1,17 @@
+
+  Checking SalesAgent
+
+  [ok] Agent reachable                         320 ms
+  [ok] Semantic model: Read + Build
+  [ok] Tenant allows executeQueries API
+  [ok] Lakehouse SQL endpoint reachable
+  [warn] Signed in as a service principal
+    Models with row-level security can't be queried this way.
+    -> Fix: sign in as a user: countermark init --auth user
+  [fail] Example queries: can't read agent definition
+    You need Contributor on the workspace to read them.
+    -> Fix: ask an admin, or skip them: --skip-source examples
+
+  4 ready - 1 warning - 1 problem
+  You can still run. 12 tests from example queries will be skipped.
+

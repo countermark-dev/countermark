@@ -1,0 +1,5 @@
+wrote countermark-report.html
+wrote countermark-results.json
+wrote countermark-junit.xml
+[ok] score 81 is above gate 75
+score=81 pass=133 fail=24 unclear=7 gate=75
