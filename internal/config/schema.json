@@ -41,7 +41,7 @@
         "tool": {"type": "string", "description": "MCP tool to call. Optional when the server has one tool."},
         "argument": {"type": "string", "description": "Name of the tool argument that takes the question. Optional when the tool has one required argument."},
         "arguments": {"type": "object", "description": "Other tool arguments, sent with every call."},
-        "discovery": {"type": "boolean", "description": "Fabric: false stops Countermark reading the agent's and models' definitions. Name the sources instead."},
+        "discovery": {"type": "boolean", "description": "Fabric: reading the agent's and models' definitions finds the sources, and Fabric requires Item.ReadWrite.All and SemanticModel.ReadWrite.All for it, even to read. true allows it without asking. false never reads them: name the sources instead. Unset: init, gen and doctor ask in a terminal, and run never asks."},
         "impersonate": {"type": "string", "description": "Fabric: the user whose row-level security the right answers use, passed to executeQueries."},
         "model_file": {"type": "string", "description": "Cortex Analyst: a local copy of the semantic model file named in name, when the model is a file on a stage."},
         "fiscal_start_month": {"type": "integer", "minimum": 1, "maximum": 12, "description": "The month the fiscal year starts in, when Countermark can't tell."}

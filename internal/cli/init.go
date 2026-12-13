@@ -388,6 +388,9 @@ func (a *App) afterInit(cmd *cobra.Command, cfg *config.Config, path string, int
 			p.Blank()
 			p.Line("%s Wrote %s", m.Ok(), m.Blue(path))
 			why, flags := "Can't read the agent's sources: that needs the Contributor role. List them by hand:", ""
+			if dd.NotGranted {
+				why = "Can't read the agent's sources: Fabric requires the Item.ReadWrite.All permission for that, and it wasn't allowed. Run init again in a terminal to be asked, or list them by hand:"
+			}
 			if dd.Off {
 				why, flags = "Discovery is off, so the agent's sources aren't read. List them by hand:", " --no-discovery"
 			}

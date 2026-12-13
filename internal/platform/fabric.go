@@ -91,7 +91,15 @@ func fabricCredential(cfg *config.Config) (*entra.Credential, error) {
 		o.CacheDir = filepath.Join(dir, "countermark")
 	}
 	o.Prompt = func(msg string) { fmt.Fprintln(os.Stderr, msg) }
-	o.Consent = askConsent
+	// agent.discovery: true is the opt-in for the write scopes Fabric asks
+	// for to read definitions. false never reads them (see fabricSettings).
+	optIn := strings.EqualFold(cfg.Agent.String("discovery"), "true")
+	o.Consent = func(scope string) error {
+		if optIn {
+			return nil
+		}
+		return askConsent(scope)
+	}
 	o.DeviceCode = DeviceCode
 	c, err := entra.New(o)
 	var se *entra.SettingError
@@ -106,25 +114,32 @@ func fabricCredential(cfg *config.Config) (*entra.Credential, error) {
 var DeviceCode bool
 
 // ConsentAsk shows why a write permission is needed and says whether to go
-// on. The CLI sets it when it can ask; nil shows the message and goes on.
+// on. The CLI sets it only for init, gen and doctor, in a terminal. When
+// it's nil the permission isn't asked for: run never asks, and neither does
+// anything with no one to answer.
 var ConsentAsk func(msg string) bool
 
-// ConsentMessage explains a write scope before Microsoft's sign-in asks for it.
+// ReadOnlyProof is where the code shows Countermark never writes to Fabric.
+const ReadOnlyProof = "https://github.com/countermark-dev/countermark/blob/main/internal/fabric/client.go (readOnly)"
+
+// ConsentMessage explains the write permissions before Microsoft's sign-in
+// asks for them. Both are asked for in one sign-in.
 func ConsentMessage(scope string) string {
-	what, perm := "an agent's setup", "Item.ReadWrite.All"
+	what := "your agent's setup"
 	if scope == entra.ScopeModelDefinition {
-		what, perm = "a semantic model's setup", "SemanticModel.ReadWrite.All"
+		what = "your semantic model's setup"
 	}
-	return fmt.Sprintf("Microsoft's API for reading %s needs this permission (%s). Countermark only reads. "+
-		"Skip it and name your sources by hand: --source model=... --source tables=...", what, perm)
+	return fmt.Sprintf("To find your sources, Countermark reads %s. Fabric only allows that with the permissions "+
+		"Item.ReadWrite.All and SemanticModel.ReadWrite.All. They have \"write\" in their names, but Fabric requires them even to read. "+
+		"Countermark never writes: its Fabric client refuses any request that isn't a read. See %s. "+
+		"Without them, name your sources by hand: --source model=... --source tables=...", what, ReadOnlyProof)
 }
 
 func askConsent(scope string) error {
-	msg := ConsentMessage(scope)
 	if ConsentAsk == nil {
-		fmt.Fprintln(os.Stderr, msg)
-		return nil
+		return entra.ErrWriteNotAsked
 	}
+	msg := ConsentMessage(scope)
 	if !ConsentAsk(msg) {
 		return entra.ErrConsentDeclined
 	}
@@ -246,7 +261,10 @@ func openFabric(ctx context.Context, cfg *config.Config) (*Conn, error) {
 			return append(srcs, files...), nil
 		},
 		Agent: func(ctx context.Context, _ []model.Test) (model.AgentClient, error) {
-			if _, err := s.Build(ctx); err != nil {
+			// Asking needs only the agent. Without its definition, the tests
+			// keep the right answers gen wrote.
+			var dd *fabric.DefinitionDenied
+			if _, err := s.Build(ctx); err != nil && !errors.As(err, &dd) {
 				return nil, err
 			}
 			return s.Agent(ctx)
@@ -449,9 +467,18 @@ func fabricAgentChecks(ctx context.Context, s *fabric.Session, workspace string,
 	switch {
 	case errors.Is(err, fabric.ErrDiscoveryOff):
 		add(Check{Name: "Agent definition readable", OK: true, Detail: "not read: discovery is off, sources are named by hand"})
+	case errors.Is(err, entra.ErrWriteNotAsked):
+		add(Check{Name: "Agent definition readable", Warn: true,
+			Detail: "not read: Fabric requires Item.ReadWrite.All to read it, and Countermark asks for that only with your OK",
+			Why:    "Countermark never writes: its Fabric client refuses any request that isn't a read. See " + ReadOnlyProof,
+			Fix:    "Run countermark doctor in a terminal to be asked, or set agent.discovery: true to allow it. Or name the sources by hand in sources:."})
 	case errors.Is(err, entra.ErrConsentDeclined):
-		add(Check{Name: "Agent definition readable", Warn: true, Detail: "not read: the permission it needs wasn't granted",
+		add(Check{Name: "Agent definition readable", Warn: true, Detail: "not read: you chose not to allow Item.ReadWrite.All",
 			Fix: "Name the sources by hand in sources:, or set agent.discovery: false so it isn't asked again."})
+	case err != nil && fabric.HasCode(err, "InsufficientScopes"):
+		add(Check{Name: "Agent definition readable", Code: "permission", Detail: "the sign-in doesn't include Item.ReadWrite.All",
+			Why: "Fabric requires Item.ReadWrite.All to read an agent's definition, even though reading changes nothing.",
+			Fix: "Run countermark doctor in a terminal and allow it when asked, or name the sources by hand in sources:."})
 	case err != nil && fabric.IsStatus(err, http.StatusForbidden, http.StatusUnauthorized):
 		c := Check{Name: "Agent definition readable", Code: "permission", Detail: ErrText(err),
 			Why: "Auto-discovery reads the agent's definition, which needs the Contributor role; without it, list the sources by hand.",

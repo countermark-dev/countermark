@@ -124,7 +124,8 @@ func (s *Session) agentLocked(ctx context.Context) (*Item, error) {
 }
 
 // Definition reads the data agent's definition. Reading it needs read and
-// write permission on the agent (the Contributor workspace role or higher).
+// write permission on the agent (the Contributor workspace role or higher),
+// and Microsoft's API asks for the Item.ReadWrite.All scope.
 func (s *Session) Definition(ctx context.Context) (*AgentDef, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -162,10 +163,12 @@ func (s *Session) Agent(ctx context.Context) (*Agent, error) {
 	if w, err := s.Workspace(ctx); err == nil {
 		info.Location = w.DisplayName
 	}
-	if s.S.NoDiscovery {
-		return NewAgent(s.C, it.WorkspaceID, it.ID, info, s.S.Version), nil
-	}
-	if def, err := s.Definition(ctx); err == nil {
+	// The definition only adds detail here: it's used when Build already
+	// read it, so asking the agent never asks for its write permission.
+	s.mu.Lock()
+	def := s.def
+	s.mu.Unlock()
+	if def != nil {
 		for _, src := range def.Sources {
 			info.Sources = append(info.Sources, src.Label())
 		}
@@ -270,7 +273,7 @@ func (s *Session) Build(ctx context.Context) ([]model.TruthSource, error) {
 		return nil, &DefinitionDenied{Agent: s.S.Agent, Off: true}
 	}
 	if denied && len(out) == 0 {
-		return nil, &DefinitionDenied{Agent: s.S.Agent}
+		return nil, &DefinitionDenied{Agent: s.S.Agent, NotGranted: errors.Is(s.defErr, entra.ErrConsentDeclined)}
 	}
 	s.denied = denied
 	if len(examples) > 0 {
@@ -453,13 +456,20 @@ func (s *Session) learnFormats(ctx context.Context, eng *DAXEngine, cal *model.C
 type DefinitionDenied struct {
 	Agent string
 	Off   bool // discovery was turned off
+	// NotGranted means the Item.ReadWrite.All permission wasn't granted:
+	// declined, or not asked for. Otherwise the role was missing.
+	NotGranted bool
 }
 
 func (e *DefinitionDenied) Error() string {
 	if e.Off {
 		return "discovery is off, so name the sources by hand in sources: (model: with its measures:, and tables:)"
 	}
-	return "can't read the definition of " + e.Agent + ": finding its sources needs the Contributor role and a permission Microsoft's API asks for. Name them by hand in sources: (model: and tables:)"
+	if e.NotGranted {
+		return "can't read the definition of " + e.Agent + ": Fabric requires the Item.ReadWrite.All permission to read it, and it wasn't granted. " +
+			"Allow it when asked, or set agent.discovery: true. Or name the sources by hand in sources: (model: and tables:)"
+	}
+	return "can't read the definition of " + e.Agent + ": finding its sources needs the Contributor role on the workspace. Name them by hand in sources: (model: and tables:)"
 }
 
 // ErrDiscoveryOff is returned instead of reading a definition when discovery is off.

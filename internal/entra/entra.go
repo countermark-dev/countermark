@@ -38,7 +38,8 @@ const (
 
 // Write scopes. Countermark only reads, but Microsoft's API for reading an
 // item's definition asks for write permission. People sign in with read
-// scopes only; these are asked for one at a time, when a definition is read.
+// scopes only; these are asked for when a definition is first read, both in
+// one sign-in, and only if Options.Consent agrees.
 const (
 	ScopeAgentDefinition = "https://api.fabric.microsoft.com/Item.ReadWrite.All"
 	ScopeModelDefinition = "https://api.fabric.microsoft.com/SemanticModel.ReadWrite.All"
@@ -49,6 +50,14 @@ var writeScopes = map[string]bool{ScopeAgentDefinition: true, ScopeModelDefiniti
 
 // ErrConsentDeclined is returned when the person chose not to grant a write scope.
 var ErrConsentDeclined = errors.New("permission to read definitions was not granted")
+
+// ErrWriteNotAsked is returned when a write scope wasn't granted before and
+// Countermark didn't ask for it: there was no one to ask, or the command
+// never asks. It matches ErrConsentDeclined.
+var ErrWriteNotAsked = fmt.Errorf("%w: Countermark didn't ask for it", ErrConsentDeclined)
+
+// allWriteScopes is every write scope, asked for together.
+func allWriteScopes() []string { return []string{ScopeAgentDefinition, ScopeModelDefinition} }
 
 // DefaultClientID is Countermark's own multi-tenant public client app, used
 // for device code sign-in. auth.client_id changes it.
@@ -459,6 +468,7 @@ type userCred struct {
 	open       func(string) error
 	noBrowser  func() string
 	timeout    time.Duration
+	refused    error // why write scopes weren't granted, once Consent said no
 
 	mu sync.Mutex
 }
@@ -519,14 +529,26 @@ func (u *userCred) GetToken(ctx context.Context, opts policy.TokenRequestOptions
 			}
 		}
 	}
+	scopes := opts.Scopes
 	for _, sc := range opts.Scopes {
-		if writeScopes[sc] && u.consent != nil {
+		if !writeScopes[sc] {
+			continue
+		}
+		// Asked once per run: a no stays a no for the other write scope.
+		if u.refused != nil {
+			return azcore.AccessToken{}, u.refused
+		}
+		if u.consent != nil {
 			if err := u.consent(sc); err != nil {
+				u.refused = err
 				return azcore.AccessToken{}, err
 			}
 		}
+		// Both write scopes in one sign-in, so reading a model's definition
+		// after the agent's doesn't need another.
+		scopes = allWriteScopes()
 	}
-	r, err := u.interactive(ctx, opts.Scopes)
+	r, err := u.interactive(ctx, scopes)
 	if err != nil {
 		return azcore.AccessToken{}, err
 	}
