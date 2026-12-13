@@ -146,6 +146,10 @@ type Score struct {
 	HeadlineGrades []model.Grade `yaml:"headline_grades,omitempty"`
 	Tolerance      string        `yaml:"tolerance,omitempty"`
 	Gate           int           `yaml:"gate,omitempty"`
+	// MinConsistency fails the run when the flip rate (the percent of
+	// questions whose runs gave different answers) is above it. Only with
+	// run.repeat above 1. Unset means no check; 0 allows no flips.
+	MinConsistency *int `yaml:"min_consistency,omitempty"`
 }
 
 // Run controls asking.
@@ -155,13 +159,22 @@ type Run struct {
 	Retries     int      `yaml:"retries,omitempty"`
 	// RatePerMinute caps questions per minute. 0 uses the platform's default.
 	RatePerMinute int `yaml:"rate_per_minute,omitempty"`
+	// Repeat asks each question this many times, 1 to 5. A question passes
+	// only when every run is right.
+	Repeat int `yaml:"repeat,omitempty"`
 }
 
 // Report says where reports go.
 type Report struct {
 	Out   string `yaml:"out,omitempty"`
 	Badge string `yaml:"badge,omitempty"`
+	// Credit puts a small "Tested with Countermark" link at the bottom of the
+	// HTML report and the pull request comment. On unless set to false.
+	Credit *bool `yaml:"credit,omitempty"`
 }
+
+// ShowCredit reports whether the "Tested with Countermark" link is on.
+func (r Report) ShowCredit() bool { return r.Credit == nil || *r.Credit }
 
 // Duration reads "60s", "2m" or a number of seconds.
 type Duration struct{ time.Duration }
@@ -351,6 +364,9 @@ func (c *Config) Defaults() {
 	if c.Run.Retries == 0 {
 		c.Run.Retries = 5
 	}
+	if c.Run.Repeat == 0 {
+		c.Run.Repeat = 1
+	}
 	if c.Report.Out == "" {
 		c.Report.Out = "./countermark-report.html"
 	}
@@ -478,6 +494,12 @@ func (c *Config) Validate() error {
 	}
 	if c.Score.Gate < 0 || c.Score.Gate > 100 {
 		return lineErr(0, fmt.Sprintf("score.gate is %d", c.Score.Gate), "use a number from 0 to 100")
+	}
+	if c.Run.Repeat < 1 || c.Run.Repeat > score.MaxRepeat {
+		return lineErr(0, fmt.Sprintf("run.repeat is %d", c.Run.Repeat), fmt.Sprintf("use a number from 1 to %d", score.MaxRepeat))
+	}
+	if m := c.Score.MinConsistency; m != nil && (*m < 0 || *m > 100) {
+		return lineErr(0, fmt.Sprintf("score.min_consistency is %d", *m), "use a percent from 0 to 100")
 	}
 	if c.Run.Concurrency < 1 || c.Run.Concurrency > 64 {
 		return lineErr(0, fmt.Sprintf("run.concurrency is %d", c.Run.Concurrency), "use a number from 1 to 64")
