@@ -381,12 +381,71 @@ func TestFabricConsentDeclined(t *testing.T) {
 		t.Fatalf("%d sources, %v", len(srcs), err)
 	}
 	for _, c := range conn.Doctor(ctx) {
-		if c.Name == "Agent definition readable" && (!c.Warn || !strings.Contains(c.Detail, "wasn't granted")) {
+		if c.Name == "Agent definition readable" && (!c.Warn || !strings.Contains(c.Detail, "you chose not to allow Item.ReadWrite.All")) {
 			t.Errorf("%+v", c)
 		}
 	}
-	if m := ConsentMessage(entra.ScopeAgentDefinition); !strings.Contains(m, "Countermark only reads") || !strings.Contains(m, "--source model=") {
-		t.Errorf("message: %s", m)
+	m := ConsentMessage(entra.ScopeAgentDefinition)
+	for _, want := range []string{"Item.ReadWrite.All", "Fabric requires them even to read", "Countermark never writes", ReadOnlyProof, "--source model="} {
+		if !strings.Contains(m, want) {
+			t.Errorf("message lacks %q: %s", want, m)
+		}
+	}
+}
+
+// refusing stands for a token source whose write scopes fail one way.
+type refusing struct {
+	token string
+	err   error
+}
+
+func (r refusing) Token(_ context.Context, scope string) (string, error) {
+	if scope == entra.ScopeAgentDefinition || scope == entra.ScopeModelDefinition {
+		return "", r.err
+	}
+	return r.token, nil
+}
+
+// Without the write permission, doctor says why in plain words and run
+// still asks the agent: only finding sources needs the definition.
+func TestFabricWithoutWritePermission(t *testing.T) {
+	f, _ := fakeFabric(t)
+	ctx := context.Background()
+	FabricEnv.Tokens = refusing{f.Token, entra.ErrWriteNotAsked}
+	conn, err := Open(ctx, fabricConfig(t, "sources:\n  - auto\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, c := range conn.Doctor(ctx) {
+		if c.Name == "Agent definition readable" {
+			found = true
+			if !c.Warn || !strings.Contains(c.Detail, "asks for that only with your OK") || !strings.Contains(c.Why, "never writes") || !strings.Contains(c.Fix, "agent.discovery: true") {
+				t.Errorf("not asked: %+v", c)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("no agent definition check")
+	}
+	if _, err := conn.Agent(ctx, nil); err != nil {
+		t.Fatalf("run can't ask the agent without its definition: %v", err)
+	}
+	_, err = conn.TruthSources(ctx)
+	if err == nil || !strings.Contains(err.Error(), "Fabric requires the Item.ReadWrite.All permission to read it") {
+		t.Fatalf("gen without sources: %v", err)
+	}
+
+	// A token without the scope: Fabric answers 403 InsufficientScopes, which
+	// is about the sign-in, not the workspace role.
+	f2, _ := fakeFabric(t)
+	f2.WriteToken = "write-token"
+	FabricEnv.Tokens = entra.Static(f2.Token)
+	conn, _ = Open(ctx, fabricConfig(t, "sources:\n  - auto\n"))
+	for _, c := range conn.Doctor(ctx) {
+		if c.Name == "Agent definition readable" && (!strings.Contains(c.Detail, "doesn't include Item.ReadWrite.All") || strings.Contains(c.Why+c.Fix, "Contributor")) {
+			t.Errorf("insufficient scopes: %+v", c)
+		}
 	}
 }
 

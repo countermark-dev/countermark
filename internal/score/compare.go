@@ -62,7 +62,31 @@ func (t Tolerance) Allowed(expected float64, unit model.Unit) float64 {
 
 var refusal = regexp.MustCompile(`(?i)\b(i can(?:no|')t|i(?: am|'m) (?:not able|unable)|unable to|i don'?t (?:have|know)|no data (?:available|found)|not enough (?:data|information)|i couldn'?t find|there is no data|sorry)\b`)
 
-// Judge decides pass, fail or unclear for one reply.
+// noAccess matches an agent saying it can't reach its data, in the words
+// agents use. A Fabric data agent called by an identity without access to
+// its semantic model said: "I can’t retrieve this because I don’t have
+// access to the required sales-data artifact. Please grant access to
+// artifact 63acb575-..."
+var noAccess = regexp.MustCompile(`(?i)\b(?:(?:don|doesn)['’]?t|do(?:es)? not|no longer) have (?:the )?(?:required )?(?:access|permissions?)\b|\baccess (?:to [^.]{0,80} )?(?:is |was )?(?:currently )?denied\b|\b(?:permission|access) denied\b|\binsufficient (?:permissions?|privileges|access)\b|\bnot (?:authorized|authorised|permitted) to (?:access|read|query|view)\b|\bgrant (?:me |us )?access to\b|\b(?:can(?:no|['’])?t|unable to|could(?:n['’]?t| not)) access (?:the |this |that |your )?(?:[\w-]+ ){0,3}(?:data|artifact|model|dataset|tables?|lakehouse|warehouse|source)s?\b`)
+
+// NoAccessFix is the fix when the agent can't reach its data.
+const NoAccessFix = "give the account or service principal the agent runs as access to the data the agent uses, such as its semantic model or tables."
+
+// quoteReply quotes the start of a reply for an error line.
+func quoteReply(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > 200 {
+		s = string(r[:200]) + "..."
+	}
+	return strconv.Quote(s)
+}
+
+// NoAccess reports whether a reply says the agent can't reach its data.
+func NoAccess(text string) bool { return noAccess.MatchString(text) }
+
+// Judge decides pass, fail or unclear for one reply. A reply saying the
+// agent can't reach its data is Errored with CauseNoAccess: the question
+// wasn't answered, so it isn't scored.
 func Judge(t model.Test, r *model.Reply, tol Tolerance) model.Result {
 	res := model.Result{TestID: t.ID, Question: t.Question}
 	if r == nil {
@@ -73,6 +97,12 @@ func Judge(t model.Test, r *model.Reply, tol Tolerance) model.Result {
 	res.Reply = r.Text
 	res.AgentQuery = r.Query
 	res.AgentDialect = r.Dialect
+	if NoAccess(r.Text) {
+		res.Verdict = model.Errored
+		res.Cause = CauseNoAccess
+		res.Error = "the agent can't access the data: " + quoteReply(r.Text)
+		return res
+	}
 	if len(t.Expected.List) > 0 {
 		return judgeList(t, r, res)
 	}

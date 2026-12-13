@@ -60,7 +60,8 @@ func (a *App) ask(ctx context.Context, j askJob) (*model.Run, error) {
 	}
 	var view *ui.RunView
 	if !a.Quiet && !a.JSON {
-		view = ui.NewRunView(a.Out, m, j.Info.Name, len(j.Asked), conc, j.Sample)
+		view = ui.NewRunView(a.Out, m, j.Info.Name, len(j.Asked), conc, j.Opts.Repeat, j.Sample)
+		j.Opts.OnAttempt = view.Answered
 		j.Opts.OnResult = func(r model.Result) {
 			t := byID[r.TestID]
 			l := ui.Latest{Verdict: string(r.Verdict), Question: r.Question, Got: r.GotText,
@@ -219,6 +220,28 @@ func unansweredProblem(j askJob, errs []model.Result, asked int) *ExitError {
 		what = j.Info.Name + " didn't answer any question"
 	} else {
 		why = append(why, "The score leaves them out, so this run doesn't count as finished.")
+	}
+	noAccess := 0
+	for _, e := range errs {
+		if e.Cause == score.CauseNoAccess {
+			noAccess++
+		}
+	}
+	if noAccess > 0 {
+		// The agent's own identity can't reach its data: a permission to
+		// grant, not an answer to score.
+		c := score.Cause{Key: score.CauseNoAccess}
+		what = fmt.Sprintf("%s: %d of %d questions", c.Long(), noAccess, asked)
+		for _, e := range errs {
+			if e.Cause == score.CauseNoAccess {
+				why = []string{capital(strings.TrimSuffix(e.Error, ".")) + "."}
+				break
+			}
+		}
+		why = append(why, "These questions aren't scored, so this run doesn't count as finished.")
+		return &ExitError{Code: ExitUnreachable, ErrCode: "no-access", Problem: &ui.Problem{
+			What: what, Why: why,
+			Fixes: []ui.Fix{{Label: "Fix", Text: capital(strings.TrimSuffix(score.NoAccessFix, ".")) + ", then:", Command: j.ResumeHint}}}}
 	}
 	return &ExitError{Code: ExitUnreachable, ErrCode: "unanswered", Problem: &ui.Problem{
 		What: what, Why: why,

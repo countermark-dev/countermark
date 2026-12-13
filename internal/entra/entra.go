@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -38,7 +39,8 @@ const (
 
 // Write scopes. Countermark only reads, but Microsoft's API for reading an
 // item's definition asks for write permission. People sign in with read
-// scopes only; these are asked for one at a time, when a definition is read.
+// scopes only; these are asked for when a definition is first read, both in
+// one sign-in, and only if Options.Consent agrees.
 const (
 	ScopeAgentDefinition = "https://api.fabric.microsoft.com/Item.ReadWrite.All"
 	ScopeModelDefinition = "https://api.fabric.microsoft.com/SemanticModel.ReadWrite.All"
@@ -49,6 +51,14 @@ var writeScopes = map[string]bool{ScopeAgentDefinition: true, ScopeModelDefiniti
 
 // ErrConsentDeclined is returned when the person chose not to grant a write scope.
 var ErrConsentDeclined = errors.New("permission to read definitions was not granted")
+
+// ErrWriteNotAsked is returned when a write scope wasn't granted before and
+// Countermark didn't ask for it: there was no one to ask, or the command
+// never asks. It matches ErrConsentDeclined.
+var ErrWriteNotAsked = fmt.Errorf("%w: Countermark didn't ask for it", ErrConsentDeclined)
+
+// allWriteScopes is every write scope, asked for together.
+func allWriteScopes() []string { return []string{ScopeAgentDefinition, ScopeModelDefinition} }
 
 // DefaultClientID is Countermark's own multi-tenant public client app, used
 // for device code sign-in. auth.client_id changes it.
@@ -76,6 +86,12 @@ func AppBlocked(err error) bool {
 // SharedTenant is where people sign in when auth.tenant isn't set. Microsoft
 // takes only work and school accounts there.
 const SharedTenant = "organizations"
+
+// ConsumerTenant is the home directory of every personal Microsoft account.
+const ConsumerTenant = "9188040d-6c67-4c5b-b112-36a304b66dad"
+
+// SignOutCommand forgets saved sign-ins, so the next run asks who to sign in as.
+const SignOutCommand = "countermark auth signout"
 
 // TenantFix is the command that names your directory, so a personal
 // Microsoft account can sign in.
@@ -459,8 +475,11 @@ type userCred struct {
 	open       func(string) error
 	noBrowser  func() string
 	timeout    time.Duration
+	refused    error // why write scopes weren't granted, once Consent said no
 
-	mu sync.Mutex
+	mu      sync.Mutex
+	account string // who tokens are for, once known
+	noted   string // the account a note was shown for
 }
 
 func newUser(o Options) (*userCred, error) {
@@ -513,24 +532,125 @@ func (u *userCred) GetToken(ctx context.Context, opts policy.TokenRequestOptions
 	defer u.mu.Unlock()
 	accts, err := u.client.Accounts(ctx)
 	if err == nil {
-		for _, a := range accts {
+		own, guests := savedAccounts(accts, u.tenant)
+		list := own
+		if len(own) == 0 {
+			list = guests
+		}
+		for _, a := range list {
 			if r, err := u.client.AcquireTokenSilent(ctx, opts.Scopes, public.WithSilentAccount(a)); err == nil {
+				u.use(a.PreferredUsername, savedNote(a.PreferredUsername, len(own) == 0, len(list)))
 				return azcore.AccessToken{Token: r.AccessToken, ExpiresOn: r.ExpiresOn}, nil
 			}
 		}
 	}
+	scopes := opts.Scopes
 	for _, sc := range opts.Scopes {
-		if writeScopes[sc] && u.consent != nil {
+		if !writeScopes[sc] {
+			continue
+		}
+		// Asked once per run: a no stays a no for the other write scope.
+		if u.refused != nil {
+			return azcore.AccessToken{}, u.refused
+		}
+		if u.consent != nil {
 			if err := u.consent(sc); err != nil {
+				u.refused = err
 				return azcore.AccessToken{}, err
 			}
 		}
+		// Both write scopes in one sign-in, so reading a model's definition
+		// after the agent's doesn't need another.
+		scopes = allWriteScopes()
 	}
-	r, err := u.interactive(ctx, opts.Scopes)
+	r, err := u.interactive(ctx, scopes)
 	if err != nil {
 		return azcore.AccessToken{}, err
 	}
+	u.use(r.Account.PreferredUsername, "")
 	return azcore.AccessToken{Token: r.AccessToken, ExpiresOn: r.ExpiresOn}, nil
+}
+
+// savedAccounts picks the saved accounts that may sign in to tenant without
+// asking. own are accounts whose home is that directory, or, when tenant is a
+// domain, whose name is in it. guests come from another directory but signed
+// in to this one before. Accounts from other directories are left out, so a
+// run never signs in as someone from another tenant without asking.
+func savedAccounts(accts []public.Account, tenant string) (own, guests []public.Account) {
+	t := strings.ToLower(tenant)
+	for _, a := range accts {
+		home := ""
+		if i := strings.LastIndex(a.HomeAccountID, "."); i >= 0 {
+			home = strings.ToLower(a.HomeAccountID[i+1:])
+		}
+		switch {
+		case t == SharedTenant:
+			// Personal accounts can't sign in to "organizations".
+			if home != ConsumerTenant {
+				own = append(own, a)
+			}
+		case home == t, strings.Contains(t, ".") && strings.HasSuffix(strings.ToLower(a.PreferredUsername), "@"+t):
+			own = append(own, a)
+		case strings.EqualFold(a.Realm, t):
+			guests = append(guests, a)
+		}
+	}
+	return own, guests
+}
+
+// savedNote says which saved account a run uses when that might surprise:
+// a guest from another directory, or one of several.
+func savedNote(name string, guest bool, n int) string {
+	switch {
+	case guest:
+		return fmt.Sprintf("Using the saved sign-in for %s, an account from another directory. To sign in as someone else, run: %s", name, SignOutCommand)
+	case n > 1:
+		return fmt.Sprintf("%d sign-ins are saved for this directory. Using %s. To sign in as someone else, run: %s", n, name, SignOutCommand)
+	}
+	return ""
+}
+
+// use records who tokens are for, and shows a note once per account.
+func (u *userCred) use(name, note string) {
+	u.account = name
+	if note != "" && u.noted != name {
+		u.noted = name
+		u.prompt(note)
+	}
+}
+
+// Account is who a person signed in as, once a token has been got. Empty
+// for other methods.
+func (c *Credential) Account() string {
+	if c.user == nil {
+		return ""
+	}
+	c.user.mu.Lock()
+	defer c.user.mu.Unlock()
+	return c.user.account
+}
+
+// ForgetSaved deletes saved sign-ins in dir: the Entra token cache, the other
+// sealed files named, and the keychain key that encrypts them. It returns the
+// files it removed. A nil ring uses the OS keychain.
+func ForgetSaved(dir string, ring Keyring, files ...string) ([]string, error) {
+	if ring == nil {
+		ring = osKeyring{}
+	}
+	var removed []string
+	for _, f := range append([]string{cacheFile}, files...) {
+		err := os.Remove(filepath.Join(dir, f))
+		switch {
+		case err == nil:
+			removed = append(removed, f)
+		case !errors.Is(err, os.ErrNotExist):
+			return removed, err
+		}
+	}
+	if err := ring.Delete(keyringService, keyringUser); err != nil && !errors.Is(err, ErrNoSecret) {
+		return removed, err
+	}
+	return removed, nil
 }
 
 // SignOut forgets cached accounts and deletes the cache.

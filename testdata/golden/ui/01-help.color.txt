@@ -13,7 +13,7 @@
     countermark diff      [90mCompare two runs[0m
 
   [1mOther[0m
-    telemetry · self-update · version
+    auth signout · telemetry · self-update · version
 
   → Docs [34mcountermark.sh/docs[0m   [90mHelp on one command: countermark run --help[0m
 

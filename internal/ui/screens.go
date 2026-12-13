@@ -38,7 +38,7 @@ func Help(w io.Writer, m Mode, version string) {
 		{"countermark diff", "Compare two runs"},
 	})
 	p.Line("%s", m.Bold("Other"))
-	p.Line("  %s", "telemetry · self-update · version")
+	p.Line("  %s", "auth signout · telemetry · self-update · version")
 	p.Blank()
 	p.Line("%s Docs %s   %s", m.Arrow(), m.Blue("countermark.sh/docs"), m.Grey("Help on one command: countermark run --help"))
 	p.Blank()
@@ -242,7 +242,15 @@ type RunView struct {
 	agent               string
 	sample              bool // the demo: answers come at once, so no note about slow agents
 	stop, stopped       chan struct{}
+	// repeat is how many times each question is asked (run --repeat), and
+	// answers how many single answers are in, so progress moves with each
+	// answer, not only when a question's last answer arrives.
+	repeat, answers int
 }
+
+// PlainEvery is how often plain mode prints a progress line during a run,
+// so a long run in CI never looks stuck.
+var PlainEvery = 30 * time.Second
 
 // FirstAnswerNote is shown until the first answer of a run comes back.
 const FirstAnswerNote = "Waiting for the first answer. Agents that run code can take 30 seconds or more."
@@ -251,23 +259,53 @@ const FirstAnswerNote = "Waiting for the first answer. Agents that run code can 
 // second, so the time keeps moving while the agent is slow to answer. sample
 // is true for the demo, whose answers come at once: it leaves out the note
 // about agents that run code.
-func NewRunView(w io.Writer, m Mode, agent string, total, concurrency int, sample bool) *RunView {
-	v := &RunView{p: Printer{w, m}, total: total, conc: concurrency, start: time.Now(), now: time.Now, agent: agent, sample: sample}
-	if m.Animate {
+//
+// repeat is how many times each question is asked; 0 or 1 for once.
+func NewRunView(w io.Writer, m Mode, agent string, total, concurrency, repeat int, sample bool) *RunView {
+	v := &RunView{p: Printer{w, m}, total: total, conc: concurrency, start: time.Now(), now: time.Now, agent: agent, sample: sample, repeat: max(repeat, 1)}
+	times := ""
+	if v.repeat > 1 {
+		times = fmt.Sprintf(", %d times each", v.repeat)
+	}
+	switch {
+	case m.Animate:
 		v.p.Blank()
-		v.p.Line("Asking %s %d questions · %d at a time", m.Bold(agent), total, concurrency)
+		v.p.Line("Asking %s %d questions%s · %d at a time", m.Bold(agent), total, times, concurrency)
 		v.p.Blank()
-		v.tick(time.Second)
-	} else if sample {
-		v.p.Raw("[....] asking %d questions.", total)
-	} else {
-		v.p.Raw("[....] asking %d questions. Agents that run code can take 30 seconds or more each.", total)
+		v.tick(time.Second, v.draw)
+	case sample:
+		v.p.Raw("[....] asking %d questions%s.", total, times)
+	default:
+		v.p.Raw("[....] asking %d questions%s. Agents that run code can take 30 seconds or more each.", total, times)
+		v.tick(PlainEvery, v.plainProgress)
 	}
 	return v
 }
 
-// tick redraws the view every interval until Finish.
-func (v *RunView) tick(every time.Duration) {
+// Answered records one answer to a question asked more than once, before
+// all of its answers are in. Questions asked once need only Add.
+func (v *RunView) Answered() {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.answers++
+	if v.p.M.Animate {
+		v.draw()
+	}
+}
+
+// plainProgress is the line plain mode prints every PlainEvery.
+func (v *RunView) plainProgress() {
+	done := v.pass + v.fail + v.unclear
+	el := DurationCompact(v.now().Sub(v.start).Round(time.Second))
+	if v.repeat > 1 {
+		v.p.Raw("[....] %d of %d answers in, %d of %d questions done, %s", v.answers, v.total*v.repeat, done, v.total, el)
+		return
+	}
+	v.p.Raw("[....] %d of %d questions answered, %s", done, v.total, el)
+}
+
+// tick calls f every interval until Finish.
+func (v *RunView) tick(every time.Duration, f func()) {
 	v.stop, v.stopped = make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(v.stopped)
@@ -279,7 +317,7 @@ func (v *RunView) tick(every time.Duration) {
 				return
 			case <-t.C:
 				v.mu.Lock()
-				v.draw()
+				f()
 				v.mu.Unlock()
 			}
 		}
@@ -314,19 +352,30 @@ func (v *RunView) draw() {
 	}
 	done := v.pass + v.fail + v.unclear
 	el := v.now().Sub(v.start)
+	// With --repeat, progress counts single answers.
+	got, all, unit := done, v.total, ""
+	if v.repeat > 1 {
+		got, all, unit = max(v.answers, done*v.repeat), v.total*v.repeat, " answers"
+	}
 	left := ""
-	if done > 0 && done < v.total {
-		rem := time.Duration(float64(el) / float64(done) * float64(v.total-done))
+	if got > 0 && got < all {
+		rem := time.Duration(float64(el) / float64(got) * float64(all-got))
 		left = " · about " + Duration(rem.Round(time.Second)) + " left"
 	}
 	n := 0
 	line := func(format string, a ...any) { v.p.Line(format, a...); n++ }
-	line("%s %d/%d   %s%s", m.Bar(done, v.total, 20), done, v.total, Duration(el.Round(time.Second)), m.Grey(left))
+	line("%s %d/%d%s   %s%s", m.Bar(got, all, 20), got, all, unit, Duration(el.Round(time.Second)), m.Grey(left))
 	waiting := v.total - done
-	line("%s %d  %s %d  %s %d%s", m.Ok(), v.pass, m.FailSym(), v.fail, m.Unclear(), v.unclear, m.Grey(fmt.Sprintf(" · %d waiting", waiting)))
+	waitWord := "waiting"
+	if v.repeat > 1 {
+		waitWord = "questions waiting"
+	}
+	line("%s %d  %s %d  %s %d%s", m.Ok(), v.pass, m.FailSym(), v.fail, m.Unclear(), v.unclear, m.Grey(fmt.Sprintf(" · %d %s", waiting, waitWord)))
 	v.p.Blank()
 	n++
-	if done == 0 && v.sample {
+	if done == 0 && got > 0 {
+		line("%s", m.Grey(fmt.Sprintf("Waiting for every question's %d answers.", v.repeat)))
+	} else if done == 0 && v.sample {
 		line("%s", m.Grey("Waiting for the first answer."))
 	} else if done == 0 {
 		line("%s", m.Grey(FirstAnswerNote))

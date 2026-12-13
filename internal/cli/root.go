@@ -49,7 +49,7 @@ func (a *App) root() *cobra.Command {
 			}
 			platform.DeviceCode = a.DeviceCode
 			platform.ConsentAsk = nil
-			if a.mode().Animate && a.Stdin != nil && !a.JSON {
+			if asksForWrite(cmd.Name()) && a.mode().Animate && a.Stdin != nil && !a.JSON {
 				platform.ConsentAsk = a.askConsent
 			}
 			if a.Telemetry != nil && cmd.Name() != "telemetry" && !a.JSON && !a.Quiet {
@@ -77,7 +77,7 @@ func (a *App) root() *cobra.Command {
 	root.CompletionOptions.DisableDefaultCmd = true
 
 	root.AddCommand(a.demoCmd(), a.initCmd(), a.doctorCmd(), a.genCmd(), a.runCmd(), a.reportCmd(), a.diffCmd(),
-		a.telemetryCmd(), a.selfUpdateCmd(), a.versionCmd())
+		a.authCmd(), a.telemetryCmd(), a.selfUpdateCmd(), a.versionCmd())
 	return root
 }
 
@@ -123,13 +123,24 @@ func splitLines(s string) []string {
 	return out
 }
 
+// asksForWrite says whether a command may ask for Fabric's write
+// permissions: only the ones that find sources, and only in a terminal.
+// run never asks.
+func asksForWrite(cmd string) bool {
+	switch cmd {
+	case "init", "gen", "doctor":
+		return true
+	}
+	return false
+}
+
 // askConsent shows why Microsoft's sign-in is about to ask for a write
 // permission, and asks whether to go on.
 func (a *App) askConsent(msg string) bool {
 	p := a.printer()
 	p.Blank()
 	p.Line("%s %s", p.M.Warn(), msg)
-	fmt.Fprint(a.Out, "Ask for it now? [y/N] ")
+	fmt.Fprint(a.Out, "Allow it? You'll sign in once more. [y/N] ")
 	line, _ := bufio.NewReader(a.Stdin).ReadString('\n')
 	v := strings.ToLower(strings.TrimSpace(line))
 	return v == "y" || v == "yes"
