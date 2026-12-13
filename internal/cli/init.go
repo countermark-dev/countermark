@@ -46,6 +46,35 @@ func (a *App) initCmd() *cobra.Command {
 			if path == "" {
 				path = "countermark.yaml"
 			}
+			if _, err := os.Stat(path); err == nil && !force && onlyTenant(cmd) {
+				// init --tenant on an existing file names the directory and
+				// keeps everything else: the fix for a personal account.
+				k, au, eng := "", "", ""
+				if c, err := config.Load(path); err == nil {
+					k, au = c.Agent.Kind, c.Auth.Method
+					for name := range c.Engine {
+						eng = name
+					}
+				}
+				if pr := tenantProblem(k, tenant, au, eng); pr != nil {
+					return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: pr}
+				}
+				if err := config.SetAuthTenant(path, tenant); err != nil {
+					var ce *config.Error
+					if errors.As(err, &ce) {
+						return &ExitError{Code: ExitConfig, ErrCode: "config", Err: err, Problem: &ui.Problem{What: "Problem in " + path, Why: []string{sentence(ce.What)}, Fixes: []ui.Fix{{Label: "Fix", Text: ce.Fix}}}}
+					}
+					return &ExitError{Code: ExitConfig, ErrCode: "write", Err: err, Problem: &ui.Problem{What: "Can't write " + path, Why: []string{err.Error()}}}
+				}
+				if !a.Quiet && !a.JSON {
+					p := a.printer()
+					p.Blank()
+					p.Line("%s Set auth.tenant in %s. Everything else is as it was.", p.M.Ok(), p.M.Blue(path))
+					p.Line("%s Next: %s", p.M.Arrow(), p.M.Bold("countermark doctor"))
+					p.Blank()
+				}
+				return nil
+			}
 			if _, err := os.Stat(path); err == nil && !force {
 				return &ExitError{Code: ExitConfig, ErrCode: "config", Problem: &ui.Problem{
 					What: path + " already exists", Why: []string{"init won't overwrite it."},
@@ -73,7 +102,7 @@ func (a *App) initCmd() *cobra.Command {
 			}
 			if kind == "" {
 				return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
-					What: "Which agent?", Why: []string{"With --yes, init needs --agent."},
+					What: "Which agent?", Why: []string{whichWhy(yes)},
 					Fixes: []ui.Fix{{Label: "Fix", Text: "for example:", Command: "countermark init --yes --agent fabric:SalesAgent --workspace \"Northwind Sales\""}}}}
 			}
 			cfg := &config.Config{Agent: config.Agent{Kind: kind, Name: name, Workspace: location}, Auth: config.Auth{Method: auth}}
@@ -89,7 +118,7 @@ func (a *App) initCmd() *cobra.Command {
 				tenant = strings.TrimSpace(a.Getenv("COUNTERMARK_TENANT"))
 			}
 			if tenant != "" {
-				if pr := tenantProblem(kind, tenant); pr != nil {
+				if pr := tenantProblem(kind, tenant, auth, engine); pr != nil {
 					return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: pr}
 				}
 				cfg.Auth.Settings = map[string]any{"tenant": tenant}
@@ -145,11 +174,11 @@ func (a *App) initCmd() *cobra.Command {
 	f.StringVar(&kind, "agent", "", "fabric, genie, cortex, cortex-agent, foundry, http, mcp or demo, with the name after a colon: fabric:SalesAgent")
 	f.StringVar(&name, "name", "", "the agent's name")
 	f.StringVar(&location, "workspace", "", "workspace, space, account or URL, depending on the agent")
-	f.StringSliceVar(&sources, "source", nil, "a source of truth: auto, model, examples, tables or file=PATH (repeat it)")
+	f.StringSliceVar(&sources, "source", nil, "a source of truth: auto, model, examples, tables, metric_view (Databricks), semantic_view (Snowflake) or file=PATH (repeat it)")
 	f.StringVar(&endpoint, "endpoint", "", "Foundry: the project endpoint, https://<resource>.services.ai.azure.com/api/projects/<project>")
 	f.StringVar(&engine, "engine", "", "for an agent you built: where right answers come from: powerbi, databricks, snowflake or demo")
-	f.StringVar(&tenant, "tenant", "", "Microsoft sign-in: your directory (tenant) ID, needed for a personal Microsoft account. Or set COUNTERMARK_TENANT")
-	f.StringVar(&auth, "auth", "user", "user, service-principal, keypair, token, oauth, env, azure-cli or databricks-cli")
+	f.StringVar(&tenant, "tenant", "", "Microsoft sign-in: your directory (tenant) ID, for a personal Microsoft account or a tenant where you're a guest. Or set COUNTERMARK_TENANT when you run init. With countermark.yaml already there, --tenant alone sets it in the file")
+	f.StringVar(&auth, "auth", "user", "how to sign in: user, service-principal, keypair, token, oauth, env, azure-cli or databricks-cli. Each platform's docs page lists the ones it takes")
 	f.BoolVar(&yes, "yes", false, "ask nothing; use the flags")
 	f.BoolVar(&force, "force", false, "overwrite an existing countermark.yaml")
 	f.BoolVar(&noDiscovery, "no-discovery", false, "Fabric: never read agent or model definitions, so no write permission is asked for")
@@ -157,25 +186,52 @@ func (a *App) initCmd() *cobra.Command {
 	return cmd
 }
 
+// whichWhy says why init can't ask which agent.
+func whichWhy(yes bool) string {
+	if yes {
+		return "With --yes, init needs --agent."
+	}
+	return "Without a terminal to ask in, init needs --agent."
+}
+
+// onlyTenant reports whether --tenant is the only init flag given.
+func onlyTenant(cmd *cobra.Command) bool {
+	f := cmd.Flags()
+	if !f.Changed("tenant") {
+		return false
+	}
+	for _, n := range []string{"agent", "name", "workspace", "source", "endpoint", "engine", "auth", "no-discovery", "measures"} {
+		if f.Changed(n) {
+			return false
+		}
+	}
+	return true
+}
+
 // tenantProblem checks --tenant: it's for agents that sign in to Microsoft,
 // and names one directory.
-func tenantProblem(kind, tenant string) *ui.Problem {
+func tenantProblem(kind, tenant, auth, engine string) *ui.Problem {
 	switch kind {
 	case config.KindCortex, config.KindCortexAgent, config.KindDemo:
 		return &ui.Problem{What: "--tenant is for Microsoft sign-in",
 			Why: []string{"Snowflake and the sample agent don't sign in to Microsoft."}, Fixes: []ui.Fix{{Label: "Fix", Text: "leave out --tenant and COUNTERMARK_TENANT"}}}
-	}
-	switch strings.ToLower(tenant) {
-	case "organizations", "common", "consumers":
-		return &ui.Problem{What: "--tenant needs your own directory, not " + tenant,
-			Fixes: []ui.Fix{{Label: "Fix", Text: entra.TenantWhere}}}
-	}
-	for _, r := range tenant {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '.') {
-			return &ui.Problem{What: fmt.Sprintf("--tenant %q isn't a directory ID", tenant),
-				Why:   []string{"It's a GUID like 72f988bf-86f1-41af-91ab-2d7cd011db47, or a domain like contoso.onmicrosoft.com."},
-				Fixes: []ui.Fix{{Label: "Fix", Text: entra.TenantWhere}}}
+	case config.KindGenie:
+		if auth != "azure-cli" && auth != "service-principal" {
+			return &ui.Problem{What: "--tenant is for Microsoft sign-in",
+				Why:   []string{"Databricks uses its own sign-in unless auth.method is azure-cli or service-principal."},
+				Fixes: []ui.Fix{{Label: "Fix", Text: "add --auth azure-cli, or leave out --tenant"}}}
 		}
+	case config.KindHTTP, config.KindMCP:
+		if engine != "powerbi" && engine != "fabric" {
+			return &ui.Problem{What: "--tenant is for Microsoft sign-in",
+				Why:   []string{"An agent you built signs in to Microsoft only for right answers from Power BI: --engine powerbi."},
+				Fixes: []ui.Fix{{Label: "Fix", Text: "leave out --tenant"}}}
+		}
+	}
+	if p := entra.TenantProblem(tenant); p != "" {
+		return &ui.Problem{What: strings.Replace(p, "auth.tenant", "--tenant", 1),
+			Why:   []string{"It's a GUID like 72f988bf-86f1-41af-91ab-2d7cd011db47, or a domain like contoso.onmicrosoft.com."},
+			Fixes: []ui.Fix{{Label: "Fix", Text: entra.TenantWhere}}}
 	}
 	return nil
 }
@@ -481,7 +537,7 @@ func (w *wizard) View() string {
 	}
 	b.WriteString("  Agent name: " + w.name + cursor(w.step == 1) + "\n")
 	if w.step == 2 && c.Location != "" {
-		b.WriteString("  " + c.Location + " " + wzGrey.Render("(optional)") + ": " + w.location + cursor(true) + "\n")
+		b.WriteString("  " + c.Location + ": " + w.location + cursor(true) + "\n")
 	}
 	b.WriteString("\n  " + wzGrey.Render("enter to go on · esc to stop") + "\n")
 	return b.String()

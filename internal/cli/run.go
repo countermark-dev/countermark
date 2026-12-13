@@ -42,7 +42,8 @@ func (a *App) runCmd() *cobra.Command {
 			}
 			tests, err := gen.ReadTests(cfg.Gen.Tests)
 			if err != nil {
-				return &ExitError{Code: ExitConfig, ErrCode: "tests", Err: err, Problem: &ui.Problem{What: "Can't read " + cfg.Gen.Tests, Why: []string{err.Error()}}}
+				return &ExitError{Code: ExitConfig, ErrCode: "tests", Err: err, Problem: &ui.Problem{What: "Can't read " + cfg.Gen.Tests, Why: []string{sentence(strings.TrimPrefix(err.Error(), "yaml: "))},
+					Fixes: []ui.Fix{{Label: "Fix", Text: "fix the line it names, or write the tests again:", Command: "countermark gen --refresh"}}}}
 			}
 			if len(tests) == 0 {
 				return &ExitError{Code: ExitConfig, ErrCode: "tests", Problem: &ui.Problem{
@@ -156,13 +157,13 @@ func (a *App) runCmd() *cobra.Command {
 			agent, err := conn.Agent(ctx, tests)
 			if err != nil {
 				return &ExitError{Code: ExitUnreachable, ErrCode: "unreachable", Err: err, Problem: &ui.Problem{
-					What: "Can't reach the agent", Why: []string{capital(err.Error()) + "."},
+					What: "Can't reach the agent", Why: []string{sentence(err.Error())},
 					Fixes: []ui.Fix{{Label: "Fix", Text: "check every connection and permission:", Command: "countermark doctor"}}}}
 			}
 			info, err := agent.Describe(ctx)
 			if err != nil {
 				return &ExitError{Code: ExitUnreachable, ErrCode: "unreachable", Err: err, Problem: &ui.Problem{
-					What: "Can't reach the agent", Why: []string{capital(err.Error()) + "."},
+					What: "Can't reach the agent", Why: []string{sentence(err.Error())},
 					Fixes: []ui.Fix{{Label: "Fix", Text: "check every connection and permission:", Command: "countermark doctor"}}}}
 			}
 			if cfg.Agent.Name != "" && info.Name == "" {

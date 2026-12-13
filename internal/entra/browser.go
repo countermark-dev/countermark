@@ -67,7 +67,7 @@ func fileExists(p string) bool {
 func noBrowser(env func(string) string, exists func(string) bool, goos string) string {
 	for _, k := range []string{"CI", "GITHUB_ACTIONS", "TF_BUILD", "GITLAB_CI", "BUILDKITE", "JENKINS_URL"} {
 		if v := env(k); v != "" && v != "false" && v != "0" {
-			return "this looks like a CI job"
+			return ciJob
 		}
 	}
 	if env("SSH_CONNECTION") != "" || env("SSH_TTY") != "" || env("SSH_CLIENT") != "" {
@@ -83,6 +83,12 @@ func noBrowser(env func(string) string, exists func(string) bool, goos string) s
 	}
 	return ""
 }
+
+const ciJob = "this looks like a CI job"
+
+// ErrCIUser is a person's sign-in asked for in a CI job, where nobody can
+// finish it. --device-code still allows it.
+var ErrCIUser = errors.New("a CI job can't sign in as a person. Use auth.method service-principal, env or azure-cli, or add --device-code to sign in with a code anyway")
 
 // errNoStart is a browser sign-in that couldn't begin: no browser opened,
 // or the local address for the redirect couldn't be used.
@@ -106,6 +112,9 @@ func (u *userCred) browserSignIn(ctx context.Context, scopes []string) (public.A
 	}
 	opts := []public.AcquireInteractiveOption{public.WithRedirectURI("http://localhost"), public.WithOpenURL(open)}
 	r, err := u.client.AcquireTokenInteractive(ctx, scopes, opts...)
+	if err != nil && isNetwork(err) {
+		return r, &NetworkError{Err: err}
+	}
 	if err != nil && !opened && ctx.Err() == nil {
 		return r, &errNoStart{err}
 	}
@@ -116,6 +125,9 @@ func (u *userCred) browserSignIn(ctx context.Context, scopes []string) (public.A
 func (u *userCred) deviceSignIn(ctx context.Context, scopes []string) (public.AuthResult, error) {
 	dc, err := u.client.AcquireTokenByDeviceCode(ctx, scopes)
 	if err != nil {
+		if isNetwork(err) {
+			return public.AuthResult{}, &NetworkError{Err: err}
+		}
 		return public.AuthResult{}, err
 	}
 	res := dc.Result
@@ -152,6 +164,10 @@ func (u *userCred) signIn(ctx context.Context, scopes []string) (public.AuthResu
 		return u.deviceSignIn(ctx, scopes)
 	}
 	if why := u.noBrowser(); why != "" {
+		if why == ciJob {
+			// Nobody is there to enter a code: say so now, not in 10 minutes.
+			return public.AuthResult{}, ErrCIUser
+		}
 		u.prompt(fmt.Sprintf("Signing in with a device code, because %s.", why))
 		return u.deviceSignIn(ctx, scopes)
 	}

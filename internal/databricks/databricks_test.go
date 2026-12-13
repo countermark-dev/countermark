@@ -96,7 +96,7 @@ func TestUserOAuth(t *testing.T) {
 	dir, ring := t.TempDir(), &memRing{}
 	port := freePort(t)
 	var opened string
-	u := &UserOAuth{Host: f.URL, HTTP: f.Client(), Store: entra.NewSealedFile(dir, "databricks-tokens.bin", ring), Port: port, Wait: 10 * time.Second,
+	u := &UserOAuth{Host: f.URL, HTTP: f.Client(), Store: entra.NewSealedFile(dir, "databricks-tokens.bin", ring), Port: port, Wait: 10 * time.Second, NoBrowser: func() string { return "" },
 		Open: func(auth string) error {
 			opened = auth
 			p, err := url.Parse(auth)
@@ -122,7 +122,7 @@ func TestUserOAuth(t *testing.T) {
 		t.Fatalf("%q %v", tok, err)
 	}
 	// A new run uses the saved refresh token, without the browser.
-	u2 := &UserOAuth{Host: f.URL, HTTP: f.Client(), Store: entra.NewSealedFile(dir, "databricks-tokens.bin", ring),
+	u2 := &UserOAuth{Host: f.URL, HTTP: f.Client(), Store: entra.NewSealedFile(dir, "databricks-tokens.bin", ring), NoBrowser: func() string { return "" },
 		Open: func(string) error { t.Error("opened the browser again"); return nil }}
 	if tok, err := u2.Token(context.Background()); err != nil || tok != databrickstest.Token {
 		t.Fatalf("%q %v", tok, err)

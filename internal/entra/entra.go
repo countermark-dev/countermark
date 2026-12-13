@@ -13,8 +13,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -77,7 +79,7 @@ const SharedTenant = "organizations"
 
 // TenantFix is the command that names your directory, so a personal
 // Microsoft account can sign in.
-const TenantFix = "countermark init --force --tenant <directory ID>"
+const TenantFix = "countermark init --tenant <directory ID>"
 
 // TenantWhere says where to find the directory ID.
 const TenantWhere = "Your directory ID is the Tenant ID on the Overview page of Microsoft Entra ID in the Azure portal, or run: az account show --query tenantId -o tsv"
@@ -170,6 +172,15 @@ func (c *Credential) Token(ctx context.Context, scope string) (string, error) {
 		// Apps get their permissions from the app registration: .default.
 		scope = ScopeFabric
 	}
+	if c.method == "azure-cli" {
+		// The Azure SDK stops az after 10 seconds unless the call has a
+		// deadline of its own, and az often takes longer on a cold start.
+		if _, ok := ctx.Deadline(); !ok {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, time.Minute)
+			defer cancel()
+		}
+	}
 	t, err := c.cred.GetToken(ctx, policy.TokenRequestOptions{Scopes: []string{scope}})
 	var te *TimeoutError
 	if errors.Is(err, ErrConsentDeclined) || errors.As(err, &te) {
@@ -225,17 +236,89 @@ func (e *AuthError) Error() string {
 		return fmt.Sprintf("sign-in with auth.method %s failed: your account isn't in the directory %s. Check auth.tenant in countermark.yaml is the directory that holds your Azure subscription. %s",
 			e.Method, e.Tenant, TenantWhere)
 	}
+	var ne *NetworkError
+	if errors.As(e.Err, &ne) || isNetwork(e.Err) {
+		return fmt.Sprintf("sign-in with auth.method %s failed: %s", e.Method, (&NetworkError{}).Error())
+	}
 	return fmt.Sprintf("sign-in with auth.method %s failed: %s", e.Method, summary(e.Err.Error()))
 }
 
-// summary picks the useful part of a sign-in error. MSAL's errors start
-// with a header like "server response error:" and put the reason below it.
+// plainRefusals are Microsoft's common refusals, in plain words with the fix.
+var plainRefusals = []struct{ code, text string }{
+	{"AADSTS50076", "your organization needs multi-factor sign-in. Run the command again in a terminal with a browser, and finish signing in there"},
+	{"AADSTS50079", "your organization needs multi-factor sign-in. Run the command again in a terminal with a browser, and finish signing in there"},
+	{"AADSTS53003", "your organization's Conditional Access policy blocked this sign-in. Ask IT to allow Countermark on this device, or use auth.method azure-cli"},
+	{"AADSTS7000215", "auth.client_secret is wrong. Use the secret's value, not its ID"},
+	{"AADSTS7000222", "auth.client_secret has expired. Make a new one for the app"},
+	{"AADSTS700016", "auth.client_id isn't an app in this directory. Check auth.client_id and auth.tenant"},
+	{"AADSTS90002", "auth.tenant isn't a directory Microsoft knows. " + TenantWhere},
+	{"AADSTS700082", "your saved sign-in expired. Run the command again to sign in"},
+	{"AADSTS50173", "your saved sign-in is no longer valid. Run the command again to sign in"},
+}
+
+var errorDescription = regexp.MustCompile(`"error_description"\s*:\s*"((?:[^"\\]|\\.)*)"`)
+
+// NetworkError is a sign-in that couldn't reach Microsoft at all.
+type NetworkError struct{ Err error }
+
+func (e *NetworkError) Error() string {
+	return "can't reach Microsoft's sign-in (login.microsoftonline.com). Check your network or proxy, then run the command again"
+}
+
+func (e *NetworkError) Unwrap() error { return e.Err }
+
+// isNetwork reports whether an error is a connection that never happened.
+func isNetwork(err error) bool {
+	if err == nil {
+		return false
+	}
+	var ne *net.OpError
+	var de *net.DNSError
+	if errors.As(err, &ne) || errors.As(err, &de) {
+		return true
+	}
+	s := err.Error()
+	for _, k := range []string{"dial tcp", "no such host", "connectex:", "proxyconnect", "connection refused", "network is unreachable", "i/o timeout"} {
+		if strings.Contains(s, k) {
+			return true
+		}
+	}
+	return false
+}
+
+// summary picks the useful part of a sign-in error, in plain words. MSAL's
+// errors start with a header like "server response error:" and put the
+// reason below it, often as JSON with trace IDs.
 func summary(s string) string {
 	if strings.Contains(s, "expired_token") || strings.Contains(s, "AADSTS70020") {
 		return "the sign-in code expired before it was used"
 	}
 	if strings.Contains(s, "authorization_declined") || strings.Contains(s, "AADSTS70016") {
 		return "the sign-in was declined"
+	}
+	for _, r := range plainRefusals {
+		if strings.Contains(s, r.code) {
+			return r.text
+		}
+	}
+	switch {
+	case strings.Contains(s, "AzureCLICredential") && strings.Contains(s, "executable not found"):
+		return "the Azure CLI isn't installed. Get it from https://aka.ms/installazurecli, then run: az login"
+	case strings.Contains(s, "AzureCLICredential") && strings.Contains(s, "az login"):
+		return "the Azure CLI isn't signed in. Run: az login"
+	case strings.Contains(s, "AzureCLICredential") && strings.Contains(s, "exit status") && !strings.Contains(s, "AADSTS"):
+		return "the Azure CLI didn't answer in time. Check it works: az account get-access-token"
+	case strings.Contains(s, "invalid_grant"):
+		return "your saved sign-in is no longer valid. Run the command again to sign in"
+	}
+	if m := errorDescription.FindStringSubmatch(s); m != nil {
+		s = strings.ReplaceAll(m[1], `\"`, `"`)
+	}
+	if i := strings.Index(s, " Trace ID:"); i > 0 {
+		s = s[:i]
+	}
+	if i := strings.Index(s, "To troubleshoot, visit"); i > 0 {
+		s = strings.TrimRight(s[:i], " .")
 	}
 	var lines []string
 	for _, l := range strings.Split(s, "\n") {
@@ -270,8 +353,27 @@ func firstLine(s string) string {
 	return s
 }
 
+// TenantProblem says what's wrong with a directory name, or "".
+func TenantProblem(tenant string) string {
+	switch strings.ToLower(tenant) {
+	case "organizations", "common", "consumers":
+		return "auth.tenant needs your own directory, not " + tenant
+	}
+	for _, r := range tenant {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '.') {
+			return fmt.Sprintf("auth.tenant %q isn't a directory ID: it's a GUID, or a domain like contoso.onmicrosoft.com", tenant)
+		}
+	}
+	return ""
+}
+
 // New builds a credential.
 func New(o Options) (*Credential, error) {
+	if o.TenantID != "" {
+		if p := TenantProblem(o.TenantID); p != "" {
+			return nil, &SettingError{What: p, Fix: TenantWhere}
+		}
+	}
 	switch o.Method {
 	case "", "user":
 		u, err := newUser(o)
@@ -281,7 +383,7 @@ func New(o Options) (*Credential, error) {
 		return &Credential{cred: u, method: "user", user: u}, nil
 	case "service-principal":
 		if o.TenantID == "" || o.ClientID == "" {
-			return nil, errors.New("a service principal needs auth.tenant and auth.client_id")
+			return nil, &SettingError{What: "a service principal needs auth.tenant and auth.client_id", Fix: "set both under auth: in countermark.yaml"}
 		}
 		var opts *azidentity.ClientSecretCredentialOptions
 		if o.Authority != "" {
@@ -290,7 +392,7 @@ func New(o Options) (*Credential, error) {
 		if o.CertPath != "" {
 			b, err := os.ReadFile(o.CertPath)
 			if err != nil {
-				return nil, fmt.Errorf("can't read auth.certificate: %w", err)
+				return nil, &SettingError{What: "can't read auth.certificate: " + err.Error(), Fix: "check the path in auth.certificate, relative to the folder you run countermark in"}
 			}
 			var pw []byte
 			if o.CertPassword != "" {
@@ -311,7 +413,7 @@ func New(o Options) (*Credential, error) {
 			return &Credential{cred: c, method: o.Method}, nil
 		}
 		if o.ClientSecret == "" {
-			return nil, errors.New("a service principal needs auth.client_secret or auth.certificate")
+			return nil, &SettingError{What: "a service principal needs auth.client_secret or auth.certificate", Fix: "set one under auth: in countermark.yaml, from an environment variable: client_secret: ${CLIENT_SECRET}"}
 		}
 		c, err := azidentity.NewClientSecretCredential(o.TenantID, o.ClientID, o.ClientSecret, opts)
 		if err != nil {
@@ -321,7 +423,7 @@ func New(o Options) (*Credential, error) {
 	case "env":
 		c, err := azidentity.NewEnvironmentCredential(nil)
 		if err != nil {
-			return nil, fmt.Errorf("environment credentials aren't set: %s", firstLine(err.Error()))
+			return nil, &SettingError{What: "environment credentials aren't set: " + firstLine(err.Error()), Fix: "set AZURE_TENANT_ID, AZURE_CLIENT_ID and AZURE_CLIENT_SECRET"}
 		}
 		return &Credential{cred: c, method: o.Method}, nil
 	case "azure-cli":
@@ -331,8 +433,13 @@ func New(o Options) (*Credential, error) {
 		}
 		return &Credential{cred: c, method: o.Method}, nil
 	}
-	return nil, fmt.Errorf("auth.method %q doesn't work with this platform. Use %s", o.Method, strings.Join(Methods, ", "))
+	return nil, &SettingError{What: fmt.Sprintf("auth.method %q doesn't work with Microsoft sign-in", o.Method), Fix: "use one of: " + strings.Join(Methods, ", ")}
 }
+
+// SettingError is a sign-in setting that can't work, with its fix.
+type SettingError struct{ What, Fix string }
+
+func (e *SettingError) Error() string { return e.What }
 
 // Static is a fixed token, for tests and fakes.
 type Static string

@@ -100,6 +100,10 @@ func genieTokens(cfg *config.Config, host string) (databricks.Tokens, error) {
 		o := entra.Options{Method: method, TenantID: get("tenant", "tenant_id"), ClientID: get("client_id"),
 			ClientSecret: get("client_secret"), CertPath: get("certificate"), CertPassword: get("certificate_password")}
 		cred, err := entra.New(o)
+		var se *entra.SettingError
+		if errors.As(err, &se) {
+			return nil, &config.Error{What: se.What, Fix: se.Fix}
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -154,7 +158,11 @@ func openGenie(ctx context.Context, cfg *config.Config) (*Conn, error) {
 	}
 	host := genieHost(cfg)
 	if host == "" {
-		return nil, &config.Error{What: "agent.workspace is missing", Fix: "set it to the workspace URL, like https://adb-1234567890123456.7.azuredatabricks.net"}
+		what := "agent.workspace is missing"
+		if cfg.Agent.DataOnly {
+			what = "engine.databricks.workspace is missing"
+		}
+		return nil, &config.Error{What: what, Fix: "set it to the workspace URL, like https://adb-1234567890123456.7.azuredatabricks.net"}
 	}
 	tokens := GenieEnv.Tokens
 	if tokens == nil {
