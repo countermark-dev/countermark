@@ -109,6 +109,12 @@ func (e *APIError) Error() string {
 	return fmt.Sprintf("%s (HTTP %d)", msg, e.Status)
 }
 
+// HasCode reports whether err is a Fabric API error with this errorCode.
+func HasCode(err error, code string) bool {
+	var ae *APIError
+	return errors.As(err, &ae) && ae.Code == code
+}
+
 // IsStatus reports whether err is an APIError with one of the statuses.
 func IsStatus(err error, status ...int) bool {
 	var ae *APIError
@@ -189,6 +195,32 @@ type response struct {
 // errors and dropped connections. Every call here only reads: GETs, DAX
 // queries (executeQueries) and getDefinition, which starts an operation
 // that changes nothing. So a dropped connection is always retried.
+// readPosts are the only POST requests the client sends. Each one reads:
+// getDefinition returns an item's definition (Microsoft asks for a write
+// permission to call it, but it changes nothing), and executeQueries runs a
+// DAX query, which can't change data and is checked by readonly.Check first.
+var readPosts = []string{"/getDefinition", "/executeQueries"}
+
+// readOnly refuses any request that could change something in Fabric before
+// it's sent: only GET, and POST to the read endpoints above.
+func readOnly(method, u string) error {
+	if method == http.MethodGet {
+		return nil
+	}
+	if method == http.MethodPost {
+		p := u
+		if i := strings.IndexAny(p, "?#"); i >= 0 {
+			p = p[:i]
+		}
+		for _, r := range readPosts {
+			if strings.HasSuffix(p, r) {
+				return nil
+			}
+		}
+	}
+	return fmt.Errorf("countermark only reads from Fabric, so it refused to send %s %s", method, u)
+}
+
 func (c *Client) call(ctx context.Context, scope, method, u string, in any) (*response, error) {
 	to := "Fabric"
 	if scope == entra.ScopePowerBI {
@@ -200,6 +232,9 @@ func (c *Client) call(ctx context.Context, scope, method, u string, in any) (*re
 		if body, err = json.Marshal(in); err != nil {
 			return nil, err
 		}
+	}
+	if err := readOnly(method, u); err != nil {
+		return nil, err
 	}
 	for attempt := 0; ; attempt++ {
 		tok, err := c.Tokens.Token(ctx, scope)
@@ -380,7 +415,7 @@ func (c *Client) Definition(ctx context.Context, ws, id, format, scope string) (
 		return nil, err
 	}
 	if r.status == http.StatusAccepted {
-		if r, err = c.waitOperation(ctx, r); err != nil {
+		if r, err = c.waitOperation(ctx, r, scope); err != nil {
 			return nil, err
 		}
 	}
@@ -391,8 +426,10 @@ func (c *Client) Definition(ctx context.Context, ws, id, format, scope string) (
 	return d.Definition.Parts, nil
 }
 
-// waitOperation polls a long-running operation until it ends, then fetches its result.
-func (c *Client) waitOperation(ctx context.Context, r *response) (*response, error) {
+// waitOperation polls a long-running operation until it ends, then fetches
+// its result. Fabric checks the operation against the scope of the call that
+// started it, so polls use the same scope.
+func (c *Client) waitOperation(ctx context.Context, r *response, scope string) (*response, error) {
 	op := r.header.Get("x-ms-operation-id")
 	loc := r.header.Get("Location")
 	if loc == "" && op == "" {
@@ -407,7 +444,7 @@ func (c *Client) waitOperation(ctx context.Context, r *response) (*response, err
 		if err := c.sleep(ctx, wait); err != nil {
 			return nil, err
 		}
-		pr, err := c.call(ctx, entra.ScopeFabric, http.MethodGet, loc, nil)
+		pr, err := c.call(ctx, scope, http.MethodGet, loc, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -425,7 +462,7 @@ func (c *Client) waitOperation(ctx context.Context, r *response) (*response, err
 			if res == "" {
 				res = strings.TrimSuffix(loc, "/") + "/result"
 			}
-			return c.call(ctx, entra.ScopeFabric, http.MethodGet, res, nil)
+			return c.call(ctx, scope, http.MethodGet, res, nil)
 		case "Failed", "Cancelled":
 			e := &APIError{Status: http.StatusOK, Message: "the operation " + strings.ToLower(st.Status)}
 			if st.Error != nil {
@@ -526,7 +563,11 @@ func (c *Client) ResolveWorkspace(ctx context.Context, ref string) (*Workspace, 
 			return &w, nil
 		}
 	}
-	return nil, &NotFound{What: "workspace", Name: ref, Have: names(all, func(w Workspace) string { return w.DisplayName })}
+	nf := &NotFound{What: "workspace", Name: ref, Have: names(all, func(w Workspace) string { return w.DisplayName })}
+	if a, ok := c.Tokens.(interface{ Account() string }); ok {
+		nf.As = a.Account()
+	}
+	return nil, nf
 }
 
 // FindItem finds an item of one type by ID or name.
@@ -549,16 +590,25 @@ type NotFound struct {
 	What string
 	Name string
 	Have []string
+	// As is who signed in, when a person did: a missing workspace is often
+	// the wrong account.
+	As string
 }
 
 func (e *NotFound) Error() string {
+	var msg string
 	if len(e.Have) == 0 {
-		return fmt.Sprintf("no %s called %q, and there are none you can see", e.What, e.Name)
+		msg = fmt.Sprintf("no %s called %q, and there are none you can see", e.What, e.Name)
+	} else {
+		if len(e.Have) > 8 {
+			e.Have = append(e.Have[:8], "...")
+		}
+		msg = fmt.Sprintf("no %s called %q. You can see: %s", e.What, e.Name, strings.Join(e.Have, ", "))
 	}
-	if len(e.Have) > 8 {
-		e.Have = append(e.Have[:8], "...")
+	if e.As != "" {
+		msg += fmt.Sprintf(". You're signed in as %s. If that's the wrong account, run: %s", e.As, entra.SignOutCommand)
 	}
-	return fmt.Sprintf("no %s called %q. You can see: %s", e.What, e.Name, strings.Join(e.Have, ", "))
+	return msg
 }
 
 func names[T any](all []T, f func(T) string) []string {

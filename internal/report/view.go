@@ -229,7 +229,7 @@ func Build(in Input) View {
 	for _, g := range groups {
 		for _, id := range g.TestIDs {
 			t, res := tests[id], results[id]
-			v.Failures = append(v.Failures, failure(t, res, g, tol, in.Currency))
+			v.Failures = append(v.Failures, failure(t, res, g, tol, in.Currency, in.Run.Agent.Kind))
 		}
 	}
 
@@ -369,9 +369,12 @@ func compare(cur, prev *model.Run) *Since {
 	return s
 }
 
-func failure(t model.Test, res model.Result, g score.Group, tol score.Tolerance, currency string) Failure {
+func failure(t model.Test, res model.Result, g score.Group, tol score.Tolerance, currency, kind string) Failure {
 	c := causeOf(res)
 	why, fix := c.Explain()
+	if kind == "fabric" && (strings.HasPrefix(fix, "tell the agent") || strings.HasPrefix(fix, "make the agent's instructions")) {
+		fix += " " + FabricWhere
+	}
 	f := Failure{
 		ID: t.ID, Question: t.Question, Grade: string(t.Grade), SourceLabel: gen.Describe(t.Source),
 		Said: said(res, t.Unit, currency), Reply: res.Reply,
@@ -394,7 +397,7 @@ func failure(t model.Test, res model.Result, g score.Group, tol score.Tolerance,
 	if len(res.Attempts) > 1 {
 		f.Runs = RunsSaid(res, t.Unit, currency)
 	}
-	f.Prompt = fixPrompt(t, res, c, len(g.TestIDs)-1, f)
+	f.Prompt = fixPrompt(t, res, c, len(g.TestIDs)-1, f, kind)
 	return f
 }
 
@@ -480,7 +483,7 @@ func highlighted(segs []Seg) string {
 }
 
 // fixPrompt is text to paste into the agent's settings or a chat with whoever owns it.
-func fixPrompt(t model.Test, res model.Result, c score.Cause, others int, f Failure) string {
+func fixPrompt(t model.Test, res model.Result, c score.Cause, others int, f Failure, platform string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "My data agent answered %q with %s. The correct answer is %s", t.Question, f.Said, f.Right)
 	kind, _, _ := strings.Cut(t.Source, ":")
@@ -509,9 +512,18 @@ func fixPrompt(t model.Test, res model.Result, c score.Cause, others int, f Fail
 	if len(res.Attempts) > 1 {
 		again += fmt.Sprintf(" --repeat %d", len(res.Attempts))
 	}
+	if platform == "fabric" {
+		fmt.Fprintf(&b, " In Fabric, add to the data agent's instructions that %s, publish the agent, then run `%s`.", instruction(c), again)
+		return b.String()
+	}
 	fmt.Fprintf(&b, " Update the agent's instructions so %s, then run `%s`.", instruction(c), again)
 	return b.String()
 }
+
+// FabricWhere says where a Fabric data agent's instructions go. In the
+// Fabric live test, date rules there fixed every "last month" and "last
+// quarter" question; a draft isn't used until it's published.
+const FabricWhere = "In Fabric, these go in the data agent's instructions. Publish the agent after changing them: the agent answers from its published version."
 
 func instruction(c score.Cause) string {
 	switch c.Key {
@@ -523,7 +535,7 @@ func instruction(c score.Cause) string {
 		}
 		return "years and quarters mean fiscal years and fiscal quarters"
 	case score.CausePeriod:
-		return `"last month" and "last quarter" mean the full period before the one today is in`
+		return `today is the current date, and "last month" and "last quarter" mean the full period before the one today is in`
 	case score.CauseFilterValue:
 		return fmt.Sprintf("%q is matched to %q in the data", c.Agent, c.Right)
 	case score.CauseMissedFilter:

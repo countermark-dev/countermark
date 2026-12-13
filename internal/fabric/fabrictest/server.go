@@ -60,6 +60,10 @@ type Server struct {
 	Asked    []string
 	Sessions int
 	Token    string
+	// WriteToken, when set, is the token getDefinition and its operations
+	// need, as Fabric asks for a write scope there and checks the operation
+	// against the same scope.
+	WriteToken string
 }
 
 // New starts a fake.
@@ -97,7 +101,15 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	if s.Drops.Take(w, r) {
 		return
 	}
-	if r.Header.Get("Authorization") != "Bearer "+s.Token {
+	want := s.Token
+	if s.WriteToken != "" && (reDef.MatchString(r.URL.Path) || reOp.MatchString(r.URL.Path)) {
+		want = s.WriteToken
+	}
+	if r.Header.Get("Authorization") != "Bearer "+want {
+		if want == s.WriteToken {
+			writeJSON(w, 403, map[string]any{"errorCode": "InsufficientScopes", "message": "The caller does not have sufficient scopes to perform this operation"})
+			return
+		}
 		writeJSON(w, 401, map[string]any{"errorCode": "TokenExpired", "message": "Access token has expired, resubmit with a new access token"})
 		return
 	}
