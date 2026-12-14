@@ -54,6 +54,10 @@ type Server struct {
 	Values map[string]float64
 	// Throttle answers this many requests with 429 first.
 	Throttle atomic.Int32
+	// CallStatus, when set, answers that many tools/call requests with this
+	// HTTP status first, with the body a live data agent sent with a 500.
+	CallStatus int
+	CallFails  atomic.Int32
 
 	mu       sync.Mutex
 	DAXCalls []string
@@ -404,6 +408,11 @@ func (s *Server) mcp(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.Unmarshal(m.Params, &p)
 		q, _ := p.Arguments["userQuestion"].(string)
+		if s.CallStatus != 0 && s.CallFails.Add(-1) >= 0 {
+			writeJSON(w, s.CallStatus, map[string]any{"error": map[string]any{"code": -32603, "message": "The server was unable to complete your request due to an internal error",
+				"data": map[string]any{"requestId": "d7afad1c-4db0-4eee-91a6-986885c8a3bb"}}, "jsonrpc": "2.0", "id": m.ID})
+			return
+		}
 		s.mu.Lock()
 		s.Asked = append(s.Asked, q)
 		s.mu.Unlock()
