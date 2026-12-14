@@ -202,6 +202,11 @@ func pickNumber(t model.Test, r *model.Reply) (float64, string, bool) {
 	if r.Rows != nil && len(r.Rows.Rows) == 1 && len(r.Rows.Rows[0]) >= 1 {
 		row := r.Rows.Rows[0]
 		if v := row[len(row)-1]; v.Num != nil {
+			if t.Unit == model.UnitPercent {
+				if p, ok := percentPointsIn(r.Text, *v.Num); ok {
+					return *v.Num / 100, p.Raw, true
+				}
+			}
 			return *v.Num, model.FormatPlain(*v.Num), true
 		}
 	}
@@ -245,6 +250,36 @@ func pickNumber(t model.Test, r *model.Reply) (float64, string, bool) {
 		}
 	}
 	return toUnit(best, t.Unit), best.Raw, true
+}
+
+// percentPointsIn finds a percentage in the text that is the result value
+// written in percentage points: a query that returns 13.942 with a reply that
+// says "13.94%". The value then means 13.942%, not 13.942 as a fraction. It
+// must match to the precision the percentage was written with, so a fraction
+// such as 0.139 written as "13.9%" never matches.
+func percentPointsIn(text string, v float64) (Number, bool) {
+	for _, n := range Extract(text) {
+		if n.Percent && math.Abs(n.Value-v) <= 0.5*math.Pow(10, -float64(decimals(n.Raw)))+1e-9 {
+			return n, true
+		}
+	}
+	return Number{}, false
+}
+
+// decimals counts the digits after the decimal point in a number as written.
+func decimals(raw string) int {
+	i := strings.LastIndexAny(raw, ".")
+	if i < 0 {
+		return 0
+	}
+	d := 0
+	for _, c := range raw[i+1:] {
+		if c < '0' || c > '9' {
+			break
+		}
+		d++
+	}
+	return d
 }
 
 func fitsUnit(n Number, u model.Unit) bool {
