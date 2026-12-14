@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/mattn/go-runewidth"
 	"golang.org/x/term"
 )
 
@@ -195,6 +196,62 @@ func VisibleLen(s string) int {
 		}
 	}
 	return n
+}
+
+// Columns counts the terminal columns s takes, ignoring colour codes. Wide
+// characters, like most CJK, take two.
+func Columns(s string) int {
+	n, in := 0, false
+	for _, r := range s {
+		switch {
+		case r == '\x1b':
+			in = true
+		case in:
+			if r == 'm' {
+				in = false
+			}
+		default:
+			n += runewidth.RuneWidth(r)
+		}
+	}
+	return n
+}
+
+// Fit cuts s to at most n terminal columns, keeping its colour codes, and
+// ends it with an ellipsis when it was cut. A live view uses it so no line
+// wraps: a wrapped line takes two rows, and redrawing would then move the
+// cursor up too few rows and leave old lines behind.
+func Fit(s string, n int) string {
+	if n < 2 || Columns(s) <= n {
+		return s
+	}
+	var b strings.Builder
+	w, in, colour := 0, false, false
+	for _, r := range s {
+		if r == '\x1b' {
+			in, colour = true, true
+			b.WriteRune(r)
+			continue
+		}
+		if in {
+			b.WriteRune(r)
+			if r == 'm' {
+				in = false
+			}
+			continue
+		}
+		rw := runewidth.RuneWidth(r)
+		if w+rw > n-1 {
+			break
+		}
+		b.WriteRune(r)
+		w += rw
+	}
+	b.WriteString("…")
+	if colour {
+		b.WriteString("\x1b[0m")
+	}
+	return b.String()
 }
 
 // Truncate cuts s to n characters with an ellipsis.

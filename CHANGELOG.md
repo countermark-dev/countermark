@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- In a narrow terminal, a long line in `run`'s live view, like a failed answer with its expected value, wrapped onto a second row, and each redraw then left old progress lines stacked on screen. Every live line is now cut to the terminal's width, and the note before the first answer goes on two lines when it doesn't fit on one.
+
 ## [0.2.1] - 2026-12-14
 
 ### Fixed
