@@ -255,11 +255,9 @@ func pickNumber(t model.Test, r *model.Reply) (float64, string, bool) {
 // percentPointsIn finds a percentage in the text that is the result value
 // written in percentage points: a query that returns 13.942 with a reply that
 // says "13.94%". The value then means 13.942%, not 13.942 as a fraction. It
-// must match to the precision the percentage was written with.
+// must match to the precision the percentage was written with, so a fraction
+// such as 0.139 written as "13.9%" never matches.
 func percentPointsIn(text string, v float64) (Number, bool) {
-	if math.Abs(v) < 1 {
-		return Number{}, false // 0.139 is a fraction already
-	}
 	for _, n := range Extract(text) {
 		if n.Percent && math.Abs(n.Value-v) <= 0.5*math.Pow(10, -float64(decimals(n.Raw)))+1e-9 {
 			return n, true

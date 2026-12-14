@@ -52,6 +52,7 @@ func TestJudge(t *testing.T) {
 	pct := model.Test{ID: "t-2", Question: "What was gross margin in Q3?", Unit: model.UnitPercent, Expected: num(0.389)}
 	cnt := model.Test{ID: "t-3", Question: "How many orders from Canada in 2025?", Unit: model.UnitCount, Expected: num(1204)}
 	zero := model.Test{ID: "t-4", Question: "How many returns in 2025?", Unit: model.UnitCount, Expected: num(0)}
+	aov := model.Test{ID: "t-6", Question: "By what percent did the average order value change from calendar year 2024 to 2025?", Unit: model.UnitPercent, Expected: num(0.009995779310751204)}
 	growth := model.Test{ID: "t-5", Question: "By what percent did revenue change from calendar year 2025 to 2026?", Unit: model.UnitPercent, Expected: num(0.1394221975891545)}
 	rows := func(v float64) *model.ResultTable {
 		return &model.ResultTable{Columns: []string{"v"}, Rows: [][]model.Value{{model.Value{Num: ptr(v)}}}}
@@ -79,6 +80,7 @@ func TestJudge(t *testing.T) {
 			Rows: rows(13.94221975891545)}, model.Pass, "13.94%"},
 		{"row in points, rounded percent", growth, model.Reply{Text: "It grew about 14%.", Rows: rows(13.94221975891545)}, model.Pass, "14%"},
 		{"row as fraction stays", growth, model.Reply{Text: "Revenue rose 13.94%.", Rows: rows(0.1394221975891545)}, model.Pass, ""},
+		{"row in points, under one", aov, model.Reply{Text: "The average order value increased by **0.9996%** from calendar year 2024 to 2025.", Rows: rows(0.9995779310751204)}, model.Pass, "0.9996%"},
 		{"row in points, other percent", growth, model.Reply{Text: "Up 2.5% on last quarter.", Rows: rows(13.94221975891545)}, model.Fail, ""},
 		{"no number", cnt, model.Reply{Text: "Lots of orders."}, model.Unclear, ""},
 		{"refusal", cnt, model.Reply{Text: "Sorry, I can't answer that."}, model.Unclear, ""},
