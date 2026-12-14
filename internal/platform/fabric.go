@@ -332,7 +332,7 @@ func fabricDoctor(ctx context.Context, s *fabric.Session, cred *entra.Credential
 	for _, m := range s.Models() {
 		name := "Model " + m.Name
 		if cat, err := s.ReadModel(ctx, m.ID); err != nil {
-			add(apiCheck(name+" read", err, "Reading a model's definition needs write permission on it (Contributor or higher). Without it, name its measures by hand: measures: [Revenue, Orders]"))
+			add(modelReadCheck(name+" read", err))
 		} else if s.ByHand(m.ID) {
 			d := fmt.Sprintf("%d measures named by hand, %d dimensions", len(cat.Measures), len(cat.Dimensions))
 			if cat.Calendar == nil {
@@ -457,6 +457,30 @@ func apiCheck(name string, err error, fix string) Check {
 		c.Fix = "Check the setting named above, then run doctor again."
 	}
 	return c
+}
+
+// byHandMeasures is how to go on without a model's definition.
+const byHandMeasures = "name its measures by hand under the model source: measures: [Revenue, Orders]"
+
+// modelReadCheck says why a model's definition couldn't be read. When the
+// permission wasn't asked for or was refused, that's the sign-in, not the
+// role, so the fix says how to allow it.
+func modelReadCheck(name string, err error) Check {
+	switch {
+	case errors.Is(err, entra.ErrWriteNotAsked):
+		return Check{Name: name, Warn: true,
+			Detail: "not read: Fabric requires SemanticModel.ReadWrite.All to read it, and Countermark asks for that only with your OK",
+			Why:    "Countermark never writes: its Fabric client refuses any request that isn't a read. See " + ReadOnlyProof,
+			Fix:    "Run countermark doctor in a terminal to be asked, or set agent.discovery: true to allow it. Or " + byHandMeasures}
+	case errors.Is(err, entra.ErrConsentDeclined):
+		return Check{Name: name, Warn: true, Detail: "not read: you chose not to allow SemanticModel.ReadWrite.All",
+			Fix: "To go on without it, " + byHandMeasures}
+	case fabric.HasCode(err, "InsufficientScopes"):
+		return Check{Name: name, Code: "permission", Detail: "the sign-in doesn't include SemanticModel.ReadWrite.All",
+			Why: "Fabric requires SemanticModel.ReadWrite.All to read a model's definition, even though reading changes nothing.",
+			Fix: "Run countermark doctor in a terminal and allow it when asked. Or " + byHandMeasures}
+	}
+	return apiCheck(name, err, "Reading a model's definition needs write permission on it (Contributor or higher). Without it, "+byHandMeasures)
 }
 
 // fabricAgentChecks checks the data agent. It returns false when the rest

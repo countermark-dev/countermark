@@ -66,8 +66,9 @@ var refusal = regexp.MustCompile(`(?i)\b(i can(?:no|')t|i(?: am|'m) (?:not able|
 // agents use. A Fabric data agent called by an identity without access to
 // its semantic model said: "I can’t retrieve this because I don’t have
 // access to the required sales-data artifact. Please grant access to
-// artifact 63acb575-..."
-var noAccess = regexp.MustCompile(`(?i)\b(?:(?:don|doesn)['’]?t|do(?:es)? not|no longer) have (?:the )?(?:required )?(?:access|permissions?)\b|\baccess (?:to [^.]{0,80} )?(?:is |was )?(?:currently )?denied\b|\b(?:permission|access) denied\b|\binsufficient (?:permissions?|privileges|access)\b|\bnot (?:authorized|authorised|permitted) to (?:access|read|query|view)\b|\bgrant (?:me |us )?access to\b|\b(?:can(?:no|['’])?t|unable to|could(?:n['’]?t| not)) access (?:the |this |that |your )?(?:[\w-]+ ){0,3}(?:data|artifact|model|dataset|tables?|lakehouse|warehouse|source)s?\b`)
+// artifact 63acb575-..." Another said the artifact "isn’t accessible". A
+// reply that only says the query failed isn't matched: that can be any error.
+var noAccess = regexp.MustCompile(`(?i)\b(?:(?:don|doesn)['’]?t|do(?:es)? not|no longer) have (?:the )?(?:required )?(?:access|permissions?)\b|\baccess (?:to [^.]{0,80} )?(?:is |was )?(?:currently )?denied\b|\b(?:permission|access) denied\b|\binsufficient (?:permissions?|privileges|access)\b|\bnot (?:authorized|authorised|permitted) to (?:access|read|query|view)\b|\bgrant (?:me |us )?access to\b|\bplease grant (?:me |us )?access\b|\b(?:(?:is|are|was|were)n['’]?t|(?:is|are|was|were) not) (?:currently )?accessible\b|\b(?:can(?:no|['’])?t|unable to|could(?:n['’]?t| not)) access (?:the |this |that |your )?(?:[\w-]+ ){0,3}(?:data|artifact|model|dataset|tables?|lakehouse|warehouse|source)s?\b`)
 
 // NoAccessFix is the fix when the agent can't reach its data.
 const NoAccessFix = "give the account or service principal the agent runs as access to the data the agent uses, such as its semantic model or tables."
