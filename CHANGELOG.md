@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- With `sources: auto`, a Genie space saved in the newer setup format, which lists metric views under its tables, had each metric view read as a plain table: its measures were dropped and its tests came out as table mode, grade C. Each table a space lists is now checked, and metric views are read as metric views. Found in a live run.
 - In a narrow terminal, a long line in `run`'s live view, like a failed answer with its expected value, wrapped onto a second row, and each redraw then left old progress lines stacked on screen. Every live line is now cut to the terminal's width, and the note before the first answer goes on two lines when it doesn't fit on one.
 
 ## [0.2.1] - 2026-12-14
