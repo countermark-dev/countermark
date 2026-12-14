@@ -73,6 +73,9 @@ func TestFabricEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = conn.Close() }()
+	if conn.AskNote != FabricCostNote {
+		t.Fatal("no cost note")
+	}
 	srcs, err := conn.TruthSources(ctx)
 	if err != nil {
 		t.Fatal(err)

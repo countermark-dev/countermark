@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- Before it asks a Fabric data agent, `run` now says how many answers it will ask for and that Fabric bills them as the capacity's Copilot and AI usage, separate from the hours the capacity runs, with an early estimate of about $0.05 an answer from our own live test. In a terminal it asks before going on, as it does for Genie and Cortex. `--yes` skips the question.
+
 ### Fixed
 
 - In a narrow terminal, a long line in `run`'s live view, like a failed answer with its expected value, wrapped onto a second row, and each redraw then left old progress lines stacked on screen. Every live line is now cut to the terminal's width, and the note before the first answer goes on two lines when it doesn't fit on one.
