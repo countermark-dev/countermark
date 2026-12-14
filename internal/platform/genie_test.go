@@ -50,6 +50,30 @@ func genTests(t *testing.T, conn *Conn, srcs []model.TruthSource, max int) *gen.
 	return out
 }
 
+// TestGenieAutoMetricViewInTables: spaces saved in the newer setup format
+// list metric views under tables. auto must still read them as metric views,
+// not as plain tables (which would drop the view's measures).
+func TestGenieAutoMetricViewInTables(t *testing.T) {
+	f := fakeGenie(t)
+	f.ViewsInTables = true
+	ctx := context.Background()
+	conn, err := Open(ctx, genieConfig(t, f, "sources:\n  - auto\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srcs, err := conn.TruthSources(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, s := range srcs {
+		names = append(names, s.(interface{ Name() string }).Name())
+	}
+	if strings.Join(names, ",") != "example-sql:Sales Genie,metric-view:main.sales.orders_mv,table:main.sales.returns" {
+		t.Fatalf("sources %v", names)
+	}
+}
+
 func TestGenieEndToEnd(t *testing.T) {
 	f := fakeGenie(t)
 	ctx := context.Background()
