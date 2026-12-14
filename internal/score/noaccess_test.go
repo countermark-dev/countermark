@@ -16,6 +16,36 @@ var fabricNoAccess = []string{
 	"I couldn’t retrieve the value because access to the sales data artifact is denied. Please grant access to artifact **63acb575-33f9-47b8-b441-104dc2eb0145**.",
 	"I can’t access the sales data to calculate this. Please grant access to artifact **63acb575-33f9-47b8-b441-104dc2eb0145** and retry.",
 	"I can’t access the sales data artifact needed to calculate last month’s customer count. Please confirm access to artifact **63acb575-33f9-47b8-b441-104dc2eb0145**.",
+	// From a later run, as a workspace Member, that the first pattern missed.
+	"I can’t retrieve the 2026 order total because the sales data artifact isn’t accessible.",
+	"I can’t retrieve 2026 revenue because the sales-data artifact is currently unavailable. Please grant access and retry.",
+	"I can’t retrieve the customer count because the sales-data artifact isn’t accessible. Please grant access and retry.",
+}
+
+// Replies from the same run that say only that the query failed. That can be
+// any error, so they stay unclear.
+var fabricQueryFailed = []string{
+	"I couldn’t retrieve the sales amount because the data query could not be completed.",
+	"I couldn’t retrieve the value because the sales-data query could not be completed.",
+	"I couldn’t retrieve the average order value because the data query could not be completed.",
+	"I couldn’t retrieve the revenue data because the query failed.",
+	"I couldn’t retrieve the sales data to calculate this.",
+	"I couldn’t retrieve the returns rate for Canada in 2024 because the data query failed.",
+	"I couldn’t retrieve the 2024 revenue because the data query failed.",
+	"I couldn’t retrieve the 2024 order total because the data query failed.",
+	"I couldn’t retrieve the gross margin for last month because the sales query did not complete.",
+	"I couldn’t retrieve the average order value for last quarter because the data query failed.",
+	"I couldn’t retrieve the customer count for last month because the sales-data query could not be completed.",
+}
+
+func TestQueryFailedStaysUnclear(t *testing.T) {
+	// The year is in the question, as it was in the run, so it isn't an answer.
+	rev := model.Test{ID: "t-1", Question: "What was revenue in 2024?", Unit: model.UnitCurrency, Expected: num(997602.64)}
+	for _, text := range fabricQueryFailed {
+		if res := Judge(rev, &model.Reply{Text: text}, DefaultTolerance); res.Verdict != model.Unclear || res.Cause == CauseNoAccess {
+			t.Errorf("%q: %s cause %q, want unclear", text, res.Verdict, res.Cause)
+		}
+	}
 }
 
 func TestNoAccessIsItsOwnCause(t *testing.T) {
@@ -48,8 +78,7 @@ func TestNoAccessLeavesOtherReplies(t *testing.T) {
 		"Sorry, I can't answer that.":                                  model.Unclear,
 		"There were 1,204 orders. Access to the report is in the app.": model.Pass,
 		"There were 1,204 orders; every manager has access to them.":   model.Pass,
-		"I don't know.": model.Unclear,
-	} {
+		"I don't know.": model.Unclear} {
 		if res := Judge(cnt, &model.Reply{Text: text}, DefaultTolerance); res.Verdict != want || res.Cause == CauseNoAccess {
 			t.Errorf("%q: %s cause %q, want %s", text, res.Verdict, res.Cause, want)
 		}
