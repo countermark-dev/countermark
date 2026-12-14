@@ -53,6 +53,9 @@ type Server struct {
 	Answer func(question string) Reply
 	// DenySetup refuses include_serialized_space, as for someone without CAN EDIT.
 	DenySetup bool
+	// ViewsInTables lists the metric view under data_sources.tables, as
+	// spaces saved in the newer setup format do, instead of metric_views.
+	ViewsInTables bool
 	// DenySpace refuses the space, as for someone without CAN VIEW.
 	DenySpace bool
 	// FailSQL makes statements that contain it fail.
@@ -233,7 +236,13 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 func (s *Server) spaceJSON(setup bool) map[string]any {
 	m := map[string]any{"space_id": Space, "title": "Sales Genie", "description": "Orders and returns", "warehouse_id": Warehouse}
 	if setup {
-		b, _ := json.Marshal(SetupJSON())
+		st := SetupJSON()
+		if s.ViewsInTables {
+			ds := st["data_sources"].(map[string]any)
+			ds["tables"] = append(ds["tables"].([]any), ds["metric_views"].([]any)...)
+			delete(ds, "metric_views")
+		}
+		b, _ := json.Marshal(st)
 		m["serialized_space"] = string(b)
 		m["etag"] = "e1"
 	}

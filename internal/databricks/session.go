@@ -178,7 +178,15 @@ func (s *Session) Build(ctx context.Context) ([]model.TruthSource, error) {
 					out = append(out, src)
 				}
 			}
+			// Spaces saved in the newer setup format list metric views
+			// under tables too, so each table is checked for what it is.
 			for _, t := range st.DataSources.Tables {
+				if s.isMetricView(ctx, sp, t.Identifier) {
+					if src := s.viewSource(ViewRef{Name: t.Identifier}); src != nil {
+						out = append(out, src)
+					}
+					continue
+				}
 				addTable(t.Identifier)
 			}
 		}
@@ -202,6 +210,23 @@ func (s *Session) Build(ctx context.Context) ([]model.TruthSource, error) {
 	s.denied = denied
 	s.srcs, s.built = out, true
 	return out, nil
+}
+
+// isMetricView says whether a table a space lists is a metric view. When it
+// can't tell, it says no, and the table is read as a table, as before.
+func (s *Session) isMetricView(ctx context.Context, sp *Space, name string) bool {
+	if _, ok := s.views[strings.ToLower(name)]; ok {
+		return true
+	}
+	wh := s.S.Warehouse
+	if wh == "" {
+		wh = sp.WarehouseID
+	}
+	if wh == "" {
+		return false
+	}
+	info, err := s.C.Describe(ctx, wh, name)
+	return err == nil && info.Type == "METRIC_VIEW"
 }
 
 func (s *Session) viewSource(ref ViewRef) model.TruthSource {
