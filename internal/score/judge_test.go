@@ -52,6 +52,10 @@ func TestJudge(t *testing.T) {
 	pct := model.Test{ID: "t-2", Question: "What was gross margin in Q3?", Unit: model.UnitPercent, Expected: num(0.389)}
 	cnt := model.Test{ID: "t-3", Question: "How many orders from Canada in 2025?", Unit: model.UnitCount, Expected: num(1204)}
 	zero := model.Test{ID: "t-4", Question: "How many returns in 2025?", Unit: model.UnitCount, Expected: num(0)}
+	growth := model.Test{ID: "t-5", Question: "By what percent did revenue change from calendar year 2025 to 2026?", Unit: model.UnitPercent, Expected: num(0.1394221975891545)}
+	rows := func(v float64) *model.ResultTable {
+		return &model.ResultTable{Columns: []string{"v"}, Rows: [][]model.Value{{model.Value{Num: ptr(v)}}}}
+	}
 	cases := []struct {
 		name  string
 		t     model.Test
@@ -69,6 +73,13 @@ func TestJudge(t *testing.T) {
 		{"count", cnt, model.Reply{Text: "There were 1,204 orders."}, model.Pass, "1,204"},
 		{"structured beats text", cnt, model.Reply{Text: "There were 5 orders.", Rows: &model.ResultTable{Columns: []string{"v"}, Rows: [][]model.Value{{model.Value{Num: ptr(1204)}}}}}, model.Pass, ""},
 		{"zero", zero, model.Reply{Text: "There were 0 returns."}, model.Pass, "0"},
+		// A live Genie reply: the query returned percentage points, and the
+		// text says the same value with a % sign.
+		{"row in percentage points", growth, model.Reply{Text: "Revenue increased by **13.94%** from calendar year 2025 to calendar year 2026. With the single result shown, the reported revenue change percentage is **13.94221975891545**.",
+			Rows: rows(13.94221975891545)}, model.Pass, "13.94%"},
+		{"row in points, rounded percent", growth, model.Reply{Text: "It grew about 14%.", Rows: rows(13.94221975891545)}, model.Pass, "14%"},
+		{"row as fraction stays", growth, model.Reply{Text: "Revenue rose 13.94%.", Rows: rows(0.1394221975891545)}, model.Pass, ""},
+		{"row in points, other percent", growth, model.Reply{Text: "Up 2.5% on last quarter.", Rows: rows(13.94221975891545)}, model.Fail, ""},
 		{"no number", cnt, model.Reply{Text: "Lots of orders."}, model.Unclear, ""},
 		{"refusal", cnt, model.Reply{Text: "Sorry, I can't answer that."}, model.Unclear, ""},
 		{"asks back", cnt, model.Reply{Text: "Which year do you mean?"}, model.Unclear, ""},
