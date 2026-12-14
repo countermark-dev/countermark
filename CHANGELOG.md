@@ -8,7 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
-- Before it asks a Fabric data agent, `run` now says how many answers it will ask for and that Fabric bills them as the capacity's Copilot and AI usage, separate from the hours the capacity runs, with an early estimate of about $0.05 an answer from our own live test. In a terminal it asks before going on, as it does for Genie and Cortex. `--yes` skips the question.
+- Before it asks a Fabric data agent, `run` now says how many answers it will ask for and that Fabric bills them as the capacity's Copilot and AI usage, separate from the hours the capacity runs, with about $0.05 an answer, measured in our own live test. In a terminal it asks before going on, as it does for Genie and Cortex. `--yes` skips the question.
 
 ### Fixed
 
