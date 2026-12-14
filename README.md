@@ -81,7 +81,7 @@ Then open `countermark-report.html`. Start with the top cause under "Why it fail
 | --- | --- | --- |
 | Microsoft Foundry prompt agents | Any of the sources below, named under `engine:`, plus question files | Tested live |
 | Microsoft Foundry hosted agents and agent applications | The same | Public preview |
-| Microsoft Fabric data agents | Power BI and Fabric semantic models, the agent's example queries, lakehouse and warehouse tables | Public preview |
+| Microsoft Fabric data agents | Power BI and Fabric semantic models, the agent's example queries, lakehouse and warehouse tables | Tested live, signed in as a user. In CI with a service principal, only with a lakehouse source: see below |
 | Databricks Genie spaces | Metric views, Genie example SQL and benchmarks, tables | Public preview |
 | Snowflake Cortex Analyst | Semantic views, verified queries, tables | Public preview |
 | Snowflake Cortex Agents | The semantic views its Cortex Analyst tools use, their verified queries, tables | Public preview |
@@ -89,6 +89,8 @@ Then open `countermark-report.html`. Start with the top cause under "Why it fail
 | Anything that speaks MCP | Any of the above | Public preview |
 
 **Tested live** means run against the real service, with the run on record. **Public preview** means built from the vendor's documented APIs and tested end to end against fakes built from them, or against our own example agents, with no recorded run against a real workspace yet. If you run it on one, we'd like to hear how it went.
+
+**Fabric in CI with a service principal.** In our live test, a Fabric data agent whose only source was a lakehouse answered a service principal. One whose source was a semantic model never answered it, even with the setup Microsoft's [service principal page](https://learn.microsoft.com/en-us/fabric/data-science/data-agent-service-principal) asks for: Member on the workspace and read access to the model. Microsoft's [source control page](https://learn.microsoft.com/en-us/fabric/data-science/data-agent-source-control) says service principals are supported "only as part of ALM scenarios". Warehouse sources weren't tested. For an agent over a semantic model, sign in as a user (`auth.method: user`) to test it.
 
 Every test has a grade so you know how far to trust it: **A** from a semantic layer or a verified query, **B** from a question file, **C** from plain tables. The score counts A and B by default.
 

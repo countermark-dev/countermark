@@ -28,6 +28,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Fabric's write permissions are asked for only by `init`, `gen` and `doctor`, in a terminal, after saying in plain words that Fabric requires them even to read and that Countermark never writes. Both are asked for in one sign-in, and a no lasts for the rest of the command. `run` never asks: it asks the agent without the definition when the permission wasn't granted. Without a terminal, they aren't asked for, where before Countermark went ahead and opened a second sign-in.
 - Countermark's Fabric client refuses any request that isn't a read before it's sent: only GET, and POST to getDefinition and executeQueries.
 - For a Fabric data agent, "Why it failed" says the fix goes in the data agent's instructions and that the agent must be published after the change, and the fix prompt says the same. The fix for "Answered for a different period" now also says to tell the agent that today is the current date.
+- Fabric data agents are tested live when you sign in as a user. In CI with a service principal, our live test got answers from an agent whose source is a lakehouse, and none from one whose source is a semantic model. The README says which, with Microsoft's docs.
 
 ### Fixed
 
