@@ -363,7 +363,16 @@ func (v *RunView) draw() {
 		left = " · about " + Duration(rem.Round(time.Second)) + " left"
 	}
 	n := 0
-	line := func(format string, a ...any) { v.p.Line(format, a...); n++ }
+	// Each line is cut to the terminal's width: a line that wrapped would
+	// take two rows, and the next redraw would leave old rows behind.
+	line := func(format string, a ...any) {
+		out := Fit(v.p.clean("  "+fmt.Sprintf(format, a...)), m.Width-1)
+		if !m.Color {
+			out = strings.Replace(out, "…", ".", 1)
+		}
+		fmt.Fprintln(v.p.W, out)
+		n++
+	}
 	line("%s %d/%d%s   %s%s", m.Bar(got, all, 20), got, all, unit, Duration(el.Round(time.Second)), m.Grey(left))
 	waiting := v.total - done
 	waitWord := "waiting"
@@ -377,6 +386,11 @@ func (v *RunView) draw() {
 		line("%s", m.Grey(fmt.Sprintf("Waiting for every question's %d answers.", v.repeat)))
 	} else if done == 0 && v.sample {
 		line("%s", m.Grey("Waiting for the first answer."))
+	} else if done == 0 && Columns(FirstAnswerNote) > m.Width-3 {
+		// Too wide to fit: one sentence a line, so none of it is cut.
+		for _, s := range strings.SplitAfter(FirstAnswerNote, ". ") {
+			line("%s", m.Grey(strings.TrimSpace(s)))
+		}
 	} else if done == 0 {
 		line("%s", m.Grey(FirstAnswerNote))
 	} else {

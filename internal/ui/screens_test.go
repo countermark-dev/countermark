@@ -5,6 +5,8 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -204,7 +206,7 @@ func TestDoctorShowsWhyAndFix(t *testing.T) {
 // what it's waiting for.
 func TestRunLiveBeforeFirstAnswer(t *testing.T) {
 	var b syncBuffer
-	m := Mode{Animate: true, Width: 80}
+	m := Mode{Animate: true, Width: 100}
 	v := &RunView{p: Printer{&b, m}, total: 6, conc: 4, start: time.Now(), now: time.Now, agent: "SalesAgent", repeat: 1}
 	v.tick(5*time.Millisecond, v.draw)
 	deadline := time.Now().Add(2 * time.Second)
@@ -341,4 +343,65 @@ func (l lockedWriter) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.b.Write(p)
+}
+
+// TestRunLiveFitsNarrowTerminal: no live line may be wider than the
+// terminal. A line that wraps takes two rows, so the cursor-up of the next
+// redraw comes up short and old progress lines stack on screen. Seen live in
+// a 108-column terminal with a long failed answer.
+func TestRunLiveFitsNarrowTerminal(t *testing.T) {
+	for _, width := range []int{40, 60, 80, 108} {
+		for _, color := range []bool{false, true} {
+			var b bytes.Buffer
+			m := Mode{Color: color, Animate: true, Width: width}
+			v := &RunView{p: Printer{&b, m}, total: 40, conc: 4, start: time.Now(), now: time.Now, agent: "Sales Agent", repeat: 3}
+			v.draw() // before the first answer: the long note
+			v.Add(Latest{Verdict: "fail", Question: "What were the top 3 productnames by customers in 2025?",
+				Got: "Locks 1, Accessories 3", Expected: "Locks 1, Accessories 1, Accessories 3"})
+			v.Add(Latest{Verdict: "unclear", Question: "どの製品カテゴリーの売上が2025年に最も多かったですか", Note: "the agent's reply had no number in it at all"})
+			v.Add(Latest{Verdict: "pass", Question: "Revenue last month?", Got: "$997,602.64"})
+			v.draw()
+			// Between redraws, the cursor must go up exactly as many rows as
+			// were printed.
+			printed := 0
+			for _, chunk := range strings.SplitAfter(b.String(), "\n") {
+				if up := cursorUp.FindStringSubmatch(chunk); up != nil {
+					if n, _ := strconv.Atoi(up[1]); n != printed {
+						t.Errorf("width %d, colour %v: cursor up %d after %d rows", width, color, n, printed)
+					}
+					printed = 0
+				}
+				row := cursorUp.ReplaceAllString(strings.TrimSuffix(chunk, "\n"), "")
+				if c := Columns(row); c >= width {
+					t.Errorf("width %d, colour %v: a %d-column line would wrap: %q", width, color, c, row)
+				}
+				if strings.HasSuffix(chunk, "\n") {
+					printed++
+				}
+			}
+		}
+	}
+}
+
+var cursorUp = regexp.MustCompile(`\x1b\[(\d+)A\x1b\[J`)
+
+func TestFit(t *testing.T) {
+	for _, c := range []struct {
+		in   string
+		n    int
+		want string
+	}{
+		{"short", 10, "short"},
+		{"exactly ten", 11, "exactly ten"},
+		{"a longer line here", 8, "a longe…"},
+		{"\x1b[31mred text here\x1b[0m", 6, "\x1b[31mred t…\x1b[0m"},
+		{"売上が最も多い", 6, "売上…"},
+	} {
+		if got := Fit(c.in, c.n); got != c.want {
+			t.Errorf("Fit(%q, %d) = %q, want %q", c.in, c.n, got, c.want)
+		}
+		if Columns(Fit(c.in, c.n)) > c.n {
+			t.Errorf("Fit(%q, %d) is %d columns", c.in, c.n, Columns(Fit(c.in, c.n)))
+		}
+	}
 }
