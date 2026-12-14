@@ -280,10 +280,10 @@ func openFabric(ctx context.Context, cfg *config.Config) (*Conn, error) {
 }
 
 // FabricCostNote is what run says before it asks a Fabric data agent. The
-// estimate is from our own live test: $7.94 of Copilot and AI capacity usage
-// on December 13, 2026 for about 150 answers on an F2 in East US.
+// figure is from our own live test: $15.46 of Copilot and AI capacity usage
+// on December 13 and 14, 2026 for about 300 answers on an F2 in East US.
 const FabricCostNote = "Each test is one data agent answer. Fabric bills answers as the capacity's Copilot and AI usage, " +
-	"separate from the hours the capacity runs. Our early estimate is about $0.05 an answer (F2, December 2026). " +
+	"separate from the hours the capacity runs. Our live test measured about $0.05 an answer (F2, December 2026). " +
 	"For a cheap first run, try --sample 10."
 
 // FabricTimeout is how long run waits for a Fabric data agent's answer
