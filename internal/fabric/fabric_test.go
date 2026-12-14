@@ -14,6 +14,7 @@ import (
 	"github.com/countermark-dev/countermark/internal/fabric"
 	"github.com/countermark-dev/countermark/internal/fabric/fabrictest"
 	"github.com/countermark-dev/countermark/internal/model"
+	"github.com/countermark-dev/countermark/internal/run"
 )
 
 // person is a token source that knows who signed in.
@@ -371,5 +372,34 @@ func TestAgentQueryFromStructuredContent(t *testing.T) {
 	}
 	if q, _ := fabric.QueryFromJSON([]byte(`{"query":"how many orders?"}`)); q != "" {
 		t.Fatalf("took a question for a query: %q", q)
+	}
+}
+
+// A live data agent answered one question of 20 with HTTP 500. run gives a
+// question up at once unless the error says it's worth asking again, so a
+// 5xx, 429 or 408 from the MCP server must be retryable, and a 4xx must not.
+func TestAgentServerErrorIsRetried(t *testing.T) {
+	f := fabrictest.New(t)
+	f.Answer = func(q string) string { return "There were 1,716 orders." }
+	f.CallStatus = http.StatusInternalServerError
+	f.CallFails.Store(1)
+	c, _ := client(f)
+	a := fabric.NewAgent(c, fabrictest.Workspace, fabrictest.Agent, model.AgentInfo{Name: "Sales Agent"}, "test")
+	q := model.Test{ID: "t-1", Grade: model.GradeA, Question: "How many orders did we have last month?", Unit: model.UnitCount, Expected: model.NumAnswer(1716)}
+	noSleep := func(context.Context, time.Duration) error { return nil }
+	o := run.Ask(context.Background(), a, []model.Test{q}, run.Options{Concurrency: 1, Retries: 3, Sleep: noSleep})
+	if o.Unreachable != nil || len(o.Results) != 1 || o.Results[0].Verdict != model.Pass || o.Retried != 1 {
+		t.Fatalf("unreachable %v retried %d results %+v", o.Unreachable, o.Retried, o.Results)
+	}
+
+	for status, want := range map[int]bool{500: true, 502: true, 503: true, 429: true, 408: true, 400: false, 404: false} {
+		f.CallStatus = status
+		f.CallFails.Store(1)
+		_, err := a.Ask(context.Background(), "Another question")
+		var re *run.RetryableError
+		if got := errors.As(err, &re); got != want || (got && re.Status != status) {
+			t.Errorf("HTTP %d: retryable %v, want %v (%v)", status, got, want, err)
+		}
+		f.CallFails.Store(0)
 	}
 }

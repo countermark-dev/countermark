@@ -15,6 +15,7 @@ import (
 	"github.com/countermark-dev/countermark/internal/entra"
 	"github.com/countermark-dev/countermark/internal/mcp"
 	"github.com/countermark-dev/countermark/internal/model"
+	"github.com/countermark-dev/countermark/internal/run"
 )
 
 // A published Fabric data agent is reached over MCP (Fabric docs, "Use a
@@ -101,7 +102,7 @@ func (a *Agent) Ask(ctx context.Context, question string) (*model.Reply, error) 
 	}
 	r, err := a.MCP.CallTool(ctx, tool, map[string]any{arg: question})
 	if err != nil {
-		return nil, err
+		return nil, retryable(err)
 	}
 	text := r.Text()
 	if r.IsError {
@@ -123,6 +124,19 @@ func (a *Agent) Ask(ctx context.Context, question string) (*model.Reply, error) 
 		rep.Query, rep.Dialect = QueryFromText(text)
 	}
 	return rep, nil
+}
+
+// retryable marks an HTTP answer worth asking again, 429, 408 or a 5xx, so
+// run retries it like any other agent's. A live Fabric data agent answered
+// one question of 20 with HTTP 500 "The server was unable to complete your
+// request due to an internal error"; without this the question was given up
+// at once.
+func retryable(err error) error {
+	var he *mcp.HTTPError
+	if errors.As(err, &he) && (he.Status == http.StatusTooManyRequests || he.Status == http.StatusRequestTimeout || he.Status >= 500) {
+		return &run.RetryableError{Err: err, Status: he.Status}
+	}
+	return err
 }
 
 // queryKeys are field names that hold a query in agent run steps.
