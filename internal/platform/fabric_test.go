@@ -449,6 +449,55 @@ func TestFabricWithoutWritePermission(t *testing.T) {
 	}
 }
 
+// refusingModel refuses only the model definition scope, as when the
+// agent's definition was readable but the model's write permission wasn't
+// asked for or was refused.
+type refusingModel struct {
+	token string
+	err   error
+}
+
+func (r refusingModel) Token(_ context.Context, scope string) (string, error) {
+	if scope == entra.ScopeModelDefinition {
+		return "", r.err
+	}
+	return r.token, nil
+}
+
+// The live test: a model's definition not read because the permission
+// wasn't asked for. Doctor said "needs Contributor", which was wrong.
+func TestFabricModelReadNotAsked(t *testing.T) {
+	cases := []struct {
+		err    error
+		detail string
+		fixHas string
+	}{
+		{entra.ErrWriteNotAsked, "asks for that only with your OK", "agent.discovery: true"},
+		{entra.ErrConsentDeclined, "you chose not to allow", "measures: [Revenue, Orders]"},
+	}
+	for _, tc := range cases {
+		f, _ := fakeFabric(t)
+		FabricEnv.Tokens = refusingModel{f.Token, tc.err}
+		conn, err := Open(context.Background(), fabricConfig(t, "sources:\n  - auto\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var found bool
+		for _, c := range conn.Doctor(context.Background()) {
+			if !strings.HasPrefix(c.Name, "Model ") || !strings.HasSuffix(c.Name, " read") {
+				continue
+			}
+			found = true
+			if !c.Warn || !strings.Contains(c.Detail, tc.detail) || !strings.Contains(c.Fix, tc.fixHas) || strings.Contains(c.Fix, "Contributor") {
+				t.Errorf("%v: %+v", tc.err, c)
+			}
+		}
+		if !found {
+			t.Fatalf("%v: no model read check", tc.err)
+		}
+	}
+}
+
 // TestFabricDebugLogRedacted runs init, gen and an ask through the redacted
 // log and checks that no value from the fake's answers reaches it.
 func TestFabricDebugLogRedacted(t *testing.T) {
