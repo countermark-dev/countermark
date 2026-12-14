@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-14
+
 ### Fixed
 
 - A Fabric data agent that answered HTTP 500, 502, 503, 429 or 408 had that question given up at once, so a one-off server error left the run unfinished. Those are now asked again, like any other agent's, with the usual waits. In a live run, one question of 20 got HTTP 500 "The server was unable to complete your request due to an internal error".
