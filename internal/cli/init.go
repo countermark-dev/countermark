@@ -64,7 +64,8 @@ func (a *App) initCmd() *cobra.Command {
 					if errors.As(err, &ce) {
 						return &ExitError{Code: ExitConfig, ErrCode: "config", Err: err, Problem: &ui.Problem{What: "Problem in " + path, Why: []string{sentence(ce.What)}, Fixes: []ui.Fix{{Label: "Fix", Text: ce.Fix}}}}
 					}
-					return &ExitError{Code: ExitConfig, ErrCode: "write", Err: err, Problem: &ui.Problem{What: "Can't write " + path, Why: []string{err.Error()}}}
+					return &ExitError{Code: ExitConfig, ErrCode: "write", Err: err, Problem: &ui.Problem{What: "Can't write " + path, Why: []string{err.Error()},
+						Fixes: []ui.Fix{{Label: "Fix", Text: "make sure that folder can be written to, or run init in another folder"}}}}
 				}
 				if !a.Quiet && !a.JSON {
 					p := a.printer()
@@ -166,7 +167,8 @@ func (a *App) initCmd() *cobra.Command {
 				return &ExitError{Code: ExitConfig, ErrCode: "config", Err: err}
 			}
 			if err := config.Write(path, cfg); err != nil {
-				return &ExitError{Code: ExitConfig, ErrCode: "write", Err: err, Problem: &ui.Problem{What: "Can't write " + path, Why: []string{err.Error()}}}
+				return &ExitError{Code: ExitConfig, ErrCode: "write", Err: err, Problem: &ui.Problem{What: "Can't write " + path, Why: []string{err.Error()},
+					Fixes: []ui.Fix{{Label: "Fix", Text: "make sure that folder can be written to, or run init in another folder"}}}}
 			}
 			a.event.Platform = kind
 			a.afterInit(cmd, cfg, path, interactive)
