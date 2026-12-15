@@ -174,7 +174,7 @@ func (a *App) initCmd() *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&kind, "agent", "", "fabric, genie, cortex, cortex-agent, foundry, http, mcp or demo, with the name after a colon: fabric:SalesAgent")
+	f.StringVar(&kind, "agent", "", "the kind of agent: fabric, genie, cortex, cortex-agent, foundry, http, mcp or demo, with its name after a colon: fabric:SalesAgent")
 	f.StringVar(&name, "name", "", "the agent's name")
 	f.StringVar(&location, "workspace", "", "workspace, space, account or URL, depending on the agent")
 	f.StringSliceVar(&sources, "source", nil, "a source of truth: auto, model, examples, tables, metric_view (Databricks), semantic_view (Snowflake) or file=PATH (repeat it)")
