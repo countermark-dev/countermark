@@ -131,44 +131,6 @@ func helpWidth(m ui.Mode) int {
 	return w - 2
 }
 
-// wrap breaks text into lines of at most width columns, at spaces.
-func wrap(text string, width int) []string {
-	var lines []string
-	line := ""
-	for _, w := range splitLong(strings.Fields(text), width) {
-		switch {
-		case line == "":
-			line = w
-		case len(line)+1+len(w) <= width:
-			line += " " + w
-		default:
-			lines = append(lines, line)
-			line = w
-		}
-	}
-	if line != "" {
-		lines = append(lines, line)
-	}
-	return lines
-}
-
-// splitLong breaks a word too long for a line, like a URL, after a slash.
-func splitLong(words []string, width int) []string {
-	var out []string
-	for _, w := range words {
-		for len(w) > width {
-			i := strings.LastIndex(w[:width], "/")
-			if i <= 0 {
-				break
-			}
-			out = append(out, w[:i+1])
-			w = w[i+1:]
-		}
-		out = append(out, w)
-	}
-	return out
-}
-
 // wrapCommand breaks a long command at spaces outside quotes, ending each
 // broken line with a backslash, as a shell reads it.
 func wrapCommand(cmd string, width int) []string {
@@ -240,7 +202,7 @@ func (a *App) commandHelp(cmd *cobra.Command) {
 	p.Line("%s", m.Bold("countermark "+commandPath(cmd))+"  "+m.Grey(cmd.Short))
 	if cmd.Long != "" {
 		p.Blank()
-		for _, l := range wrap(strings.ReplaceAll(cmd.Long, "\n", " "), width) {
+		for _, l := range ui.Wrap(strings.ReplaceAll(cmd.Long, "\n", " "), width) {
 			p.Line("%s", l)
 		}
 	}
@@ -254,7 +216,7 @@ func (a *App) commandHelp(cmd *cobra.Command) {
 			if i > 0 {
 				p.Blank()
 			}
-			for _, l := range wrap(e.Title, width-2) {
+			for _, l := range ui.Wrap(e.Title, width-2) {
 				p.Line("  %s", m.Grey(l))
 			}
 			for _, l := range wrapCommand(e.Command, width-4) {
@@ -325,10 +287,10 @@ func printFlags(p ui.Printer, flags []*pflag.Flag, width int) {
 		if d := flagDefault(f); d != "" {
 			desc += " (default " + d + ")"
 		}
-		lines := wrap(desc, text)
+		lines := ui.Wrap(desc, text)
 		var when []string
 		if w := annotation(f, annWhen); w != "" {
-			when = wrap("When: "+w, text)
+			when = ui.Wrap("When: "+w, text)
 		}
 		first := names[i]
 		if len(first)+3 > col {

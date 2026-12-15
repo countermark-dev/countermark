@@ -279,7 +279,19 @@ func (a *App) confirmAsk(n, repeat int, label, note string, yes bool) error {
 	p := ui.Printer{W: a.Err, M: a.mode()}
 	m := p.M
 	if !a.Quiet {
-		p.Line("%s This run sends %s to the %s. %s", m.Arrow(), questionCount(n, repeat), label, note)
+		// Wrapped at 80 columns (less in a narrower terminal), with each
+		// further line lined up after the arrow.
+		arrow := m.Arrow()
+		indent := strings.Repeat(" ", ui.Columns(arrow)+1)
+		width := helpWidth(m) - len(indent)
+		text := fmt.Sprintf("This run sends %s to the %s. %s", questionCount(n, repeat), label, note)
+		for i, l := range ui.Wrap(text, width) {
+			if i == 0 {
+				p.Line("%s %s", arrow, l)
+			} else {
+				p.Line("%s%s", indent, l)
+			}
+		}
 	}
 	if yes || !m.Animate || a.Stdin == nil {
 		return nil

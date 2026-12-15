@@ -1,12 +1,16 @@
 package cli
 
 import (
+	"bytes"
 	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+
+	"github.com/countermark-dev/countermark/internal/platform"
+	"github.com/countermark-dev/countermark/internal/ui"
 )
 
 // commands returns every command people can run, as the help shows them.
@@ -183,6 +187,43 @@ func TestReferenceCarriesHelp(t *testing.T) {
 		for _, f := range c.Flags {
 			if f.When == "" || f.Example == "" {
 				t.Errorf("%s --%s has no when or example in the reference", c.Name, f.Name)
+			}
+		}
+	}
+}
+
+// The cost question before a run wraps at 80 columns, with each further
+// line under the text after the arrow, for every platform's note.
+func TestConfirmMessageFitsIn80Columns(t *testing.T) {
+	notes := map[string]string{
+		"Databricks Genie space":   platform.GenieCostNote,
+		"Fabric data agent":        platform.FabricCostNote,
+		"Snowflake Cortex Analyst": platform.CortexCostNote,
+		"Snowflake Cortex Agent":   platform.CortexAgentCostNote,
+	}
+	wide := ui.Rich
+	wide.Width = 200
+	for label, note := range notes {
+		for name, mode := range map[string]ui.Mode{"plain": ui.Plain, "rich": ui.Rich, "wide terminal": wide} {
+			var errb bytes.Buffer
+			a := &App{Err: &errb, Mode: &mode}
+			if err := a.confirmAsk(150, 3, label, note, true); err != nil {
+				t.Fatal(err)
+			}
+			lines := strings.Split(strings.TrimRight(errb.String(), "\n"), "\n")
+			if len(lines) < 2 {
+				t.Errorf("%s, %s: not wrapped:\n%s", label, name, errb.String())
+			}
+			for i, l := range lines {
+				if ui.Columns(l) > 80 {
+					t.Errorf("%s, %s: line wider than 80 columns:\n%s", label, name, l)
+				}
+				if i > 0 && !strings.HasPrefix(l, strings.Repeat(" ", 2+ui.Columns(mode.Arrow())+1)) {
+					t.Errorf("%s, %s: line %d isn't lined up after the arrow:\n%s", label, name, i+1, errb.String())
+				}
+			}
+			if got := flat(errb.String()); !strings.Contains(got, flat(note)) {
+				t.Errorf("%s, %s: the note lost words:\n%s", label, name, errb.String())
 			}
 		}
 	}
