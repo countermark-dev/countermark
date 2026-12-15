@@ -253,7 +253,8 @@ func genieDoctor(ctx context.Context, s *databricks.Session, method string, toke
 		add(Check{Name: "SQL warehouse", OK: true, Detail: fmt.Sprintf("%s, %s", w.Name, strings.ToLower(w.State))})
 	case w.State == "STOPPED" || w.State == "STOPPING":
 		add(Check{Name: "SQL warehouse", Warn: true, Detail: fmt.Sprintf("%s is stopped", w.Name),
-			Why: "It starts on the first query, which can take a few minutes, and it costs money while it runs."})
+			Why: "It starts on the first query, which can take a few minutes, and it costs money while it runs.",
+			Fix: "Nothing to do: the first question starts it. To skip the wait, start it in Databricks before you run."})
 	default:
 		add(Check{Name: "SQL warehouse", Code: "unreachable", Detail: fmt.Sprintf("%s is %s", w.Name, strings.ToLower(w.State)),
 			Fix: "Set agent.warehouse to a working SQL warehouse."})
