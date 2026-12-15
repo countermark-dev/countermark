@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- `countermark <command> --help` now shows 2 to 4 examples for every command, each a one-line scenario with a command you can copy, and says when to use each flag. Flags for one platform, like Fabric's `--no-discovery`, are grouped under that platform. The website's command pages are built from the same text, so the two can't disagree.
+- Every error a command can print now says why it happened and how to fix it. Those that had only one of the two got the other, like `--repeat 9 isn't allowed`, which now shows `countermark run --repeat 3`.
+- When a company proxy's certificate isn't trusted, the fix now fits the operating system: on Windows, import the proxy's root certificate into Trusted Root Certification Authorities; on macOS, add it to the System keychain and trust it; on Linux, set SSL_CERT_FILE to it. Go reads SSL_CERT_FILE only on Linux and other Unix systems.
+- The README's platform table shows each platform's release stage (Generally available, Public preview or Planned) and its limitations, the same as the website, and lists dbt as Planned.
+
 ## [0.2.2] - 2026-12-15
 
 ### Changed
