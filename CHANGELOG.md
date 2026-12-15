@@ -6,8 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-15
+
 ### Changed
 
+- Databricks Genie is now tested live: run against a real Genie space over a metric view on Azure Databricks, signed in as a user and, in the GitHub Action, as a Microsoft Entra ID service principal. Its docs page gives the cost we measured: about $0.036 an answer for a service principal, free for users through January 31, 2027, plus the warehouse's running time.
 - Before it asks a Fabric data agent, `run` now says how many answers it will ask for and that Fabric bills them as the capacity's Copilot and AI usage, separate from the hours the capacity runs, with about $0.05 an answer, measured in our own live test. In a terminal it asks before going on, as it does for Genie and Cortex. `--yes` skips the question.
 
 ### Fixed
