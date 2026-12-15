@@ -108,7 +108,19 @@ func (a *App) genCmd() *cobra.Command {
 	f.Int64Var(&seed, "seed", 7, "seed for picking questions; the same seed writes the same tests")
 	f.StringSliceVar(&only, "only", nil, "only these sources: model, examples, file, tables")
 	f.BoolVar(&refresh, "refresh", false, "ignore the existing test file and write it again")
-	return cmd
+	document(f,
+		flagDoc{Name: "max", When: "fewer tests for a quick, cheaper run; more for a big model", Example: "countermark gen --max 50"},
+		flagDoc{Name: "phrasings", When: "1 for a fast first run; more to check the agent copes with other wording", Example: "countermark gen --phrasings 1"},
+		flagDoc{Name: "seed", When: "you want a different set of questions from the same sources", Example: "countermark gen --seed 42"},
+		flagDoc{Name: "only", When: "one source changed and only its tests need writing again", Example: "countermark gen --only file"},
+		flagDoc{Name: "refresh", When: "the test file is broken, or you want to start from scratch", Example: "countermark gen --refresh"},
+	)
+	return withExamples(cmd,
+		Example{"Write the tests and get each right answer", "countermark gen"},
+		Example{"Write a small set for a first try", "countermark gen --max 20 --phrasings 1"},
+		Example{"Write again only the tests from your test file", "countermark gen --only file"},
+		Example{"Throw the test file away and write it again", "countermark gen --refresh"},
+	)
 }
 
 func displayName(name, label string) string {

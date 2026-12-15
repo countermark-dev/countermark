@@ -72,7 +72,18 @@ func (a *App) demoCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&fix, "fix", false, "run it again with the sample agent's mistakes fixed")
 	cmd.Flags().BoolVar(&noOpen, "no-open", false, "don't open the report in a browser")
 	cmd.Flags().StringVar(&out, "out", DemoReport, "where to write the report")
-	return cmd
+	document(cmd.Flags(),
+		flagDoc{Name: "full", When: "you want to see every kind of test and a report like a real one", Example: "countermark demo --full"},
+		flagDoc{Name: "fix", When: "after the first demo, to see a better score and what changed", Example: "countermark demo --fix"},
+		flagDoc{Name: "no-open", When: "over SSH, in CI or anywhere without a browser", Example: "countermark demo --no-open"},
+		flagDoc{Name: "out", When: "you want the report somewhere else", Example: "countermark demo --out reports/demo.html"},
+	)
+	return withExamples(cmd,
+		Example{"Try Countermark on sample data, with no account", "countermark demo"},
+		Example{"See the bigger sample: 176 tests from 4 sources", "countermark demo --full"},
+		Example{"Run it again with the sample agent's mistakes fixed", "countermark demo --fix"},
+		Example{"Run it without opening a browser, for CI or SSH", "countermark demo --no-open"},
+	)
 }
 
 // demoRunsDir keeps demo runs out of the project, in the user cache folder.

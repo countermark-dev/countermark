@@ -22,7 +22,7 @@ var SignInKeyring entra.Keyring
 var savedSignIns = []string{"databricks-tokens.bin"}
 
 func (a *App) authCmd() *cobra.Command {
-	return &cobra.Command{
+	return withExamples(&cobra.Command{
 		Use:       "auth signout",
 		Short:     "Forgets saved sign-ins",
 		Long:      "signout deletes the Microsoft and Databricks sign-ins Countermark saved, so the next command asks who to sign in as.",
@@ -55,5 +55,8 @@ func (a *App) authCmd() *cobra.Command {
 			}
 			return nil
 		},
-	}
+	},
+		Example{"Sign out, so the next command asks who to sign in as", "countermark auth signout"},
+		Example{"Switch accounts: sign out, then sign in as someone else", "countermark auth signout && countermark doctor"},
+	)
 }

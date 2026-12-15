@@ -248,7 +248,24 @@ func (a *App) runCmd() *cobra.Command {
 	f.BoolVar(&noOpen, "no-open", false, "don't open the report in a browser")
 	f.IntVar(&sample, "sample", 0, "ask only N tests, picked across every source and kind, to try a small run first")
 	f.BoolVar(&yes, "yes", false, "don't ask before sending questions to an agent that may bill for them")
-	return cmd
+	document(f,
+		flagDoc{Name: "gate", When: "in CI, so the job fails when the agent gets worse", Example: "countermark run --gate 75"},
+		flagDoc{Name: "concurrency", When: "lower it when the agent says too many requests (429)", Example: "countermark run --concurrency 1"},
+		flagDoc{Name: "repeat", When: "to find questions the agent answers differently each time", Example: "countermark run --repeat 3"},
+		flagDoc{Name: "min-consistency", When: "in CI with --repeat, so too many changing answers fail the job", Example: "countermark run --repeat 3 --min-consistency 5"},
+		flagDoc{Name: "only", When: "after a fix, to ask again only what went wrong", Example: "countermark run --only failed"},
+		flagDoc{Name: "resume", When: "a run stopped part way: Ctrl+C, a lost connection, exit 3 or 4", Example: "countermark run --resume"},
+		flagDoc{Name: "badge", When: "you show the score in your README", Example: "countermark run --badge"},
+		flagDoc{Name: "no-open", When: "over SSH, in CI or anywhere without a browser", Example: "countermark run --no-open"},
+		flagDoc{Name: "sample", When: "a first run on a real agent, to check the setup and cost", Example: "countermark run --sample 10"},
+		flagDoc{Name: "yes", When: "in a terminal, to skip the cost question; CI never asks", Example: "countermark run --yes"},
+	)
+	return withExamples(cmd,
+		Example{"Ask every test and open the report", "countermark run"},
+		Example{"Try 10 tests first, to check the setup and cost", "countermark run --sample 10"},
+		Example{"Fail a CI job when the score is below 75", "countermark run --gate 75"},
+		Example{"Ask again only the tests that failed last time", "countermark run --only failed"},
+	)
 }
 
 // confirmAsk says how many questions are about to go to an agent that may
