@@ -31,21 +31,24 @@ func (a *App) authCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if args[0] != "signout" {
 				return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
-					What: fmt.Sprintf("%q isn't an auth command", args[0]), Why: []string{"Use: " + entra.SignOutCommand}}}
+					What: fmt.Sprintf("%q isn't an auth command", args[0]), Why: []string{"auth has one command: signout."},
+					Fixes: []ui.Fix{{Label: "Fix", Text: "sign out with:", Command: entra.SignOutCommand}}}}
 			}
 			dir := SignInDir
 			if dir == "" {
 				base, err := os.UserCacheDir()
 				if err != nil {
 					return &ExitError{Code: ExitConfig, ErrCode: "write", Err: err, Problem: &ui.Problem{
-						What: "Can't find the folder that holds saved sign-ins", Why: []string{err.Error()}}}
+						What: "Can't find the folder that holds saved sign-ins", Why: []string{err.Error()},
+						Fixes: []ui.Fix{{Label: "Fix", Text: "set HOME (LocalAppData on Windows) so your user cache folder can be found, then try again"}}}}
 				}
 				dir = filepath.Join(base, "countermark")
 			}
 			removed, err := entra.ForgetSaved(dir, SignInKeyring, savedSignIns...)
 			if err != nil {
 				return &ExitError{Code: ExitConfig, ErrCode: "write", Err: err, Problem: &ui.Problem{
-					What: "Can't delete the saved sign-ins", Why: []string{err.Error()}}}
+					What: "Can't delete the saved sign-ins", Why: []string{err.Error()},
+					Fixes: []ui.Fix{{Label: "Fix", Text: "close any other countermark command that's running, then try again:", Command: entra.SignOutCommand}}}}
 			}
 			p := a.printer()
 			if len(removed) == 0 {

@@ -25,7 +25,7 @@ func (a *App) root() *cobra.Command {
 		},
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 			if a.Debug != "" && a.Debug != "redacted" && a.Debug != "full" {
-				return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{What: "--debug=" + a.Debug + " isn't known",
+				return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{What: "--debug=" + a.Debug + " isn't known", Why: []string{"--debug takes no value, or full."},
 					Fixes: []ui.Fix{{Label: "Fix", Text: "use --debug for a log without data values, or --debug=full for everything"}}}}
 			}
 			if cmd.Name() == "countermark" || cmd.Name() == "help" {

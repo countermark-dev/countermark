@@ -47,13 +47,15 @@ func (a *App) runCmd() *cobra.Command {
 			}
 			if cfg.Run.Repeat < 1 || cfg.Run.Repeat > score.MaxRepeat {
 				return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
-					What: fmt.Sprintf("--repeat %d isn't allowed", cfg.Run.Repeat), Why: []string{fmt.Sprintf("Ask each question from 1 to %d times.", score.MaxRepeat)}}}
+					What: fmt.Sprintf("--repeat %d isn't allowed", cfg.Run.Repeat), Why: []string{fmt.Sprintf("Ask each question from 1 to %d times.", score.MaxRepeat)},
+					Fixes: []ui.Fix{{Label: "Fix", Text: "for example:", Command: "countermark run --repeat 3"}}}}
 			}
 			maxFlip := -1 // no consistency check
 			if m := cfg.Score.MinConsistency; m != nil {
 				if *m < 0 || *m > 100 {
 					return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
-						What: fmt.Sprintf("--min-consistency %d isn't allowed", *m), Why: []string{"Use a percent from 0 to 100."}}}
+						What: fmt.Sprintf("--min-consistency %d isn't allowed", *m), Why: []string{"Use a percent from 0 to 100."},
+						Fixes: []ui.Fix{{Label: "Fix", Text: "for example:", Command: "countermark run --repeat 3 --min-consistency 5"}}}}
 				}
 				if cfg.Run.Repeat < 2 {
 					return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
@@ -64,7 +66,8 @@ func (a *App) runCmd() *cobra.Command {
 			}
 			if only != "" && only != "failed" {
 				return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
-					What: fmt.Sprintf("--only %s isn't known", only), Why: []string{"Use --only failed to ask the failed and unclear tests again."}}}
+					What: fmt.Sprintf("--only %s isn't known", only), Why: []string{"failed is the only value it takes."},
+					Fixes: []ui.Fix{{Label: "Fix", Text: "ask the failed and unclear tests again:", Command: "countermark run --only failed"}}}}
 			}
 			tests, err := gen.ReadTests(cfg.Gen.Tests)
 			if err != nil {
@@ -141,7 +144,7 @@ func (a *App) runCmd() *cobra.Command {
 				last := st.latest(finished)
 				if last == nil {
 					return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
-						What: "No finished run to take failures from", Fixes: []ui.Fix{{Label: "Fix", Text: "run everything first:", Command: "countermark run"}}}}
+						What: "No finished run to take failures from", Why: []string{"--only failed asks again the tests that failed in the last finished run."}, Fixes: []ui.Fix{{Label: "Fix", Text: "run everything first:", Command: "countermark run"}}}}
 				}
 				within(last.Tests)
 				again := map[string]bool{}
@@ -158,7 +161,8 @@ func (a *App) runCmd() *cobra.Command {
 			if sample > 0 && len(asked) > sample {
 				if resume || only != "" {
 					return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
-						What: "--sample works on a new run only", Why: []string{"It can't be used with --resume or --only."}}}
+						What: "--sample works on a new run only", Why: []string{"It can't be used with --resume or --only."},
+						Fixes: []ui.Fix{{Label: "Fix", Text: "leave out --sample, or start a new sample run:", Command: "countermark run --sample 10"}}}}
 				}
 				seed := int64(7)
 				if cfg.Gen.Seed != nil {

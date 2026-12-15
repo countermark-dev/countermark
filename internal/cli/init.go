@@ -109,6 +109,7 @@ func (a *App) initCmd() *cobra.Command {
 			if endpoint != "" {
 				if kind != config.KindFoundry {
 					return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{What: "--endpoint is for Foundry agents",
+						Why:   []string{"Only a Foundry agent has a project endpoint."},
 						Fixes: []ui.Fix{{Label: "Fix", Text: "use --workspace for the URL or command of other agents"}}}}
 				}
 				location = endpoint
@@ -144,13 +145,15 @@ func (a *App) initCmd() *cobra.Command {
 				}
 				if n != 1 {
 					return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{What: "--measures needs exactly one --source model=NAME",
+						Why:   []string{"The measures you name belong to one semantic model."},
 						Fixes: []ui.Fix{{Label: "Fix", Text: "for example:", Command: `countermark init --agent fabric:SalesAgent --no-discovery --source model="Sales Model" --measures Revenue,Orders`}}}}
 				}
 			}
 			if noDiscovery {
 				if kind != config.KindFabric {
 					return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{What: "--no-discovery is for Fabric agents",
-						Why: []string{"Only Fabric asks for a write permission to read an agent's setup."}}}
+						Why:   []string{"Only Fabric asks for a write permission to read an agent's setup."},
+						Fixes: []ui.Fix{{Label: "Fix", Text: "leave out --no-discovery"}}}}
 				}
 				cfg.Agent.Settings = map[string]any{"discovery": false}
 			}

@@ -375,7 +375,8 @@ func (a *App) telemetryCmd() *cobra.Command {
 				}
 			default:
 				return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
-					What: fmt.Sprintf("%q isn't a telemetry command", what), Why: []string{"Use status, off or on."}}}
+					What: fmt.Sprintf("%q isn't a telemetry command", what), Why: []string{"Use status, off or on."},
+					Fixes: []ui.Fix{{Label: "Fix", Text: "see whether usage data is on:", Command: "countermark telemetry status"}}}}
 			}
 			return nil
 		},
@@ -429,7 +430,8 @@ func (a *App) selfUpdateCmd() *cobra.Command {
 				res, err := u.Apply(ctx, rel, exe)
 				if err != nil {
 					return &ExitError{Code: ExitUnreachable, ErrCode: "update", Err: err, Problem: &ui.Problem{
-						What: "Update failed", Why: []string{sentence(err.Error())}, Note: "The installed version still works."}}
+						What: "Update failed", Why: []string{sentence(err.Error())}, Note: "The installed version still works.",
+						Fixes: []ui.Fix{{Label: "Fix", Text: "try again later:", Command: "countermark self-update"}}}}
 				}
 				p.Line("%s Updated countermark %s %s %s", p.M.Ok(), res.From, p.M.Arrow(), res.To)
 				return nil

@@ -79,7 +79,8 @@ func (a *App) genCmd() *cobra.Command {
 			if err != nil {
 				if ctx.Err() != nil {
 					return &ExitError{Code: ExitInterrupted, ErrCode: "interrupted", Problem: &ui.Problem{
-						What: "Stopped", Why: []string{"Nothing was written. " + path + " is as it was."}, Warn: true}}
+						What: "Stopped", Why: []string{"Nothing was written. " + path + " is as it was."}, Warn: true,
+						Fixes: []ui.Fix{{Label: "Fix", Text: "write the tests when you're ready:", Command: "countermark gen"}}}}
 				}
 				if fe := fileProblem(err); fe != nil {
 					return fe
@@ -157,8 +158,9 @@ func pickSources(all []model.TruthSource, only []string) ([]model.TruthSource, e
 			kinds = append(kinds, labelKind(s))
 		}
 		return nil, &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
-			What: fmt.Sprintf("No source matches --only %s", strings.Join(only, ",")),
-			Why:  []string{"The sources here are: " + strings.Join(kinds, ", ") + "."}}}
+			What:  fmt.Sprintf("No source matches --only %s", strings.Join(only, ",")),
+			Why:   []string{"The sources here are: " + strings.Join(kinds, ", ") + "."},
+			Fixes: []ui.Fix{{Label: "Fix", Text: "name one of those sources, or leave out --only"}}}}
 	}
 	return out, nil
 }
