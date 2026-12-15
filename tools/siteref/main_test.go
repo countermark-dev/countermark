@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -17,7 +18,7 @@ func TestOutputIsStable(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, f := range []string{"reference.json", "demo-full.json", "badge.svg", "install.sh", "install.ps1", "screens/07-result.color.txt"} {
+	for _, f := range []string{"reference.json", "demo-full.json", "badge.svg", "install.sh", "install.ps1", "screens/07-result.color.txt", "readme-platforms.json"} {
 		x, err := os.ReadFile(filepath.Join(a, f))
 		if err != nil {
 			t.Fatal(err)
@@ -43,4 +44,75 @@ func TestOutputIsStable(t *testing.T) {
 			t.Errorf("message with no area or title: %+v", m)
 		}
 	}
+	// The command pages show when to use each flag, an example of each, and
+	// examples of each command, from the same strings as --help.
+	for _, f := range ref.Global {
+		if f.When == "" || f.Example == "" {
+			t.Errorf("global --%s has no when or example", f.Name)
+		}
+	}
+	for _, c := range ref.Commands {
+		if len(c.Examples) < 2 || len(c.Examples) > 4 {
+			t.Errorf("%s has %d examples", c.Name, len(c.Examples))
+		}
+		for _, f := range c.Flags {
+			if f.When == "" || f.Example == "" {
+				t.Errorf("%s --%s has no when or example", c.Name, f.Name)
+			}
+		}
+	}
+	if !bytes.Contains(raw, []byte(`"when":`)) || !bytes.Contains(raw, []byte(`"examples":`)) || !bytes.Contains(raw, []byte(`"platform": "Microsoft Fabric"`)) {
+		t.Error("reference.json is missing when, examples or platform")
+	}
+}
+
+// The README's platform table, with the website's platform IDs.
+func TestReadmePlatforms(t *testing.T) {
+	rows, err := readmePlatforms(filepath.Join("..", "..", "README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, r := range rows {
+		ids = append(ids, r.ID)
+	}
+	if got := strings.Join(ids, ","); got != "fabric,databricks,foundry,snowflake,cortex-agents,http,mcp,dbt" {
+		t.Errorf("rows: %s", got)
+	}
+	for _, r := range rows {
+		switch r.ID {
+		case "fabric", "foundry":
+			if r.Stage != "Generally available" || r.Limitations == nil {
+				t.Errorf("%s: %s, %v", r.ID, r.Stage, r.Limitations)
+			}
+		case "dbt":
+			if r.Stage != "Planned" || r.Limitations != nil {
+				t.Errorf("dbt: %s", r.Stage)
+			}
+		}
+	}
+}
+
+func TestReadmePlatformsRejectsOldTables(t *testing.T) {
+	cases := map[string][]string{
+		"old columns":   {"| Agent being tested | Where the right answers come from | Status |", "| --- | --- | --- |", "| Databricks Genie | x | Tested live |"},
+		"unknown stage": append(header(), "| Databricks Genie | x | Tested live | |"),
+		"unknown name":  append(header(), "| Genie spaces | x | Public preview | |"),
+		"missing rows":  append(header(), "| Databricks Genie | x | Generally available | |"),
+	}
+	for name, table := range cases {
+		path := filepath.Join(t.TempDir(), "README.md")
+		doc := append([]string{"# x", "", "## What it works with", ""}, table...)
+		doc = append(doc, "", "## Next")
+		if err := os.WriteFile(path, []byte(strings.Join(doc, "\n")), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readmePlatforms(path); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+}
+
+func header() []string {
+	return []string{"| Agent being tested | Where the right answers come from | Release stage | Limitations |", "| --- | --- | --- | --- |"}
 }

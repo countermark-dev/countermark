@@ -2,7 +2,8 @@
 // from: commands and flags, config keys, exit codes, failure causes, the
 // usage data event, every message doctor and the other commands can print,
 // a full demo run with the badge for its score, every CLI screen from the
-// golden tests, and the install scripts.
+// golden tests, the install scripts, and the release stages in the README's
+// platform table.
 //
 // The website copies its output at build time and fails CI when its copy
 // differs, so the docs can't drift from the code.
@@ -95,6 +96,13 @@ func write(root, out string) error {
 		return err
 	}
 	if err := writeJSON(filepath.Join(out, "reference.json"), ref); err != nil {
+		return err
+	}
+	rows, err := readmePlatforms(filepath.Join(root, "README.md"))
+	if err != nil {
+		return err
+	}
+	if err := writeJSON(filepath.Join(out, "readme-platforms.json"), rows); err != nil {
 		return err
 	}
 	if err := demoRun(out); err != nil {
@@ -629,4 +637,101 @@ func area(rel string) string {
 		return "Commands"
 	}
 	return "Other"
+}
+
+// readmePlatform is one row of the README's "What it works with" table. The
+// website checks its stage and limitations against its own platform data.
+type readmePlatform struct {
+	ID          string  `json:"id"`
+	Name        string  `json:"name"`
+	Stage       string  `json:"stage"`
+	Limitations *string `json:"limitations"`
+}
+
+// readmeIDs names each platform row by the website's platform ID
+// (src/data/platforms.json).
+var readmeIDs = map[string]string{
+	"Microsoft Fabric and Power BI data agents": "fabric",
+	"Databricks Genie":                          "databricks",
+	"Microsoft Foundry (prompt agents)":         "foundry",
+	"Snowflake Cortex Analyst":                  "snowflake",
+	"Snowflake Cortex Agents":                   "cortex-agents",
+	"Your own agent over HTTP":                  "http",
+	"MCP agents":                                "mcp",
+	"dbt (MetricFlow)":                          "dbt",
+}
+
+// readmeStages are the only release stages the README may show.
+var readmeStages = map[string]bool{"Generally available": true, "Public preview": true, "Planned": true}
+
+var readmeHeader = []string{"Agent being tested", "Where the right answers come from", "Release stage", "Limitations"}
+
+func readmePlatforms(path string) ([]readmePlatform, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var rows [][]string
+	in := false
+	for _, l := range strings.Split(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n") {
+		if strings.HasPrefix(l, "## ") {
+			if in {
+				break
+			}
+			in = strings.TrimSpace(l) == "## What it works with"
+			continue
+		}
+		if in && strings.HasPrefix(strings.TrimSpace(l), "|") {
+			rows = append(rows, cells(l))
+		} else if in && len(rows) > 0 {
+			break
+		}
+	}
+	if len(rows) < 3 {
+		return nil, fmt.Errorf("%s: no platform table under \"## What it works with\"", path)
+	}
+	if strings.Join(rows[0], "|") != strings.Join(readmeHeader, "|") {
+		return nil, fmt.Errorf("%s: the platform table's columns are %q, want %q", path, rows[0], readmeHeader)
+	}
+	var out []readmePlatform
+	seen := map[string]bool{}
+	for _, r := range rows[2:] {
+		if len(r) != len(readmeHeader) {
+			return nil, fmt.Errorf("%s: platform row %q has %d cells, want %d", path, r, len(r), len(readmeHeader))
+		}
+		id, ok := readmeIDs[r[0]]
+		if !ok {
+			return nil, fmt.Errorf("%s: platform row %q isn't a known platform; name it as the website does", path, r[0])
+		}
+		if !readmeStages[r[2]] {
+			return nil, fmt.Errorf("%s: %s shows release stage %q; use Generally available, Public preview or Planned", path, r[0], r[2])
+		}
+		if seen[id] {
+			return nil, fmt.Errorf("%s: two rows for %s", path, r[0])
+		}
+		seen[id] = true
+		p := readmePlatform{ID: id, Name: r[0], Stage: r[2]}
+		if r[3] != "" {
+			lim := r[3]
+			p.Limitations = &lim
+		}
+		out = append(out, p)
+	}
+	for name, id := range readmeIDs {
+		if !seen[id] {
+			return nil, fmt.Errorf("%s: no row for %s", path, name)
+		}
+	}
+	return out, nil
+}
+
+// cells splits a Markdown table row into its trimmed cells.
+func cells(row string) []string {
+	row = strings.TrimSpace(row)
+	row = strings.TrimSuffix(strings.TrimPrefix(row, "|"), "|")
+	parts := strings.Split(row, "|")
+	for i := range parts {
+		parts[i] = strings.TrimSpace(parts[i])
+	}
+	return parts
 }
