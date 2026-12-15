@@ -300,6 +300,10 @@ func messages(root string) ([]message, error) {
 	if err != nil {
 		return nil, err
 	}
+	notes, err := constNotes(root)
+	if err != nil {
+		return nil, err
+	}
 	fset := token.NewFileSet()
 	var out []message
 	seen := map[string]bool{}
@@ -322,13 +326,18 @@ func messages(root string) ([]message, error) {
 		}
 		rel, _ := filepath.Rel(filepath.Dir(root), path)
 		rel = filepath.ToSlash(rel)
-		s := scanner{file: f, funcs: funcs(f), consts: consts}
+		s := scanner{file: f, funcs: funcs(f), consts: consts, notes: notes}
 		ast.Inspect(f, func(n ast.Node) bool {
-			lit, ok := n.(*ast.CompositeLit)
-			if !ok {
+			var m message
+			var ok bool
+			switch v := n.(type) {
+			case *ast.CompositeLit:
+				m, ok = s.message(v)
+			case *ast.CallExpr:
+				m, ok = s.netProblem(v)
+			default:
 				return true
 			}
-			m, ok := s.message(lit)
 			if !ok {
 				return true
 			}
@@ -355,6 +364,68 @@ type scanner struct {
 	file   *ast.File
 	funcs  map[string]*ast.FuncDecl
 	consts map[string]string // "pkg.Name" for every string constant in the tree
+	notes  map[string]string // "pkg.Name": the comment after a constant
+}
+
+// constNotes collects the comment after each package-level constant, like
+// the one after netx.Refused ("nothing is listening at the address"): the
+// cause a network problem of that kind gives.
+func constNotes(root string) (map[string]string, error) {
+	out := map[string]string{}
+	fset := token.NewFileSet()
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		f, err := parser.ParseFile(fset, path, nil, parser.ParseComments)
+		if err != nil {
+			return err
+		}
+		for _, decl := range f.Decls {
+			g, ok := decl.(*ast.GenDecl)
+			if !ok || g.Tok != token.CONST {
+				continue
+			}
+			for _, sp := range g.Specs {
+				v := sp.(*ast.ValueSpec)
+				if v.Comment == nil {
+					continue
+				}
+				for _, n := range v.Names {
+					out[f.Name.Name+"."+n.Name] = strings.TrimSpace(v.Comment.Text())
+				}
+			}
+		}
+		return nil
+	})
+	return out, err
+}
+
+// netProblem reads a network problem as the netx package makes it: a call
+// out(Kind, what, fix) in Explain. Its cause is the note on its kind.
+func (s scanner) netProblem(call *ast.CallExpr) (message, bool) {
+	id, ok := call.Fun.(*ast.Ident)
+	if s.file.Name.Name != "netx" || !ok || id.Name != "out" || len(call.Args) != 3 {
+		return message{}, false
+	}
+	m := message{Kind: "problem", Title: strings.Join(s.alts(call.Args[1]), " / "), Fix: s.alts(call.Args[2])}
+	if why := s.kindNote(call.Args[0]); why != "" {
+		m.Why = []string{why}
+	}
+	return m, m.Title != "" && m.Title != Placeholder
+}
+
+// kindNote is the cause a netx kind constant's note gives, as a sentence.
+func (s scanner) kindNote(e ast.Expr) string {
+	id, ok := e.(*ast.Ident)
+	if !ok {
+		return ""
+	}
+	n := s.notes[s.file.Name.Name+"."+id.Name]
+	if n == "" {
+		return ""
+	}
+	return strings.ToUpper(n[:1]) + n[1:] + "."
 }
 
 // stringConsts collects every package-level string constant, so a message
@@ -398,6 +469,13 @@ func funcs(f *ast.File) map[string]*ast.FuncDecl {
 	m := map[string]*ast.FuncDecl{}
 	for _, d := range f.Decls {
 		if fd, ok := d.(*ast.FuncDecl); ok && fd.Recv == nil {
+			m[fd.Name.Name] = fd
+		}
+	}
+	// A method in the same file, like Target.check, when no function has
+	// its name: messages call them for their fixes.
+	for _, d := range f.Decls {
+		if fd, ok := d.(*ast.FuncDecl); ok && fd.Recv != nil && m[fd.Name.Name] == nil {
 			m[fd.Name.Name] = fd
 		}
 	}
@@ -468,7 +546,25 @@ func (s scanner) message(lit *ast.CompositeLit) (message, bool) {
 				m.Why = append(m.Why, strings.Join(s.alts(w), " / "))
 			}
 		}
-		if e, ok := fields["Fixes"].(*ast.CompositeLit); ok {
+		// Fixes is a list, or a call to a function in the same file that
+		// returns one, like gaveUpFixes: then every list it can return.
+		var fixLists []*ast.CompositeLit
+		switch e := fields["Fixes"].(type) {
+		case *ast.CompositeLit:
+			fixLists = append(fixLists, e)
+		case *ast.CallExpr:
+			if id, ok := e.Fun.(*ast.Ident); ok && s.funcs[id.Name] != nil {
+				ast.Inspect(s.funcs[id.Name].Body, func(n ast.Node) bool {
+					if r, ok := n.(*ast.ReturnStmt); ok && len(r.Results) == 1 {
+						if l, ok := r.Results[0].(*ast.CompositeLit); ok {
+							fixLists = append(fixLists, l)
+						}
+					}
+					return true
+				})
+			}
+		}
+		for _, e := range fixLists {
 			for _, f := range e.Elts {
 				fl, ok := f.(*ast.CompositeLit)
 				if !ok {
@@ -491,6 +587,15 @@ func (s scanner) message(lit *ast.CompositeLit) (message, bool) {
 			}
 		}
 		return m, m.Title != "" && m.Title != Placeholder
+	case tn == "Problem" && pkg == "netx":
+		m := message{Kind: "problem", Title: str("What")}
+		if e, ok := fields["Fix"]; ok {
+			m.Fix = s.alts(e)
+		}
+		if why := s.kindNote(fields["Kind"]); why != "" {
+			m.Why = []string{why}
+		}
+		return m, strings.Trim(m.Title, Placeholder+". ") != ""
 	case tn == "model.FileError" || (tn == "FileError" && pkg == "model"):
 		m := message{Kind: "file", Title: str("Problem")}
 		if e, ok := fields["Fix"]; ok {
@@ -555,8 +660,17 @@ func (s scanner) render(e ast.Expr, depth int) []string {
 				return []string{strings.ReplaceAll(f, "%%", "%")}
 			}
 		}
-		if id, ok := v.Fun.(*ast.Ident); ok && depth < 2 {
-			if fd := s.funcs[id.Name]; fd != nil {
+		name := ""
+		switch f := v.Fun.(type) {
+		case *ast.Ident:
+			name = f.Name
+		case *ast.SelectorExpr:
+			if _, isPkg := s.consts[typeName(f)]; !isPkg {
+				name = f.Sel.Name
+			}
+		}
+		if name != "" && depth < 2 {
+			if fd := s.funcs[name]; fd != nil {
 				var out []string
 				ast.Inspect(fd.Body, func(n ast.Node) bool {
 					if _, ok := n.(*ast.FuncLit); ok {
@@ -629,6 +743,8 @@ func area(rel string) string {
 		return "HTTP agents"
 	case strings.Contains(rel, "/mcpagent/") || strings.Contains(rel, "/mcp/") || base == "mcp.go":
 		return "MCP agents"
+	case strings.Contains(rel, "/netx/"):
+		return "Network and proxies"
 	case strings.Contains(rel, "/config/"):
 		return "countermark.yaml"
 	case strings.Contains(rel, "/sources/") || base == "fileerror.go":

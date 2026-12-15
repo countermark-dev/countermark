@@ -116,3 +116,55 @@ func TestReadmePlatformsRejectsOldTables(t *testing.T) {
 func header() []string {
 	return []string{"| Agent being tested | Where the right answers come from | Release stage | Limitations |", "| --- | --- | --- | --- |"}
 }
+
+// Network problems are built in netx, not as ui.Problem literals. The
+// messages page needs each one with its cause and fix, and the certificate
+// fix for every operating system.
+func TestMessagesIncludeNetworkProblems(t *testing.T) {
+	ms, err := messages(filepath.Join("..", "..", "internal"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var net []message
+	for _, m := range ms {
+		if m.Area == "Network and proxies" {
+			net = append(net, m)
+		}
+	}
+	if len(net) < 10 {
+		t.Fatalf("found %d network messages, want every one Explain can give", len(net))
+	}
+	trust := false
+	for _, m := range net {
+		if len(m.Why) == 0 || len(m.Fix) == 0 {
+			t.Errorf("%q has no cause or no fix: %+v", m.Title, m)
+		}
+		if strings.HasPrefix(m.Title, "This machine doesn't trust") {
+			trust = true
+			all := strings.Join(m.Fix, "\n")
+			for _, want := range []string{"Trusted Root Certification Authorities", "System keychain", "SSL_CERT_FILE"} {
+				if !strings.Contains(all, want) {
+					t.Errorf("certificate fix doesn't cover %q: %q", want, m.Fix)
+				}
+			}
+		}
+	}
+	if !trust {
+		t.Error("no certificate message found")
+	}
+}
+
+// Fixes made by a helper in the same file, like gaveUpFixes, are read from
+// what the helper returns.
+func TestMessagesReadFixHelpers(t *testing.T) {
+	ms, err := messages(filepath.Join("..", "..", "internal"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range ms {
+		if m.Area == "Commands" && strings.HasPrefix(m.Title, "Can't reach") && strings.Contains(strings.Join(m.Fix, " "), "--concurrency 1") {
+			return
+		}
+	}
+	t.Error(`"Can't reach …" in run has no fixes from gaveUpFixes`)
+}
