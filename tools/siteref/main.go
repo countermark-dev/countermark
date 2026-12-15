@@ -748,7 +748,7 @@ func area(rel string) string {
 	case strings.Contains(rel, "/config/"):
 		return "countermark.yaml"
 	case strings.Contains(rel, "/sources/") || base == "fileerror.go":
-		return "Question files"
+		return "Test files"
 	case strings.Contains(rel, "/cli/"):
 		return "Commands"
 	}
