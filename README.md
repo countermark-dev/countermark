@@ -82,7 +82,7 @@ Then open `countermark-report.html`. Start with the top cause under "Why it fail
 | Microsoft Foundry prompt agents | Any of the sources below, named under `engine:`, plus question files | Tested live |
 | Microsoft Foundry hosted agents and agent applications | The same | Public preview |
 | Microsoft Fabric data agents | Power BI and Fabric semantic models, the agent's example queries, lakehouse and warehouse tables | Tested live, signed in as a user. In CI with a service principal, only with a lakehouse source: see below |
-| Databricks Genie spaces | Metric views, Genie example SQL and benchmarks, tables | Public preview |
+| Databricks Genie spaces | Metric views, Genie example SQL and benchmarks, tables | Tested live, signed in as a user and in CI as a service principal |
 | Snowflake Cortex Analyst | Semantic views, verified queries, tables | Public preview |
 | Snowflake Cortex Agents | The semantic views its Cortex Analyst tools use, their verified queries, tables | Public preview |
 | Your own agent over HTTP | Any of the above, plus CSV, Excel, YAML or JSON question files | Public preview |
