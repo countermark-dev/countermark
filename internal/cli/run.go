@@ -47,13 +47,15 @@ func (a *App) runCmd() *cobra.Command {
 			}
 			if cfg.Run.Repeat < 1 || cfg.Run.Repeat > score.MaxRepeat {
 				return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
-					What: fmt.Sprintf("--repeat %d isn't allowed", cfg.Run.Repeat), Why: []string{fmt.Sprintf("Ask each question from 1 to %d times.", score.MaxRepeat)}}}
+					What: fmt.Sprintf("--repeat %d isn't allowed", cfg.Run.Repeat), Why: []string{fmt.Sprintf("Ask each question from 1 to %d times.", score.MaxRepeat)},
+					Fixes: []ui.Fix{{Label: "Fix", Text: "for example:", Command: "countermark run --repeat 3"}}}}
 			}
 			maxFlip := -1 // no consistency check
 			if m := cfg.Score.MinConsistency; m != nil {
 				if *m < 0 || *m > 100 {
 					return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
-						What: fmt.Sprintf("--min-consistency %d isn't allowed", *m), Why: []string{"Use a percent from 0 to 100."}}}
+						What: fmt.Sprintf("--min-consistency %d isn't allowed", *m), Why: []string{"Use a percent from 0 to 100."},
+						Fixes: []ui.Fix{{Label: "Fix", Text: "for example:", Command: "countermark run --repeat 3 --min-consistency 5"}}}}
 				}
 				if cfg.Run.Repeat < 2 {
 					return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
@@ -64,7 +66,8 @@ func (a *App) runCmd() *cobra.Command {
 			}
 			if only != "" && only != "failed" {
 				return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
-					What: fmt.Sprintf("--only %s isn't known", only), Why: []string{"Use --only failed to ask the failed and unclear tests again."}}}
+					What: fmt.Sprintf("--only %s isn't known", only), Why: []string{"failed is the only value it takes."},
+					Fixes: []ui.Fix{{Label: "Fix", Text: "ask the failed and unclear tests again:", Command: "countermark run --only failed"}}}}
 			}
 			tests, err := gen.ReadTests(cfg.Gen.Tests)
 			if err != nil {
@@ -141,7 +144,7 @@ func (a *App) runCmd() *cobra.Command {
 				last := st.latest(finished)
 				if last == nil {
 					return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
-						What: "No finished run to take failures from", Fixes: []ui.Fix{{Label: "Fix", Text: "run everything first:", Command: "countermark run"}}}}
+						What: "No finished run to take failures from", Why: []string{"--only failed asks again the tests that failed in the last finished run."}, Fixes: []ui.Fix{{Label: "Fix", Text: "run everything first:", Command: "countermark run"}}}}
 				}
 				within(last.Tests)
 				again := map[string]bool{}
@@ -158,7 +161,8 @@ func (a *App) runCmd() *cobra.Command {
 			if sample > 0 && len(asked) > sample {
 				if resume || only != "" {
 					return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
-						What: "--sample works on a new run only", Why: []string{"It can't be used with --resume or --only."}}}
+						What: "--sample works on a new run only", Why: []string{"It can't be used with --resume or --only."},
+						Fixes: []ui.Fix{{Label: "Fix", Text: "leave out --sample, or start a new sample run:", Command: "countermark run --sample 10"}}}}
 				}
 				seed := int64(7)
 				if cfg.Gen.Seed != nil {
@@ -248,7 +252,24 @@ func (a *App) runCmd() *cobra.Command {
 	f.BoolVar(&noOpen, "no-open", false, "don't open the report in a browser")
 	f.IntVar(&sample, "sample", 0, "ask only N tests, picked across every source and kind, to try a small run first")
 	f.BoolVar(&yes, "yes", false, "don't ask before sending questions to an agent that may bill for them")
-	return cmd
+	document(f,
+		flagDoc{Name: "gate", When: "in CI, so the job fails when the agent gets worse", Example: "countermark run --gate 75"},
+		flagDoc{Name: "concurrency", When: "lower it when the agent says too many requests (429)", Example: "countermark run --concurrency 1"},
+		flagDoc{Name: "repeat", When: "to find questions the agent answers differently each time", Example: "countermark run --repeat 3"},
+		flagDoc{Name: "min-consistency", When: "in CI with --repeat, so too many changing answers fail the job", Example: "countermark run --repeat 3 --min-consistency 5"},
+		flagDoc{Name: "only", When: "after a fix, to ask again only what went wrong", Example: "countermark run --only failed"},
+		flagDoc{Name: "resume", When: "a run stopped part way: Ctrl+C, a lost connection, exit 3 or 4", Example: "countermark run --resume"},
+		flagDoc{Name: "badge", When: "you show the score in your README", Example: "countermark run --badge"},
+		flagDoc{Name: "no-open", When: "over SSH, in CI or anywhere without a browser", Example: "countermark run --no-open"},
+		flagDoc{Name: "sample", When: "a first run on a real agent, to check the setup and cost", Example: "countermark run --sample 10"},
+		flagDoc{Name: "yes", When: "in a terminal, to skip the cost question; CI never asks", Example: "countermark run --yes"},
+	)
+	return withExamples(cmd,
+		Example{"Ask every test and open the report", "countermark run"},
+		Example{"Try 10 tests first, to check the setup and cost", "countermark run --sample 10"},
+		Example{"Fail a CI job when the score is below 75", "countermark run --gate 75"},
+		Example{"Ask again only the tests that failed last time", "countermark run --only failed"},
+	)
 }
 
 // confirmAsk says how many questions are about to go to an agent that may
@@ -258,7 +279,19 @@ func (a *App) confirmAsk(n, repeat int, label, note string, yes bool) error {
 	p := ui.Printer{W: a.Err, M: a.mode()}
 	m := p.M
 	if !a.Quiet {
-		p.Line("%s This run sends %s to the %s. %s", m.Arrow(), questionCount(n, repeat), label, note)
+		// Wrapped at 80 columns (less in a narrower terminal), with each
+		// further line lined up after the arrow.
+		arrow := m.Arrow()
+		indent := strings.Repeat(" ", ui.Columns(arrow)+1)
+		width := helpWidth(m) - len(indent)
+		text := fmt.Sprintf("This run sends %s to the %s. %s", questionCount(n, repeat), label, note)
+		for i, l := range ui.Wrap(text, width) {
+			if i == 0 {
+				p.Line("%s %s", arrow, l)
+			} else {
+				p.Line("%s%s", indent, l)
+			}
+		}
 	}
 	if yes || !m.Animate || a.Stdin == nil {
 		return nil

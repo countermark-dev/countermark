@@ -25,7 +25,7 @@ func (a *App) root() *cobra.Command {
 		},
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 			if a.Debug != "" && a.Debug != "redacted" && a.Debug != "full" {
-				return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{What: "--debug=" + a.Debug + " isn't known",
+				return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{What: "--debug=" + a.Debug + " isn't known", Why: []string{"--debug takes no value, or full."},
 					Fixes: []ui.Fix{{Label: "Fix", Text: "use --debug for a log without data values, or --debug=full for everything"}}}}
 			}
 			if cmd.Name() == "countermark" || cmd.Name() == "help" {
@@ -66,6 +66,14 @@ func (a *App) root() *cobra.Command {
 	f.Lookup("debug").NoOptDefVal = "redacted"
 	f.BoolVar(&a.Quiet, "quiet", false, "only the result line")
 	f.BoolVar(&a.DeviceCode, "device-code", false, "sign in to Microsoft with a code instead of the browser")
+	document(f,
+		flagDoc{Name: "config", When: "the file isn't countermark.yaml in this folder, or you keep one file per agent", Example: "countermark run --config staging.yaml"},
+		flagDoc{Name: "json", When: "a script or CI step reads the result", Example: "countermark run --json"},
+		flagDoc{Name: "no-color", When: "your terminal or log viewer shows odd characters", Example: "countermark run --no-color"},
+		flagDoc{Name: "debug", When: "a command fails and its message doesn't say enough, or you're filing an issue", Example: "countermark doctor --debug"},
+		flagDoc{Name: "quiet", When: "in scripts, when only the score matters", Example: "countermark run --quiet"},
+		flagDoc{Name: "device-code", Platform: "Microsoft sign-in", When: "Fabric, Power BI or Foundry over SSH, in a container, or with no browser", Example: "countermark doctor --device-code"},
+	)
 
 	root.SetHelpFunc(func(cmd *cobra.Command, args []string) {
 		if cmd == root {
@@ -79,33 +87,6 @@ func (a *App) root() *cobra.Command {
 	root.AddCommand(a.demoCmd(), a.initCmd(), a.doctorCmd(), a.genCmd(), a.runCmd(), a.reportCmd(), a.diffCmd(),
 		a.authCmd(), a.telemetryCmd(), a.selfUpdateCmd(), a.versionCmd())
 	return root
-}
-
-// commandHelp prints one command's help in the house style.
-func (a *App) commandHelp(cmd *cobra.Command) {
-	p := a.printer()
-	m := p.M
-	p.Blank()
-	p.Line("%s", m.Bold("countermark "+cmd.Name())+"  "+m.Grey(cmd.Short))
-	if cmd.Long != "" {
-		p.Blank()
-		for _, l := range splitLines(cmd.Long) {
-			p.Line("%s", l)
-		}
-	}
-	p.Blank()
-	p.Line("%s", m.Bold("Usage"))
-	p.Line("  %s", cmd.UseLine())
-	if cmd.HasAvailableLocalFlags() {
-		p.Blank()
-		p.Line("%s", m.Bold("Flags"))
-		for _, l := range splitLines(cmd.LocalFlags().FlagUsagesWrapped(m.Width - 4)) {
-			p.Line("%s", l)
-		}
-	}
-	p.Blank()
-	p.Line("%s", m.Grey("Global flags: --config --json --no-color --debug --quiet --device-code"))
-	p.Blank()
 }
 
 func splitLines(s string) []string {

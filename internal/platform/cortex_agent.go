@@ -187,7 +187,8 @@ func (a *cortexAgentConn) checks(ctx context.Context, role string, add func(Chec
 				where := firstSet(t.SemanticView, t.SemanticModelFile)
 				if t.Warehouse == "" {
 					add(Check{Name: "Tool " + t.Name, Warn: true, Detail: where + ", no execution_environment warehouse",
-						Why: "The docs don't say whether the agent runs Analyst's SQL without one. If it answers with SQL only, Countermark runs a single SELECT on your warehouse."})
+						Why: "The docs don't say whether the agent runs Analyst's SQL without one. If it answers with SQL only, Countermark runs a single SELECT on your warehouse.",
+						Fix: "Add a warehouse to the tool's execution_environment in the agent, or set agent.warehouse so Countermark can run the agent's SELECT."})
 				} else {
 					add(Check{Name: "Tool " + t.Name, OK: true, Detail: where + ", runs SQL on " + t.Warehouse})
 				}

@@ -14,6 +14,9 @@ type Flag struct {
 	Type      string `json:"type"`
 	Default   string `json:"default,omitempty"`
 	Usage     string `json:"usage"`
+	When      string `json:"when"`
+	Example   string `json:"example"`
+	Platform  string `json:"platform,omitempty"`
 }
 
 // CommandRef is one command, as the docs list it.
@@ -22,6 +25,7 @@ type CommandRef struct {
 	Usage    string       `json:"usage"`
 	Short    string       `json:"short"`
 	Long     string       `json:"long,omitempty"`
+	Examples []Example    `json:"examples"`
 	Flags    []Flag       `json:"flags,omitempty"`
 	Commands []CommandRef `json:"commands,omitempty"`
 }
@@ -42,7 +46,7 @@ func Reference() (commands []CommandRef, global []Flag) {
 }
 
 func commandRef(c *cobra.Command) CommandRef {
-	r := CommandRef{Name: c.Name(), Usage: c.UseLine(), Short: c.Short, Long: c.Long, Flags: flags(c.LocalNonPersistentFlags())}
+	r := CommandRef{Name: c.Name(), Usage: c.UseLine(), Short: c.Short, Long: c.Long, Examples: examplesOf(c), Flags: flags(c.LocalNonPersistentFlags())}
 	for _, sub := range c.Commands() {
 		if !sub.Hidden && sub.Name() != "help" {
 			r.Commands = append(r.Commands, commandRef(sub))
@@ -57,11 +61,8 @@ func flags(fs *pflag.FlagSet) []Flag {
 		if f.Hidden {
 			return
 		}
-		d := f.DefValue
-		if d == "[]" || (f.Value.Type() == "bool" && d == "false") {
-			d = ""
-		}
-		out = append(out, Flag{Name: f.Name, Shorthand: f.Shorthand, Type: f.Value.Type(), Default: d, Usage: f.Usage})
+		out = append(out, Flag{Name: f.Name, Shorthand: f.Shorthand, Type: f.Value.Type(), Default: flagDefault(f), Usage: f.Usage,
+			When: annotation(f, annWhen), Example: annotation(f, annExample), Platform: annotation(f, annPlatform)})
 	})
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out

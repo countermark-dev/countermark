@@ -74,7 +74,18 @@ func (a *App) reportCmd() *cobra.Command {
 	cmd.Flags().StringVar(&out, "out", "", "file to write, or - for the terminal")
 	cmd.Flags().StringVar(&runID, "run", "", "a saved run ID instead of the latest")
 	cmd.Flags().BoolVar(&open, "open", false, "open the report in a browser")
-	return cmd
+	document(cmd.Flags(),
+		flagDoc{Name: "format", When: "md for a pull request or wiki, json for scripts, junit for CI test results", Example: "countermark report --format junit"},
+		flagDoc{Name: "out", When: "to pick the file name, or - to print the report", Example: "countermark report --format md --out -"},
+		flagDoc{Name: "run", When: "to rebuild an older run's report; run IDs are the file names in " + RunsDir, Example: "countermark report --run 20261214-084812.000"},
+		flagDoc{Name: "open", When: "to look at the rebuilt report straight away", Example: "countermark report --open"},
+	)
+	return withExamples(cmd,
+		Example{"Rebuild the last report and open it", "countermark report --open"},
+		Example{"Write JUnit XML for your CI's test results", "countermark report --format junit"},
+		Example{"Print Markdown for a pull request comment", "countermark report --format md --out -"},
+		Example{"Write the results as JSON for a script", "countermark report --format json"},
+	)
 }
 
 func (a *App) diffCmd() *cobra.Command {
@@ -131,7 +142,16 @@ func (a *App) diffCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&format, "format", "", "md for a pull request comment")
 	cmd.Flags().BoolVar(&all, "all", false, "list every fixed test, not just the first few")
-	return cmd
+	document(cmd.Flags(),
+		flagDoc{Name: "format", When: "to post the comparison in a pull request comment", Example: "countermark diff --format md"},
+		flagDoc{Name: "all", When: "a fix changed many tests and you want to see each one", Example: "countermark diff --all"},
+	)
+	return withExamples(cmd,
+		Example{"Compare the last two runs", "countermark diff"},
+		Example{"Compare two saved runs by run ID", "countermark diff 20261213-101500.000 20261214-084812.000"},
+		Example{"Write the comparison as Markdown for a pull request", "countermark diff --format md"},
+		Example{"List every fixed test", "countermark diff --all"},
+	)
 }
 
 func diffRuns(from, to *model.Run, now time.Time) ui.DiffView {
@@ -251,7 +271,7 @@ func signedInt(n int) string {
 }
 
 func (a *App) doctorCmd() *cobra.Command {
-	return &cobra.Command{
+	return withExamples(&cobra.Command{
 		Use:   "doctor",
 		Short: "Checks every connection and permission, with fixes",
 		Args:  cobra.NoArgs,
@@ -307,7 +327,12 @@ func (a *App) doctorCmd() *cobra.Command {
 			}
 			return nil
 		},
-	}
+	},
+		Example{"Check every connection and permission, with the fix for each", "countermark doctor"},
+		Example{"Check the setup in another config file", "countermark doctor --config staging.yaml"},
+		Example{"Get the checks as JSON, for a script", "countermark doctor --json"},
+		Example{"See full errors and HTTP logs when a check fails", "countermark doctor --debug"},
+	)
 }
 
 type discard struct{}
@@ -350,12 +375,17 @@ func (a *App) telemetryCmd() *cobra.Command {
 				}
 			default:
 				return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
-					What: fmt.Sprintf("%q isn't a telemetry command", what), Why: []string{"Use status, off or on."}}}
+					What: fmt.Sprintf("%q isn't a telemetry command", what), Why: []string{"Use status, off or on."},
+					Fixes: []ui.Fix{{Label: "Fix", Text: "see whether usage data is on:", Command: "countermark telemetry status"}}}}
 			}
 			return nil
 		},
 	}
-	return cmd
+	return withExamples(cmd,
+		Example{"See whether usage data is on, and the exact event it sends", "countermark telemetry status"},
+		Example{"Turn usage data off on this machine", "countermark telemetry off"},
+		Example{"Turn it back on", "countermark telemetry on"},
+	)
 }
 
 // UpdateAPI overrides the GitHub API address for self-update, for tests.
@@ -400,19 +430,26 @@ func (a *App) selfUpdateCmd() *cobra.Command {
 				res, err := u.Apply(ctx, rel, exe)
 				if err != nil {
 					return &ExitError{Code: ExitUnreachable, ErrCode: "update", Err: err, Problem: &ui.Problem{
-						What: "Update failed", Why: []string{sentence(err.Error())}, Note: "The installed version still works."}}
+						What: "Update failed", Why: []string{sentence(err.Error())}, Note: "The installed version still works.",
+						Fixes: []ui.Fix{{Label: "Fix", Text: "try again later:", Command: "countermark self-update"}}}}
 				}
 				p.Line("%s Updated countermark %s %s %s", p.M.Ok(), res.From, p.M.Arrow(), res.To)
 				return nil
 			},
 		}
 		c.Flags().BoolVar(&check, "check", false, "only say whether an update is out")
-		return c
+		document(c.Flags(),
+			flagDoc{Name: "check", When: "to see whether a new version is out without installing it", Example: "countermark self-update --check"},
+		)
+		return withExamples(c,
+			Example{"Update a copy installed with the install script", "countermark self-update"},
+			Example{"Check for a new version without installing it", "countermark self-update --check"},
+		)
 	}()
 }
 
 func (a *App) versionCmd() *cobra.Command {
-	return &cobra.Command{
+	return withExamples(&cobra.Command{
 		Use:   "version",
 		Short: "Version and build",
 		Args:  cobra.NoArgs,
@@ -427,7 +464,10 @@ func (a *App) versionCmd() *cobra.Command {
 			fmt.Fprintf(a.Out, "countermark %s (%s, %s, %s, %s)\n", b.Version, orDash(b.Commit), orDash(b.Date), info["go"], info["os"])
 			return nil
 		},
-	}
+	},
+		Example{"Show the version, commit and build date", "countermark version"},
+		Example{"Get the same as JSON, for a bug report or a script", "countermark version --json"},
+	)
 }
 
 func orDash(s string) string {

@@ -24,7 +24,7 @@ const (
 	TimedOut   = "timed-out"   // no answer in time
 	ProxyDown  = "proxy"       // the proxy can't be reached
 	NotTrusted = "not-trusted" // the certificate isn't trusted here
-	BadCert    = "bad-cert"    // the certificate is wrong for the host
+	BadCert    = "bad-cert"    // the certificate has expired, isn't valid, or is for another host
 	PlainHTTP  = "plain-http"  // an https address answered over http
 	Denied     = "denied"      // the server refused the request (401, 403)
 	NotFound   = "not-found"   // nothing at that path (404)
@@ -181,12 +181,22 @@ func Plainly(err error, t Target) error {
 	return err
 }
 
-func trustFix() string {
-	if runtime.GOOS == "windows" {
-		return "On a company network a proxy may be checking traffic: ask IT for its root certificate and add it to Windows."
+func trustFix() string { return trustFixFor(runtime.GOOS) }
+
+// trustFixFor says how to trust a proxy's root certificate on one operating
+// system. Go reads SSL_CERT_FILE only on Linux and the other Unix systems;
+// Windows and macOS use the system's own certificate store.
+func trustFixFor(goos string) string {
+	switch goos {
+	case "windows":
+		return trustAsk + "import it into Trusted Root Certification Authorities."
+	case "darwin":
+		return trustAsk + "add it to the System keychain and trust it."
 	}
-	return "On a company network a proxy may be checking traffic: ask IT for its root certificate, or set SSL_CERT_FILE to it."
+	return trustAsk + "set SSL_CERT_FILE to that certificate file."
 }
+
+const trustAsk = "On a company network a proxy may be checking traffic: ask IT for its root certificate, then "
 
 // parse finds the address asked: raw if it parses, or else the URL in the
 // error.

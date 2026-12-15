@@ -180,3 +180,20 @@ func TestAnswerProblems(t *testing.T) {
 		t.Fatalf("got %+v", p)
 	}
 }
+
+func TestTrustFixDependsOnTheOS(t *testing.T) {
+	for goos, want := range map[string]string{
+		"linux":   "set SSL_CERT_FILE to that certificate file.",
+		"freebsd": "set SSL_CERT_FILE to that certificate file.",
+		"windows": "import it into Trusted Root Certification Authorities.",
+		"darwin":  "add it to the System keychain and trust it.",
+	} {
+		got := trustFixFor(goos)
+		if !strings.Contains(got, "ask IT for its root certificate") || !strings.HasSuffix(got, want) {
+			t.Errorf("%s: %q", goos, got)
+		}
+		if goos != "linux" && goos != "freebsd" && strings.Contains(got, "SSL_CERT_FILE") {
+			t.Errorf("%s names SSL_CERT_FILE, which Go doesn't read there: %q", goos, got)
+		}
+	}
+}

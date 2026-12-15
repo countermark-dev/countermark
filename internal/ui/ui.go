@@ -217,6 +217,46 @@ func Columns(s string) int {
 	return n
 }
 
+// Wrap breaks text into lines of at most width columns, at spaces. A word
+// too long for a line, like a URL, is broken after a slash. Colour codes
+// don't count towards the width.
+func Wrap(text string, width int) []string {
+	var lines []string
+	line := ""
+	for _, w := range splitLong(strings.Fields(text), width) {
+		switch {
+		case line == "":
+			line = w
+		case Columns(line)+1+Columns(w) <= width:
+			line += " " + w
+		default:
+			lines = append(lines, line)
+			line = w
+		}
+	}
+	if line != "" {
+		lines = append(lines, line)
+	}
+	return lines
+}
+
+// splitLong breaks a word too long for a line after a slash.
+func splitLong(words []string, width int) []string {
+	var out []string
+	for _, w := range words {
+		for len(w) > width {
+			i := strings.LastIndex(w[:width], "/")
+			if i <= 0 {
+				break
+			}
+			out = append(out, w[:i+1])
+			w = w[i+1:]
+		}
+		out = append(out, w)
+	}
+	return out
+}
+
 // Fit cuts s to at most n terminal columns, keeping its colour codes, and
 // ends it with an ellipsis when it was cut. A live view uses it so no line
 // wraps: a wrapped line takes two rows, and redrawing would then move the

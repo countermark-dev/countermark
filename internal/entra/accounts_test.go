@@ -118,7 +118,8 @@ func TestForgetSaved(t *testing.T) {
 		t.Fatalf("second time: %q, %v", removed, err)
 	}
 	ring.fail = errors.New("keychain locked")
-	if _, err := ForgetSaved(dir, ring); err == nil {
-		t.Fatal("a keychain error was hidden")
+	var kerr *KeychainError
+	if _, err := ForgetSaved(dir, ring); !errors.As(err, &kerr) {
+		t.Fatalf("a keychain error was hidden or not marked: %v", err)
 	}
 }

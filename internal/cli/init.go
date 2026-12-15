@@ -64,7 +64,8 @@ func (a *App) initCmd() *cobra.Command {
 					if errors.As(err, &ce) {
 						return &ExitError{Code: ExitConfig, ErrCode: "config", Err: err, Problem: &ui.Problem{What: "Problem in " + path, Why: []string{sentence(ce.What)}, Fixes: []ui.Fix{{Label: "Fix", Text: ce.Fix}}}}
 					}
-					return &ExitError{Code: ExitConfig, ErrCode: "write", Err: err, Problem: &ui.Problem{What: "Can't write " + path, Why: []string{err.Error()}}}
+					return &ExitError{Code: ExitConfig, ErrCode: "write", Err: err, Problem: &ui.Problem{What: "Can't write " + path, Why: []string{err.Error()},
+						Fixes: []ui.Fix{{Label: "Fix", Text: "make sure that folder can be written to, or run init in another folder"}}}}
 				}
 				if !a.Quiet && !a.JSON {
 					p := a.printer()
@@ -109,6 +110,7 @@ func (a *App) initCmd() *cobra.Command {
 			if endpoint != "" {
 				if kind != config.KindFoundry {
 					return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{What: "--endpoint is for Foundry agents",
+						Why:   []string{"Only a Foundry agent has a project endpoint."},
 						Fixes: []ui.Fix{{Label: "Fix", Text: "use --workspace for the URL or command of other agents"}}}}
 				}
 				location = endpoint
@@ -144,13 +146,15 @@ func (a *App) initCmd() *cobra.Command {
 				}
 				if n != 1 {
 					return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{What: "--measures needs exactly one --source model=NAME",
+						Why:   []string{"The measures you name belong to one semantic model."},
 						Fixes: []ui.Fix{{Label: "Fix", Text: "for example:", Command: `countermark init --agent fabric:SalesAgent --no-discovery --source model="Sales Model" --measures Revenue,Orders`}}}}
 				}
 			}
 			if noDiscovery {
 				if kind != config.KindFabric {
 					return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{What: "--no-discovery is for Fabric agents",
-						Why: []string{"Only Fabric asks for a write permission to read an agent's setup."}}}
+						Why:   []string{"Only Fabric asks for a write permission to read an agent's setup."},
+						Fixes: []ui.Fix{{Label: "Fix", Text: "leave out --no-discovery"}}}}
 				}
 				cfg.Agent.Settings = map[string]any{"discovery": false}
 			}
@@ -163,7 +167,8 @@ func (a *App) initCmd() *cobra.Command {
 				return &ExitError{Code: ExitConfig, ErrCode: "config", Err: err}
 			}
 			if err := config.Write(path, cfg); err != nil {
-				return &ExitError{Code: ExitConfig, ErrCode: "write", Err: err, Problem: &ui.Problem{What: "Can't write " + path, Why: []string{err.Error()}}}
+				return &ExitError{Code: ExitConfig, ErrCode: "write", Err: err, Problem: &ui.Problem{What: "Can't write " + path, Why: []string{err.Error()},
+					Fixes: []ui.Fix{{Label: "Fix", Text: "make sure that folder can be written to, or run init in another folder"}}}}
 			}
 			a.event.Platform = kind
 			a.afterInit(cmd, cfg, path, interactive)
@@ -171,7 +176,7 @@ func (a *App) initCmd() *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&kind, "agent", "", "fabric, genie, cortex, cortex-agent, foundry, http, mcp or demo, with the name after a colon: fabric:SalesAgent")
+	f.StringVar(&kind, "agent", "", "the kind of agent: fabric, genie, cortex, cortex-agent, foundry, http, mcp or demo, with its name after a colon: fabric:SalesAgent")
 	f.StringVar(&name, "name", "", "the agent's name")
 	f.StringVar(&location, "workspace", "", "workspace, space, account or URL, depending on the agent")
 	f.StringSliceVar(&sources, "source", nil, "a source of truth: auto, model, examples, tables, metric_view (Databricks), semantic_view (Snowflake) or file=PATH (repeat it)")
@@ -183,7 +188,26 @@ func (a *App) initCmd() *cobra.Command {
 	f.BoolVar(&force, "force", false, "overwrite an existing countermark.yaml")
 	f.BoolVar(&noDiscovery, "no-discovery", false, "Fabric: never read agent or model definitions, so no write permission is asked for")
 	f.StringSliceVar(&measures, "measures", nil, "Fabric: the model's measures, named by hand: Revenue,Orders")
-	return cmd
+	document(f,
+		flagDoc{Name: "agent", When: "always with --yes; without it, init asks", Example: `countermark init --yes --agent fabric:SalesAgent --workspace "Sales Analytics"`},
+		flagDoc{Name: "name", When: "the agent's name has a colon in it, so it can't go after --agent", Example: `countermark init --agent fabric --name "Sales Agent" --workspace "Sales Analytics"`},
+		flagDoc{Name: "workspace", When: "every agent but demo: a Fabric workspace, a Databricks URL, a Snowflake account, or your agent's URL or command", Example: "countermark init --agent genie:\"Sales Genie\" --workspace https://adb-1234567890123456.7.azuredatabricks.net"},
+		flagDoc{Name: "source", When: "you'd rather name the sources of truth than let init find them", Example: "countermark init --agent http --workspace http://localhost:8000/ask --source file=tests/questions.xlsx"},
+		flagDoc{Name: "endpoint", Platform: "Microsoft Foundry", When: "testing a Foundry agent: the project endpoint from the Foundry portal", Example: "countermark init --agent foundry:SalesAgent --endpoint https://<resource>.services.ai.azure.com/api/projects/<project> --engine powerbi"},
+		flagDoc{Name: "engine", When: "an HTTP, MCP or Foundry agent: names the platform that works out the right answers", Example: "countermark init --agent http --workspace http://localhost:8000/ask --engine powerbi"},
+		flagDoc{Name: "tenant", Platform: "Microsoft sign-in", When: "a personal Microsoft account, or a guest in another company's directory", Example: "countermark init --tenant contoso.onmicrosoft.com"},
+		flagDoc{Name: "auth", When: "anything but your own browser sign-in: a service principal in CI, a Snowflake key pair, the Azure CLI", Example: "countermark init --agent cortex:SALES.PUBLIC.ORDERS_SV --workspace myorg-myaccount --auth keypair"},
+		flagDoc{Name: "yes", When: "in scripts and CI, where nobody can answer questions", Example: "countermark init --yes --agent demo"},
+		flagDoc{Name: "force", When: "to start over and replace countermark.yaml", Example: "countermark init --force --yes --agent demo"},
+		flagDoc{Name: "no-discovery", Platform: "Microsoft Fabric", When: "you have only the Viewer role, or can't grant write permissions", Example: `countermark init --agent fabric:SalesAgent --workspace "Sales Analytics" --no-discovery`},
+		flagDoc{Name: "measures", Platform: "Microsoft Fabric", When: "with --no-discovery, to name the semantic model's measures yourself", Example: `countermark init --agent fabric:SalesAgent --no-discovery --source model="Sales Model" --measures Revenue,Orders`},
+	)
+	return withExamples(cmd,
+		Example{"Pick your agent and sign in, answering a few questions", "countermark init"},
+		Example{"Set up a Fabric data agent without prompts, for CI", `countermark init --yes --agent fabric:SalesAgent --workspace "Sales Analytics"`},
+		Example{"Set up a Databricks Genie space", "countermark init --agent genie:\"Sales Genie\" --workspace https://adb-1234567890123456.7.azuredatabricks.net"},
+		Example{"Test your own HTTP agent, with right answers from Power BI", "countermark init --agent http --workspace http://localhost:8000/ask --engine powerbi"},
+	)
 }
 
 // whichWhy says why init can't ask which agent.

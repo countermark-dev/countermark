@@ -118,7 +118,8 @@ func (a *App) ask(ctx context.Context, j askJob) (*model.Run, error) {
 	runPath, err := j.Store.save(r)
 	if err != nil {
 		return r, &ExitError{Code: ExitConfig, ErrCode: "write", Err: err, Problem: &ui.Problem{
-			What: "Can't save the run", Why: []string{err.Error()}}}
+			What: "Can't save the run", Why: []string{err.Error()},
+			Fixes: []ui.Fix{{Label: "Fix", Text: "make sure " + RunsDir + " can be written to, then run again:", Command: "countermark run"}}}}
 	}
 
 	if o.Interrupted {
