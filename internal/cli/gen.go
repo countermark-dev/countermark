@@ -96,7 +96,8 @@ func (a *App) genCmd() *cobra.Command {
 				return &ExitError{Code: ExitConfig, ErrCode: "write", Err: err}
 			}
 			if err := gen.WriteTests(path, out.Tests); err != nil {
-				return &ExitError{Code: ExitConfig, ErrCode: "write", Err: err, Problem: &ui.Problem{What: "Can't write " + path, Why: []string{err.Error()}}}
+				return &ExitError{Code: ExitConfig, ErrCode: "write", Err: err, Problem: &ui.Problem{What: "Can't write " + path, Why: []string{err.Error()},
+					Fixes: []ui.Fix{{Label: "Fix", Text: "make sure that folder can be written to, then:", Command: "countermark gen"}}}}
 			}
 			a.event.Tests = out.Count()
 			a.genSummary(out, path)
