@@ -69,7 +69,7 @@ func TestDoctor(t *testing.T) {
 			{Name: "Tenant allows executeQueries API", OK: true},
 			{Name: "Lakehouse SQL endpoint reachable", OK: true},
 			{Name: "Signed in as a service principal", Warn: true, Why: "Models with row-level security can't be queried this way.", Fix: "sign in as a user:", Command: "countermark init --auth user"},
-			{Name: "Example queries: can't read agent definition", Why: "You need Contributor on the workspace to read them.", Fix: "ask an admin, or skip them:", Command: "--skip-source examples",
+			{Name: "Example queries: can't read agent definition", Why: "You need Contributor on the workspace to read them.", Fix: "ask an admin, or skip them:", Command: "countermark init --force --no-discovery",
 				Note: "You can still run. 12 tests from example queries will be skipped."},
 		})
 	})

@@ -10,7 +10,7 @@
     → Fix: sign in as a user: [34mcountermark init --auth user[0m
   [31m✗[0m Example queries: can't read agent definition
     You need Contributor on the workspace to read them.
-    → Fix: ask an admin, or skip them: [34m--skip-source examples[0m
+    → Fix: ask an admin, or skip them: [34mcountermark init --force --no-discovery[0m
 
   4 ready · [33m1 warning[0m · [31m1 problem[0m
   You can still run. 12 tests from example queries will be skipped.
