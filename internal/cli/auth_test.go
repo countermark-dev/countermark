@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -69,5 +70,37 @@ func TestAuthSignout(t *testing.T) {
 	r = cm(t, "auth", "logout")
 	if r.code != ExitConfig || !strings.Contains(r.out+r.err, entra.SignOutCommand) {
 		t.Fatalf("unknown: %d\n%s%s", r.code, r.out, r.err)
+	}
+}
+
+// noRing is a machine with no keychain service, like a Linux container.
+type noRing struct{}
+
+func (noRing) Get(s, u string) (string, error) {
+	return "", errors.New(`exec: "dbus-launch": executable file not found in $PATH`)
+}
+func (noRing) Set(s, u, v string) error { return errors.New("no keychain") }
+func (noRing) Delete(s, u string) error {
+	return errors.New(`exec: "dbus-launch": executable file not found in $PATH`)
+}
+
+func TestAuthSignoutWithoutKeychain(t *testing.T) {
+	dir := t.TempDir()
+	oldDir, oldRing := SignInDir, SignInKeyring
+	SignInDir, SignInKeyring = dir, noRing{}
+	defer func() { SignInDir, SignInKeyring = oldDir, oldRing }()
+	r := cm(t, "auth", "signout")
+	if r.code != 0 || !strings.Contains(r.out, "No saved sign-ins.") || strings.Contains(r.out, "keychain") {
+		t.Fatalf("nothing saved: %d\n%s%s", r.code, r.out, r.err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "databricks-tokens.bin"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r = cm(t, "auth", "signout")
+	if r.code != 0 || !strings.Contains(r.out, "Signed out.") || !strings.Contains(r.out, "Couldn't reach the OS keychain") {
+		t.Fatalf("saved file: %d\n%s%s", r.code, r.out, r.err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "databricks-tokens.bin")); !os.IsNotExist(err) {
+		t.Fatalf("file left: %v", err)
 	}
 }

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -45,6 +46,12 @@ func (a *App) authCmd() *cobra.Command {
 				dir = filepath.Join(base, "countermark")
 			}
 			removed, err := entra.ForgetSaved(dir, SignInKeyring, savedSignIns...)
+			// No keychain (headless Linux, containers): the files are gone, so
+			// a key left behind opens nothing. That's still a sign-out.
+			var kerr *entra.KeychainError
+			if errors.As(err, &kerr) {
+				err = nil
+			}
 			if err != nil {
 				return &ExitError{Code: ExitConfig, ErrCode: "write", Err: err, Problem: &ui.Problem{
 					What: "Can't delete the saved sign-ins", Why: []string{err.Error()},
@@ -55,6 +62,9 @@ func (a *App) authCmd() *cobra.Command {
 				p.Line("%s No saved sign-ins. The next command asks you to sign in.", p.M.Ok())
 			} else {
 				p.Line("%s Signed out. The next command asks who to sign in as.", p.M.Ok())
+			}
+			if kerr != nil && len(removed) > 0 {
+				p.Line("%s Couldn't reach the OS keychain to delete the key for the saved sign-ins. Without them it opens nothing: %s", p.M.Warn(), kerr.Error())
 			}
 			return nil
 		},

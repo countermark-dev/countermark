@@ -630,9 +630,19 @@ func (c *Credential) Account() string {
 	return c.user.account
 }
 
+// KeychainError means the saved sign-in files are deleted but the OS keychain
+// couldn't be reached to delete the key that encrypted them. The sign-ins are
+// gone either way: without the files, the key opens nothing. Headless Linux
+// machines and containers have no keychain service, so this is common there.
+type KeychainError struct{ Err error }
+
+func (e *KeychainError) Error() string { return firstLine(e.Err.Error()) }
+func (e *KeychainError) Unwrap() error { return e.Err }
+
 // ForgetSaved deletes saved sign-ins in dir: the Entra token cache, the other
 // sealed files named, and the keychain key that encrypts them. It returns the
-// files it removed. A nil ring uses the OS keychain.
+// files it removed. A nil ring uses the OS keychain. If only the keychain step
+// fails, the error is a *KeychainError.
 func ForgetSaved(dir string, ring Keyring, files ...string) ([]string, error) {
 	if ring == nil {
 		ring = osKeyring{}
@@ -648,7 +658,7 @@ func ForgetSaved(dir string, ring Keyring, files ...string) ([]string, error) {
 		}
 	}
 	if err := ring.Delete(keyringService, keyringUser); err != nil && !errors.Is(err, ErrNoSecret) {
-		return removed, err
+		return removed, &KeychainError{Err: err}
 	}
 	return removed, nil
 }
