@@ -181,11 +181,20 @@ func Plainly(err error, t Target) error {
 	return err
 }
 
-func trustFix() string {
-	if runtime.GOOS == "windows" {
-		return "On a company network a proxy may be checking traffic: ask IT for its root certificate and add it to Windows."
+func trustFix() string { return trustFixFor(runtime.GOOS) }
+
+// trustFixFor says how to trust a proxy's root certificate on one operating
+// system. Go reads SSL_CERT_FILE only on Linux and the other Unix systems;
+// Windows and macOS use the system's own certificate store.
+func trustFixFor(goos string) string {
+	const ask = "On a company network a proxy may be checking traffic: ask IT for its root certificate, then "
+	switch goos {
+	case "windows":
+		return ask + "import it into Trusted Root Certification Authorities."
+	case "darwin":
+		return ask + "add it to the System keychain and trust it."
 	}
-	return "On a company network a proxy may be checking traffic: ask IT for its root certificate, or set SSL_CERT_FILE to it."
+	return ask + "set SSL_CERT_FILE to that certificate file."
 }
 
 // parse finds the address asked: raw if it parses, or else the URL in the
