@@ -119,7 +119,7 @@ Run `countermark <command> --help` for examples and every flag, or read [Command
 - run: countermark run --gate 75
 ```
 
-`run` exits with 1 when the score is below the gate, so the check fails. Add `countermark-dev/setup-countermark/comment@v1` to post the score on every pull request. See [GitHub Actions](https://countermark.sh/docs/github-actions).
+`run` exits with 1 when the score is below the gate, so the check fails. Set `comment: true` on the action to post the score on every pull request. See [GitHub Actions](https://countermark.sh/docs/github-actions).
 
 ## Configuration
 
