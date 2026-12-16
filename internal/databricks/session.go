@@ -145,9 +145,14 @@ func (s *Session) Build(ctx context.Context) ([]model.TruthSource, error) {
 	if s.views == nil {
 		s.views, s.byMeas, s.numeric, s.scalars = map[string]*viewState{}, map[string]*dbsql.View{}, map[string]bool{}, map[string]bool{}
 	}
-	sp, err := s.spaceLocked(ctx)
-	if err != nil {
-		return nil, err
+	// Only auto reads the space. Sources named by hand don't need one, and an
+	// agent you built, with Databricks for the right answers, has none.
+	var sp *Space
+	if s.S.Auto {
+		var err error
+		if sp, err = s.spaceLocked(ctx); err != nil {
+			return nil, err
+		}
 	}
 	var out, tables []model.TruthSource
 	denied := false

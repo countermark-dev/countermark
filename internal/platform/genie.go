@@ -176,10 +176,14 @@ func openGenie(ctx context.Context, cfg *config.Config) (*Conn, error) {
 		c.HTTP = httplog.Client(DebugLog, 5*time.Minute, DebugFull)
 	}
 	s := &databricks.Session{C: c, S: settings}
+	computedBy := "Databricks SQL on the space's SQL warehouse"
+	if cfg.Agent.DataOnly {
+		computedBy = "Databricks SQL on the SQL warehouse " + settings.Warehouse
+	}
 	return &Conn{
 		Label:      "Databricks Genie space",
 		Engine:     s.Engine(),
-		ComputedBy: "Databricks SQL on the space's SQL warehouse",
+		ComputedBy: computedBy,
 		AskNote:    GenieCostNote,
 		Currency:   "$",
 		LoadSources: func(ctx context.Context) ([]model.TruthSource, error) {
