@@ -180,6 +180,26 @@ func TestExplainFailure(t *testing.T) {
 	if c := ExplainFailure(model.Test{Unit: model.UnitCount, Expected: num(10)}, cust, model.Result{AgentQuery: written, Got: num(10.2)}, measures); c.Key == CauseWrongMeasure {
 		t.Error("a measure written out by hand counted as the wrong measure")
 	}
+	// Rounding only when the number as written is the right one rounded:
+	// a different number close by is not. Found in the HTTP live test,
+	// where "43.99%" for 43.59% and "13.86%" for 13.94% were called rounding.
+	for _, c := range []struct {
+		right, got float64
+		text, want string
+	}{
+		{96.4, 100, "100", CauseRounding},
+		{9_460_000, 9_500_000, "$9.5M", CauseRounding},
+		{0.4359, 0.44, "44%", CauseRounding},
+		{0.4359, 0.4399, "43.99%", CauseUnknown},
+		{0.1394, 0.1386, "13.86%", CauseUnknown},
+		{100, 103, "103", CauseUnknown},
+		{100, 103, "", CauseRounding},
+	} {
+		tt := model.Test{Unit: model.UnitCurrency, Expected: num(c.right)}
+		if got := ExplainFailure(tt, right, model.Result{AgentQuery: right, Got: num(c.got), GotText: c.text}, nil); got.Key != c.want {
+			t.Errorf("%v written %q for %v: %s, want %s", c.got, c.text, c.right, got.Key, c.want)
+		}
+	}
 	if c := ExplainFailure(rev, right, model.Result{}, nil); c.Key != CauseUnknown {
 		t.Errorf("no agent query: %s", c.Key)
 	}

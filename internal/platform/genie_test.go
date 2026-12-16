@@ -408,3 +408,43 @@ func TestGenieDroppedConnection(t *testing.T) {
 		t.Errorf("the question was sent again: %d, then %d", asked, len(f.Asked))
 	}
 }
+
+// TestDatabricksEngineNeedsNoSpace: an agent you built, with right answers
+// from Databricks, has no Genie space. Reading its metric view, writing tests
+// and doctor must not look for one. Found in the HTTP live test, 2026-12-16.
+func TestDatabricksEngineNeedsNoSpace(t *testing.T) {
+	f := fakeGenie(t)
+	ctx := context.Background()
+	cfg, err := config.Parse([]byte("version: 1\nagent:\n  kind: http\n  url: http://127.0.0.1:1/ask\n" +
+		"sources:\n  - metric_view: main.sales.orders_mv\n    fiscal_start_month: 7\n" +
+		"engine:\n  databricks:\n    workspace: " + f.URL + "\n    warehouse: " + databrickstest.Warehouse + "\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := Open(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srcs, err := conn.TruthSources(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(srcs) != 1 || srcs[0].(interface{ Name() string }).Name() != "metric-view:main.sales.orders_mv" {
+		t.Fatalf("sources %v", srcs)
+	}
+	out := genTests(t, conn, srcs, 50)
+	if len(out.Tests) == 0 || out.Tests[0].ComputedBy != "Databricks SQL on the SQL warehouse "+databrickstest.Warehouse {
+		t.Fatalf("%d tests, computed by %q", len(out.Tests), out.Tests[0].ComputedBy)
+	}
+	for _, c := range conn.Doctor(ctx) {
+		if c.Name == "Agent answers" {
+			continue // nothing listens on the agent's URL here
+		}
+		if !c.OK && !c.Warn {
+			t.Errorf("doctor: %+v", c)
+		}
+		if strings.Contains(c.Name, "Genie") {
+			t.Errorf("doctor checks a Genie space: %+v", c)
+		}
+	}
+}
