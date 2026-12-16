@@ -84,8 +84,8 @@ Then open `countermark-report.html`. Start with the top cause under "Why it fail
 | Microsoft Foundry (prompt agents) | Any of the sources above, named under `engine:`, plus test files | Generally available | Hosted agents and agent applications are Public preview. |
 | Snowflake Cortex Analyst | Semantic views, verified queries, tables | Public preview | |
 | Snowflake Cortex Agents | The semantic views its Cortex Analyst tools use, their verified queries, tables | Public preview | |
-| Your own agent over HTTP | Any of the above, plus CSV, Excel, YAML or JSON test files | Public preview | |
-| MCP agents | Any of the above | Public preview | |
+| Your own agent over HTTP | Any of the above, plus CSV, Excel, YAML or JSON test files | Generally available | |
+| MCP agents | Any of the above | Generally available | |
 | dbt (MetricFlow) | MetricFlow metrics | Planned | |
 
 What each release stage means: [Release stages](https://countermark.sh/docs/release-stages).
