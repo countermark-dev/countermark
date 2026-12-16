@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- An HTTP or MCP agent with `engine: databricks` couldn't read its metric views or tables: `gen`, `run` and `doctor` looked for a Genie space, which an agent you built doesn't have, and failed with `no Genie space called ""`. Sources named under `sources:` are now read straight from the SQL warehouse, and the tests file says the right answers were computed on that warehouse. Found in the HTTP live test.
 - A wrong answer within 5% of the right one was always given the cause "rounding", with the fix "ask the agent to give more precise numbers", even when the agent's number wasn't the right one rounded. In the HTTP live test, an agent that summed the wrong three months wrote 43.99% for 43.59%, and one that got a percent change wrong wrote 13.86% for 13.94%. It's now rounding only when the number as the agent wrote it is the right answer rounded to the digits it shows, like 100 for 96.4 or 44% for 43.59%. Otherwise the cause is unknown, and the report shows the agent's query and reply.
 
 ## [0.2.3] - 2026-12-15
