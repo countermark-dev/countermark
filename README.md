@@ -114,6 +114,8 @@ Run `countermark <command> --help` for examples and every flag, or read [Command
 
 ## Use it in CI
 
+On GitHub, use the [Setup Countermark](https://github.com/marketplace/actions/setup-countermark) action from the GitHub Marketplace:
+
 ```yaml
 - uses: countermark-dev/setup-countermark@v1
 - run: countermark run --gate 75
