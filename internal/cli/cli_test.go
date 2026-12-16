@@ -976,3 +976,24 @@ func TestGaveUpFixes(t *testing.T) {
 		}
 	}
 }
+
+// TestInitSaysWhatIsMissing: init for an agent you built with a real data
+// platform writes the file, then says what it still needs instead of a bare
+// "Next: countermark doctor". Found in the HTTP live test, 2026-12-16.
+func TestInitSaysWhatIsMissing(t *testing.T) {
+	t.Chdir(t.TempDir())
+	r := cm(t, "init", "--yes", "--agent", "http", "--workspace", "http://127.0.0.1:1/ask", "--engine", "databricks", "--auth", "azure-cli")
+	if r.code != 0 {
+		t.Fatalf("init: %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	for _, want := range []string{"Wrote countermark.yaml", "Not ready yet: auto reads a Genie space's sources", "metric_view: catalog.schema.view", "then run countermark doctor"} {
+		if !strings.Contains(r.out, want) {
+			t.Errorf("init output is missing %q:\n%s", want, r.out)
+		}
+	}
+	r = cm(t, "init", "--yes", "--force", "--agent", "http", "--workspace", "http://127.0.0.1:1/ask", "--engine", "databricks", "--auth", "azure-cli",
+		"--source", "metric_view=main.sales.orders_mv")
+	if r.code != 0 || !strings.Contains(r.out, "Not ready yet: engine.databricks.warehouse is missing") {
+		t.Fatalf("init: %d\n%s\n%s", r.code, r.out, r.err)
+	}
+}

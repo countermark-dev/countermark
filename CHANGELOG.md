@@ -4,6 +4,12 @@ All notable changes to Countermark. Newest first.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, minor versions may include breaking changes, and we'll always call them out under **Breaking**.
 
+## [Unreleased]
+
+### Fixed
+
+- `init` for an HTTP, MCP or Foundry agent with a real data platform, like `--engine databricks`, wrote countermark.yaml and said "Next: countermark doctor", though the file still lacked what that platform needs, like its sources or SQL warehouse. It now says what's missing and how to set it, the same way `doctor` does. Found in the HTTP live test.
+
 ## [0.2.3] - 2026-12-15
 
 ### Changed

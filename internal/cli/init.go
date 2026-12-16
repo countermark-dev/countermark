@@ -325,7 +325,16 @@ func (a *App) afterInit(cmd *cobra.Command, cfg *config.Config, path string, int
 	if err != nil {
 		p.Blank()
 		p.Line("%s Wrote %s", m.Ok(), m.Blue(path))
-		p.Line("%s Next: %s", m.Arrow(), m.Bold("countermark doctor"))
+		// A setting the flags couldn't fill, like an agent you built whose
+		// data platform needs its workspace and sources named: say which.
+		var ce *config.Error
+		if errors.As(err, &ce) {
+			p.Line("%s Not ready yet: %s", m.Warn(), ce.What)
+			p.Line("  %s Fix: %s", m.Arrow(), ce.Fix)
+			p.Line("%s Next: change that in %s, then run %s", m.Arrow(), m.Blue(path), m.Bold("countermark doctor"))
+		} else {
+			p.Line("%s Next: %s", m.Arrow(), m.Bold("countermark doctor"))
+		}
 		p.Blank()
 		return
 	}
