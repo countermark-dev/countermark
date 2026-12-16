@@ -4,6 +4,12 @@ All notable changes to Countermark. Newest first.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, minor versions may include breaking changes, and we'll always call them out under **Breaking**.
 
+## [Unreleased]
+
+### Fixed
+
+- A wrong answer within 5% of the right one was always given the cause "rounding", with the fix "ask the agent to give more precise numbers", even when the agent's number wasn't the right one rounded. In the HTTP live test, an agent that summed the wrong three months wrote 43.99% for 43.59%, and one that got a percent change wrong wrote 13.86% for 13.94%. It's now rounding only when the number as the agent wrote it is the right answer rounded to the digits it shows, like 100 for 96.4 or 44% for 43.59%. Otherwise the cause is unknown, and the report shows the agent's query and reply.
+
 ## [0.2.3] - 2026-12-15
 
 ### Changed
