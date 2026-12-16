@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- `run --resume` after a run with `--repeat 3` asked the questions that were left only once and saved the run as asked once, so `diff` showed "asked once" instead of the flip rate. It now asks them as many times as the run did, unless you give `--repeat` again. Found while recording the MCP demo, when the agent couldn't reach its database for a moment and 4 questions went unanswered.
+
 ## [0.2.4] - 2026-12-16
 
 ### Fixed

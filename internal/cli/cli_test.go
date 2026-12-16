@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -773,7 +774,7 @@ func TestUnansweredQuestions(t *testing.T) {
 		t.Fatalf("nothing answered: %d\n%s\n%s", r.code, r.out, r.err)
 	}
 	mode.Store("some")
-	r = cm(t, "run", "--gate", "0", "--json")
+	r = cm(t, "run", "--gate", "0", "--repeat", "3", "--json")
 	if r.code != ExitUnreachable || !strings.Contains(r.err, "questions weren't answered") {
 		t.Fatalf("some answered: %d\n%s", r.code, r.err)
 	}
@@ -787,6 +788,21 @@ func TestUnansweredQuestions(t *testing.T) {
 	mode.Store("ok")
 	if r = cm(t, "run", "--resume", "--gate", "0"); r.code != 0 {
 		t.Fatalf("resume: %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	// The rest is asked 3 times each, as the run was, and the saved run
+	// still says so.
+	if !strings.Contains(r.err, "3 times each") {
+		t.Fatalf("resume didn't ask 3 times each:\n%s", r.err)
+	}
+	runs, _ := filepath.Glob(filepath.Join(RunsDir, "*.json"))
+	sort.Strings(runs)
+	b, _ := os.ReadFile(runs[len(runs)-1])
+	var saved struct {
+		Repeat   int
+		Finished bool
+	}
+	if err := json.Unmarshal(b, &saved); err != nil || saved.Repeat != 3 || !saved.Finished {
+		t.Fatalf("resumed run saved repeat %d, finished %v: %v", saved.Repeat, saved.Finished, err)
 	}
 }
 
