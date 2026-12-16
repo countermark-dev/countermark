@@ -361,7 +361,8 @@ func answeredAsRate(res model.Result) bool {
 }
 
 // numberCause labels a failure from the numbers alone: off by a power of
-// ten is units, a few percent is rounding.
+// ten is units, a few percent is rounding, if the number as the agent wrote
+// it is the right answer rounded to the digits it shows.
 func numberCause(t model.Test, res model.Result) Cause {
 	if res.Got.Num != nil && t.Expected.Num != nil {
 		g, e := *res.Got.Num, *t.Expected.Num
@@ -372,12 +373,32 @@ func numberCause(t model.Test, res model.Result) Cause {
 					return Cause{Key: CauseUnits}
 				}
 			}
-			if math.Abs(g-e)/math.Abs(e) < 0.05 {
+			if math.Abs(g-e)/math.Abs(e) < 0.05 && roundsTo(e, g, res.GotText) {
 				return Cause{Key: CauseRounding}
 			}
 		}
 	}
 	return Cause{Key: CauseUnknown}
+}
+
+// writtenNumberRe finds the digits of a number as the agent wrote it.
+var writtenNumberRe = regexp.MustCompile(`\d[\d,]*(?:\.\d+)?`)
+
+// roundsTo says whether got, written as text, is right rounded to the
+// significant digits text shows: "100" for 96.4 is, "13.86%" for 13.94% isn't.
+// With no text to go by, it says yes.
+func roundsTo(right, got float64, text string) bool {
+	digits := strings.ReplaceAll(writtenNumberRe.FindString(text), ",", "")
+	if strings.Contains(digits, ".") {
+		digits = strings.TrimLeft(strings.ReplaceAll(digits, ".", ""), "0")
+	} else {
+		digits = strings.TrimRight(strings.TrimLeft(digits, "0"), "0")
+	}
+	if digits == "" {
+		return true
+	}
+	half := 0.5 * math.Pow(10, math.Floor(math.Log10(math.Abs(got)))-float64(len(digits))+1)
+	return math.Abs(got-right) <= half*(1+1e-9)
 }
 
 func isRate(t model.Test, a agg) bool {
