@@ -14,6 +14,12 @@
   <a href="https://countermark.sh/docs/quickstart"><img src="https://img.shields.io/badge/docs-countermark.sh-16181D" alt="Docs"></a>
 </p>
 
+<p align="center">
+  <a href="https://stcountermarkmedia.blob.core.windows.net/media/countermark-demo-databricks-2026-12-17.mp4"><img src="docs/assets/demo/countermark-demo-databricks.gif" width="960" alt="Countermark testing a Databricks Genie space. Genie says the gross margin in Q1 of fiscal 2025 was 33.9%, but its SQL used January to March, the calendar quarter. The right answer from the metric view is 35.11%. countermark run asks 40 questions three times each and scores the space 83, with six failures caused by reading the fiscal year as the calendar year. The report shows each wrong answer next to the right one. The fiscal calendar is added to the space's instructions in Genie, the failed questions are asked again, the score goes from 83 to 100, and Genie now answers 35.1%."></a>
+  <br>
+  <sub>A real run on our own Genie test space, recorded December 17, 2026. <a href="https://stcountermarkmedia.blob.core.windows.net/media/countermark-demo-databricks-2026-12-17.mp4">Watch the full 3-minute video with sound</a>, or <a href="https://countermark.sh/docs/databricks">with captions on countermark.sh</a>.</sub>
+</p>
+
 ---
 
 Someone asks your data agent "What was revenue for Bikes in 2025?" It answers "$4.6M". Your model says $4,812,336.52. The agent used `Sales Amount` instead of your `Revenue` measure, and nobody noticed.
