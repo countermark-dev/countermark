@@ -47,6 +47,8 @@ Voiced demos for each platform, recorded December 17, 2026 from real runs on our
 - [Your own agent over HTTP](https://stcountermarkmedia.blob.core.windows.net/media/countermark-demo-http-2026-12-17.mp4) (2:48) · [Captions](https://stcountermarkmedia.blob.core.windows.net/media/countermark-demo-http-2026-12-17.vtt)
 - [An MCP agent](https://stcountermarkmedia.blob.core.windows.net/media/countermark-demo-mcp-2026-12-17.mp4) (2:45) · [Captions](https://stcountermarkmedia.blob.core.windows.net/media/countermark-demo-mcp-2026-12-17.vtt)
 
+New videos every week on the [Countermark YouTube channel](https://www.youtube.com/@countermark-dev): real agent mistakes in under a minute, and step by step guides to testing your own agent. Start with [Databricks Genie Gave the Wrong Answer: How to Test Genie Accuracy](https://youtu.be/tmh8qgPIiCo).
+
 ## Try it in one minute
 
 ```bash
