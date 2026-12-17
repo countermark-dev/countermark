@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- countermark.exe now carries Windows version information (product name, version, description, copyright) and a manifest that asks for no admin rights. Before, Windows showed nothing in its Details tab, and the winget validation's Defender scan blocked the 0.2.4 installer.
+
 ### Fixed
 
 - `run --resume` after a run with `--repeat 3` asked the questions that were left only once and saved the run as asked once, so `diff` showed "asked once" instead of the flip rate. It now asks them as many times as the run did, unless you give `--repeat` again. Found while recording the MCP demo, when the agent couldn't reach its database for a moment and 4 questions went unanswered.

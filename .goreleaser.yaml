@@ -12,6 +12,10 @@ project_name: countermark
 before:
   hooks:
     - go mod download
+    # Windows version info and an asInvoker manifest (winres/winres.json),
+    # so countermark.exe says what it is and who makes it. Unsigned exes
+    # without version info are often flagged by antivirus heuristics.
+    - go run github.com/tc-hib/go-winres@v0.3.3 make --in winres/winres.json --out cmd/countermark/rsrc --arch amd64,arm64 --file-version {{ .Major }}.{{ .Minor }}.{{ .Patch }}.0 --product-version {{ .Version }}
 
 snapshot:
   # Fixed, so CI and the install tests find the same version after every release.
