@@ -75,4 +75,4 @@ cosign verify-blob \
   --bundle checksums.txt.sigstore.json checksums.txt
 ```
 
-Windows binaries aren't code-signed yet, and macOS binaries aren't notarized. Installing through Scoop, winget or Homebrew avoids the warnings that causes.
+Windows binaries aren't code-signed, and macOS binaries aren't notarized. Installing through Scoop or Homebrew avoids the warnings that causes.
