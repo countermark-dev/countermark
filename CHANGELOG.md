@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-17
+
 ### Changed
 
 - HTTP and MCP agents are now tested live and Generally available: our own agent of each kind, on Azure App Service with gpt-4.1-nano, run against right answers from a real metric view on Azure Databricks. Countermark itself bills nothing; the model calls in that test cost about $0.0002 an answer, measured in December 2026.
