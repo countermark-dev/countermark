@@ -567,20 +567,17 @@ func noSecrets(c *Config) error {
 // Path is the file the config came from.
 func (c *Config) Path() string { return c.path }
 
-// MissingEnv lists, in order, the environment variables that the agent and
-// auth settings name with ${NAME} but that aren't set. Engine settings are
-// left out: only gen and the refresh of relative tests read them, and they
-// report their own.
-func (c *Config) MissingEnv() []string {
+// EnvRefs lists, in order, every environment variable that the agent and
+// auth settings name with ${NAME}. Engine settings are left out: only gen and
+// the refresh of relative tests read them, and they report their own.
+func (c *Config) EnvRefs() []string {
 	seen := map[string]bool{}
 	var walk func(v any)
 	walk = func(v any) {
 		switch t := v.(type) {
 		case string:
 			for _, m := range envRef.FindAllStringSubmatch(t, -1) {
-				if _, ok := os.LookupEnv(m[1]); !ok {
-					seen[m[1]] = true
-				}
+				seen[m[1]] = true
 			}
 		case map[string]any:
 			for _, vv := range t {
@@ -600,6 +597,17 @@ func (c *Config) MissingEnv() []string {
 		out = append(out, k)
 	}
 	sort.Strings(out)
+	return out
+}
+
+// MissingEnv lists, in order, the variables from EnvRefs that aren't set.
+func (c *Config) MissingEnv() []string {
+	var out []string
+	for _, k := range c.EnvRefs() {
+		if _, ok := os.LookupEnv(k); !ok {
+			out = append(out, k)
+		}
+	}
 	return out
 }
 

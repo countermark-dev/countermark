@@ -271,7 +271,8 @@ func signedInt(n int) string {
 }
 
 func (a *App) doctorCmd() *cobra.Command {
-	return withExamples(&cobra.Command{
+	var ci bool
+	cmd := withExamples(&cobra.Command{
 		Use:   "doctor",
 		Short: "Checks every connection and permission, with fixes",
 		Args:  cobra.NoArgs,
@@ -281,14 +282,31 @@ func (a *App) doctorCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			conn, err := a.connect(ctx, cfg)
-			if err != nil {
-				return err
-			}
-			defer func() { _ = conn.Close() }()
 			var checks []platform.Check
-			if conn.Doctor != nil {
-				checks = conn.Doctor(a.withProgress(ctx))
+			ciFailed := false
+			if ci {
+				getenv := a.Getenv
+				if getenv == nil {
+					getenv = os.Getenv
+				}
+				for _, c := range ciChecks(cfg, getenv) {
+					checks = append(checks, platform.Check{Name: c.Name, OK: c.OK, Warn: c.Warn, Detail: c.Detail, Fix: c.Fix, Code: "config"})
+					ciFailed = ciFailed || (!c.OK && !c.Warn)
+				}
+			}
+			label := ""
+			// A CI setup that can't sign in unattended stops here, before a
+			// sign-in that would wait for a person.
+			if !ciFailed {
+				conn, err := a.connect(ctx, cfg)
+				if err != nil {
+					return err
+				}
+				defer func() { _ = conn.Close() }()
+				label = conn.Label
+				if conn.Doctor != nil {
+					checks = append(checks, conn.Doctor(a.withProgress(ctx))...)
+				}
 			}
 			if a.JSON {
 				enc := json.NewEncoder(a.Out)
@@ -311,7 +329,7 @@ func (a *App) doctorCmd() *cobra.Command {
 				if a.Quiet {
 					w = discard{}
 				}
-				_, _, problems = ui.Doctor(w, a.mode(), displayName(cfg.Agent.Name, conn.Label), uc)
+				_, _, problems = ui.Doctor(w, a.mode(), displayName(cfg.Agent.Name, label), uc)
 			} else {
 				for _, c := range uc {
 					if !c.OK && !c.Warn {
@@ -329,10 +347,14 @@ func (a *App) doctorCmd() *cobra.Command {
 		},
 	},
 		Example{"Check every connection and permission, with the fix for each", "countermark doctor"},
-		Example{"Check the setup in another config file", "countermark doctor --config staging.yaml"},
 		Example{"Get the checks as JSON, for a script", "countermark doctor --json"},
 		Example{"See full errors and HTTP logs when a check fails", "countermark doctor --debug"},
+		Example{"Check the setup can run in CI, with nobody there", "countermark doctor --ci"},
 	)
+	cmd.Flags().BoolVar(&ci, "ci", false, "also check the setup runs unattended: sign-in, secrets, the committed tests file")
+	document(cmd.Flags(), flagDoc{Name: "ci", When: "In a CI job before countermark run, or on your machine before you commit the workflow",
+		Example: "countermark doctor --ci"})
+	return cmd
 }
 
 type discard struct{}
