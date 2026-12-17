@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- Foundry hosted agents: questions now send `api-version=v1`. Without it a live hosted agent answered HTTP 400, so doctor and run failed on every hosted agent.
+- `init --agent foundry:<name> --endpoint <url> --engine powerbi --workspace <name>` now writes the workspace under `engine.powerbi`. Before, it was dropped.
+
 ## [0.2.5] - 2026-12-17
 
 ### Changed

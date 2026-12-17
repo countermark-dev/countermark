@@ -154,6 +154,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && path == "/openai/v1/responses":
 		s.respond(w, r, "prompt", path)
 	case r.Method == http.MethodPost && path == "/agents/"+HostedAgent+"/endpoint/protocols/openai/responses":
+		if r.URL.Query().Get("api-version") != "v1" {
+			writeErr(w, http.StatusBadRequest, "BadRequest", "Missing required query parameter: api-version")
+			return
+		}
 		s.respond(w, r, "hosted", path)
 	case r.Method == http.MethodPost && path == "/applications/"+Application+"/protocols/openai/responses":
 		if r.URL.Query().Get("api-version") != "2025-11-15-preview" {

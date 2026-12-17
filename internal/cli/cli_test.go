@@ -262,6 +262,22 @@ func TestInitFlags(t *testing.T) {
 
 const NL = "\n"
 
+// TestInitFoundryEngineWorkspace: with --endpoint, --workspace names the
+// Power BI workspace for the right answers instead of being dropped.
+func TestInitFoundryEngineWorkspace(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("FOUNDRY_PROJECT_ENDPOINT", "")
+	ep := "https://r.services.ai.azure.com/api/projects/p"
+	r := cm(t, "--quiet", "init", "--yes", "--agent", "foundry:SalesAssistant", "--endpoint", ep, "--engine", "powerbi", "--workspace", "Sales Analytics")
+	if r.code != 0 {
+		t.Fatalf("init: %d %s", r.code, r.err)
+	}
+	b, _ := os.ReadFile("countermark.yaml")
+	if !strings.Contains(string(b), "workspace: Sales Analytics") || !strings.Contains(string(b), "endpoint: "+ep) {
+		t.Errorf("engine workspace or endpoint not written:\n%s", b)
+	}
+}
+
 // TestInitTenant: --tenant, or COUNTERMARK_TENANT, writes auth.tenant, so a
 // personal Microsoft account can sign in.
 func TestInitTenant(t *testing.T) {
