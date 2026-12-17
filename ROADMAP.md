@@ -17,7 +17,6 @@ Dates are targets, not promises.
 - dbt MetricFlow as a source of truth
 - CSV, Parquet and Excel data through a built-in DuckDB
 - Postgres, SQL Server, BigQuery and KQL
-- Signed Windows builds
 
 ## Later: v0.3 (March 2027)
 
