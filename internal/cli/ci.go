@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/countermark-dev/countermark/internal/config"
+	"github.com/countermark-dev/countermark/internal/ui"
 )
 
 // The CI pages these commands point to.
@@ -172,25 +173,21 @@ func detectProvider() string {
 }
 
 func (a *App) ciCmd() *cobra.Command {
-	ci := withExamples(&cobra.Command{
-		Use:   "ci",
-		Short: "Sets Countermark up in CI",
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return cmd.Help()
-		},
-	},
-		Example{"Write a CI workflow for this config", "countermark ci init"},
-		Example{"Write an Azure DevOps pipeline", "countermark ci init --provider azure-devops"},
-	)
 	var provider string
 	var gate int
 	var force, stdout bool
 	initCmd := withExamples(&cobra.Command{
-		Use:   "init",
-		Short: "Writes a CI workflow for this config, and lists the secrets it needs",
-		Args:  cobra.NoArgs,
+		Use:       "ci init",
+		Short:     "Writes a CI workflow and lists the secrets it needs",
+		Long:      "init writes a GitHub Actions workflow or an Azure DevOps pipeline that runs Countermark on this config, and lists the secrets to add.",
+		Args:      cobra.ExactArgs(1),
+		ValidArgs: []string{"init"},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if args[0] != "init" {
+				return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
+					What: fmt.Sprintf("%q isn't a ci command", args[0]), Why: []string{"ci has one command: init."},
+					Fixes: []ui.Fix{{Label: "Fix", Text: "write a workflow with:", Command: "countermark ci init"}}}}
+			}
 			cfg, err := a.loadConfig()
 			if err != nil {
 				return err
@@ -283,8 +280,7 @@ func (a *App) ciCmd() *cobra.Command {
 		flagDoc{Name: "force", When: "To replace a workflow ci init wrote before", Example: "countermark ci init --force"},
 		flagDoc{Name: "stdout", When: "To read the workflow first, or add it to one you have", Example: "countermark ci init --stdout"},
 	)
-	ci.AddCommand(initCmd)
-	return ci
+	return initCmd
 }
 
 func cfgPathOr(cfg *config.Config) string {
