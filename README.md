@@ -41,6 +41,12 @@ Everything runs on your machine or in your CI. No data from your company ever co
 
 The full demo (3:08). [Captions (.vtt)](https://stcountermarkmedia.blob.core.windows.net/media/demo.vtt) · [Transcript](docs/assets/videos/demo-transcript.txt)
 
+Voiced demos for each platform, recorded December 17, 2026 from real runs on our own test agents:
+
+- [Databricks Genie](https://stcountermarkmedia.blob.core.windows.net/media/countermark-demo-databricks-2026-12-17.mp4) (3:00) · [Captions](https://stcountermarkmedia.blob.core.windows.net/media/countermark-demo-databricks-2026-12-17.vtt)
+- [Your own agent over HTTP](https://stcountermarkmedia.blob.core.windows.net/media/countermark-demo-http-2026-12-17.mp4) (2:48) · [Captions](https://stcountermarkmedia.blob.core.windows.net/media/countermark-demo-http-2026-12-17.vtt)
+- [An MCP agent](https://stcountermarkmedia.blob.core.windows.net/media/countermark-demo-mcp-2026-12-17.mp4) (2:45) · [Captions](https://stcountermarkmedia.blob.core.windows.net/media/countermark-demo-mcp-2026-12-17.vtt)
+
 ## Try it in one minute
 
 ```bash
