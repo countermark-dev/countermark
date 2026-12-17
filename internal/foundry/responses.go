@@ -39,7 +39,7 @@ type Target struct {
 func (t Target) responsesPath() (string, url.Values) {
 	switch t.Route {
 	case RouteHosted:
-		return "/agents/" + url.PathEscape(t.Agent) + "/endpoint/protocols/openai/responses", nil
+		return "/agents/" + url.PathEscape(t.Agent) + "/endpoint/protocols/openai/responses", url.Values{"api-version": {APIVersion}}
 	case RouteApplication:
 		return "/applications/" + url.PathEscape(t.Application) + "/protocols/openai/responses", url.Values{"api-version": {AppAPIVersion}}
 	}
