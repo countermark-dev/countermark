@@ -71,6 +71,7 @@
         "fabric": {"type": "object", "description": "Same as powerbi."},
         "databricks": {"type": "object", "description": "Databricks: workspace URL, warehouse ID, auth."},
         "snowflake": {"type": "object", "description": "Snowflake: account, warehouse, role, auth."},
+        "dbt": {"type": "object", "description": "dbt MetricFlow: project_dir, command (mf by default), fiscal_start. Runs mf query, which only reads."},
         "demo": {"type": "object", "description": "The built-in sample data."}
       },
       "additionalProperties": false,
