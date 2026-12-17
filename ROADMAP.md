@@ -10,7 +10,7 @@ Dates are targets, not promises.
 - Sources of truth: Power BI and Fabric semantic models, Databricks metric views, Snowflake semantic views, example and verified queries, CSV, Excel, YAML and JSON question files, tables
 - Commands: `demo`, `init`, `doctor`, `gen`, `run`, `report`, `diff`, `telemetry`, `self-update`, `version`
 - HTML, Markdown, JSON and JUnit reports, a README badge, and a GitHub Action with pull request comments
-- Install with the script, Homebrew, Scoop, winget, Docker or GitHub Releases
+- Install with the script, Homebrew, Scoop, Docker or GitHub Releases
 
 ## Next: v0.2 (February 2027)
 

@@ -11,7 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Changed
 
 - HTTP and MCP agents are now tested live and Generally available: our own agent of each kind, on Azure App Service with gpt-4.1-nano, run against right answers from a real metric view on Azure Databricks. Countermark itself bills nothing; the model calls in that test cost about $0.0002 an answer, measured in December 2026.
-- countermark.exe now carries Windows version information (product name, version, description, copyright) and a manifest that asks for no admin rights. Before, Windows showed nothing in its Details tab, and the winget validation's Defender scan blocked the 0.2.4 installer.
+- countermark.exe now carries Windows version information (product name, version, description, copyright) and a manifest that asks for no admin rights. Before, Windows showed nothing in its Details tab.
 
 ### Fixed
 

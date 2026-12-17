@@ -33,7 +33,7 @@ jobs:
           has 'foundry|azure ai|azure openai'         && labels="$labels,platform: foundry"
           has '\bmcp\b|\bhttp agent|--agent http'     && labels="$labels,platform: http or mcp"
           has 'docs|documentation|typo|countermark\.sh/docs' && labels="$labels,documentation"
-          has 'install|brew|scoop|winget|docker|ghcr' && labels="$labels,install"
+          has 'install|brew|scoop|docker|ghcr' && labels="$labels,install"
           if has 'crash|panic|error|fails|broken|wrong|bug'; then labels="$labels,bug"
           elif has 'how do i|how can i|\?$'; then labels="$labels,question"
           fi

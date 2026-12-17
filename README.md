@@ -68,7 +68,6 @@ brew install countermark-dev/tap/countermark
 # Windows
 scoop bucket add countermark https://github.com/countermark-dev/scoop-bucket
 scoop install countermark
-winget install Countermark.Countermark
 
 # Docker
 docker run --rm -v "$PWD:/work" ghcr.io/countermark-dev/countermark demo
