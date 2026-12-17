@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- `countermark ci init` writes a CI workflow for your config: GitHub Actions with setup-countermark, or an Azure DevOps pipeline (`--provider azure-devops`). It passes each `${VAR}` in the config from a secret, adds `azure/login` with an OIDC token for `auth.method: azure-cli`, and lists the secrets to add. It says up front when the sign-in needs a person, and that a Fabric data agent over a semantic model doesn't answer a service principal yet.
+- `countermark doctor --ci` also checks the setup can run with nobody there: a sign-in that needs no person, every secret set, and the tests file committed. When the sign-in needs a person, it stops before trying one.
+
 ## [0.2.6] - 2026-12-17
 
 ### Fixed
