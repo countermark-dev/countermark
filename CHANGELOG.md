@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-17
+
 ### Fixed
 
 - Foundry hosted agents: questions now send `api-version=v1`. Without it a live hosted agent answered HTTP 400, so doctor and run failed on every hosted agent.
