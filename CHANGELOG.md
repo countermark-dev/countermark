@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Fixed
 
 - `run --resume` after a run with `--repeat 3` asked the questions that were left only once and saved the run as asked once, so `diff` showed "asked once" instead of the flip rate. It now asks them as many times as the run did, unless you give `--repeat` again. Found while recording the MCP demo, when the agent couldn't reach its database for a moment and 4 questions went unanswered.
+- A Databricks run could leave a test conversation in the Genie space and say "1 test conversation couldn't be deleted". A run asks Genie near its rate limit, and a delete that was throttled had only 15 seconds to get through. Deletes now wait up to 2 minutes for their turn, any that still fail are tried again at the end of the run, and the warning says what Databricks answered. Found in the Databricks live test, where each run left one.
 
 ## [0.2.4] - 2026-12-16
 

@@ -208,10 +208,12 @@ func openGenie(ctx context.Context, cfg *config.Config) (*Conn, error) {
 		},
 		Explain: s.Explain,
 		LeftBehind: func() string {
-			if n := c.Undeleted(); n > 0 {
-				return plural(int(n), "test conversation") + " couldn't be deleted from the Genie space. You can delete them in Genie."
+			c.RetryDeletes()
+			n, err := c.Undeleted()
+			if n == 0 {
+				return ""
 			}
-			return ""
+			return plural(n, "test conversation") + " couldn't be deleted from the Genie space (" + deleteReason(err) + "). You can delete them in Genie."
 		},
 		Doctor: func(ctx context.Context) []Check {
 			return genieDoctor(ctx, s, cfg.Auth.Method, tokens, cfg.Agent.DataOnly)
@@ -374,4 +376,16 @@ func genieSpaceChecks(ctx context.Context, s *databricks.Session, method string,
 		}
 	}
 	return true
+}
+
+// deleteReason says briefly why Databricks didn't delete a conversation.
+func deleteReason(err error) string {
+	var ae *databricks.APIError
+	if errors.As(err, &ae) {
+		if ae.Code != "" {
+			return fmt.Sprintf("Databricks answered %d %s", ae.Status, ae.Code)
+		}
+		return fmt.Sprintf("Databricks answered %d", ae.Status)
+	}
+	return ErrText(err)
 }

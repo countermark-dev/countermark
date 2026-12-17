@@ -141,12 +141,24 @@ func TestGenieEndToEnd(t *testing.T) {
 	if f.Deleted != 1 || conn.LeftBehind() != "" {
 		t.Fatalf("the conversation should be deleted: %d %q", f.Deleted, conn.LeftBehind())
 	}
-	// A conversation that can't be deleted is reported at the end of the run.
+	// A delete throttled past its retries, as in a busy run, is tried
+	// again at the end of the run, and nothing is left behind.
+	f.ThrottleDelete.Store(7)
+	if _, err := agent.Ask(ctx, single.Question); err != nil {
+		t.Fatal(err)
+	}
+	if f.Deleted != 1 {
+		t.Fatalf("the throttled delete shouldn't have gone through yet: %d", f.Deleted)
+	}
+	if left := conn.LeftBehind(); left != "" || f.Deleted != 2 {
+		t.Fatalf("the throttled conversation should be deleted at the end: %d %q", f.Deleted, left)
+	}
+	// One that still can't be deleted is reported, with the reason.
 	f.DenyDelete.Store(true)
 	if _, err := agent.Ask(ctx, single.Question); err != nil {
 		t.Fatal(err)
 	}
-	if left := conn.LeftBehind(); left != "1 test conversation couldn't be deleted from the Genie space. You can delete them in Genie." {
+	if left := conn.LeftBehind(); left != "1 test conversation couldn't be deleted from the Genie space (Databricks answered 403 PERMISSION_DENIED). You can delete them in Genie." {
 		t.Fatalf("left behind: %q", left)
 	}
 	cause := conn.Explain(single, model.Result{AgentQuery: r.Query, Verdict: model.Fail})

@@ -15,7 +15,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"time"
 
 	"github.com/countermark-dev/countermark/internal/netx"
@@ -36,7 +36,8 @@ type Client struct {
 	// Retries is how many times a throttled or unavailable call is retried.
 	Retries int
 
-	undeleted atomic.Int64
+	mu        sync.Mutex
+	undeleted []undeleted
 }
 
 // NewClient returns a client for host, which may be given without https://.

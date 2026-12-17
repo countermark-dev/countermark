@@ -266,7 +266,7 @@ func (c *Client) Ask(ctx context.Context, space, question string, o AskOptions) 
 		return nil, errors.New("the answer to start-conversation named no conversation")
 	}
 	if !o.Keep {
-		defer c.deleteConversation(space, conv)
+		defer c.deleteConversation(ctx, space, conv)
 	}
 	path := fmt.Sprintf("%s/conversations/%s/messages/%s", base, conv, msg)
 	wait := o.Poll
@@ -331,13 +331,59 @@ func firstOf(a, b string) string {
 	return b
 }
 
-func (c *Client) deleteConversation(space, conv string) {
-	ctx, done := context.WithTimeout(context.Background(), 15*time.Second)
-	defer done()
-	if err := c.call(ctx, http.MethodDelete, "/api/2.0/genie/spaces/"+space+"/conversations/"+conv, nil, nil, nil); err != nil {
-		c.undeleted.Add(1)
+// A conversation Countermark started and couldn't delete yet.
+type undeleted struct {
+	space, conv string
+	err         error
+}
+
+// deleteConversation deletes a test conversation. A busy run is often
+// throttled, so a delete gets time to wait for its turn; one that still
+// fails is kept and tried again at the end of the run (RetryDeletes).
+func (c *Client) deleteConversation(ctx context.Context, space, conv string) {
+	wait := 2 * time.Minute
+	if ctx.Err() != nil {
+		wait = 15 * time.Second // stopped or timed out: don't hold the run up
+	}
+	if err := c.delete(space, conv, wait); err != nil {
+		c.mu.Lock()
+		c.undeleted = append(c.undeleted, undeleted{space, conv, err})
+		c.mu.Unlock()
 	}
 }
 
-// Undeleted is the number of test conversations that couldn't be deleted.
-func (c *Client) Undeleted() int64 { return c.undeleted.Load() }
+func (c *Client) delete(space, conv string, wait time.Duration) error {
+	ctx, done := context.WithTimeout(context.Background(), wait)
+	defer done()
+	return c.call(ctx, http.MethodDelete, "/api/2.0/genie/spaces/"+space+"/conversations/"+conv, nil, nil, nil)
+}
+
+// RetryDeletes tries once more to delete the test conversations that
+// couldn't be deleted during the run.
+func (c *Client) RetryDeletes() {
+	c.mu.Lock()
+	left := c.undeleted
+	c.undeleted = nil
+	c.mu.Unlock()
+	var still []undeleted
+	for _, u := range left {
+		if err := c.delete(u.space, u.conv, time.Minute); err != nil {
+			u.err = err
+			still = append(still, u)
+		}
+	}
+	c.mu.Lock()
+	c.undeleted = append(c.undeleted, still...)
+	c.mu.Unlock()
+}
+
+// Undeleted is the number of test conversations that couldn't be deleted,
+// and why the last of them couldn't.
+func (c *Client) Undeleted() (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.undeleted) == 0 {
+		return 0, nil
+	}
+	return len(c.undeleted), c.undeleted[len(c.undeleted)-1].err
+}
