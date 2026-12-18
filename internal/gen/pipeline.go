@@ -3,6 +3,7 @@ package gen
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/countermark-dev/countermark/internal/model"
@@ -171,9 +172,27 @@ func sampleAll(ctx context.Context, eng model.QueryEngine, cat *model.Catalog) (
 		if err != nil {
 			return nil, err
 		}
+		if onlyTrueFalse(v) {
+			continue // "the revenue for False" isn't a question a person asks
+		}
 		out[d.Ref()] = v
 	}
 	return out, nil
+}
+
+// onlyTrueFalse reports whether a dimension's values are just true and false.
+func onlyTrueFalse(vals []string) bool {
+	if len(vals) == 0 {
+		return false
+	}
+	for _, v := range vals {
+		switch strings.ToLower(strings.TrimSpace(v)) {
+		case "true", "false":
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func readSummary(o *Output) string {

@@ -247,3 +247,26 @@ func TestLive(t *testing.T) {
 }
 
 func ref(col string) string { return Table + "[" + col + "]" }
+
+func TestSpoken(t *testing.T) {
+	for _, c := range []struct{ name, label, want string }{
+		{"revenue_usd", "Revenue (USD)", "revenue"},
+		{"cancellations_mx", "Cancellations in Mexico", "cancellations in Mexico"},
+		{"transaction_usd_na", "Transaction Amount in NA", "transaction amount in NA"},
+		{"new_customers", "New Customer", "new customers"},
+		{"quick_buy_transactions", "Quick Buy Transactions", "quick buy transactions"},
+		{"orders", "", "orders"},
+	} {
+		if got := spoken(c.name, c.label); got != c.want {
+			t.Errorf("spoken(%q, %q) = %q, want %q", c.name, c.label, got, c.want)
+		}
+	}
+}
+
+func TestPluralOf(t *testing.T) {
+	for in, want := range map[string]string{"customer country": "customer countries", "region": "regions", "day": "days"} {
+		if got := pluralOf(in); got != want {
+			t.Errorf("pluralOf(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
