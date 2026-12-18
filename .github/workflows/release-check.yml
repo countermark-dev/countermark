@@ -135,6 +135,9 @@ jobs:
       - name: ShellCheck
         if: matrix.name == 'ubuntu'
         run: shellcheck -s sh install/install.sh install/test/test.sh release/check-sizes.sh
+      - name: Test the test server refuses paths outside dist
+        if: matrix.name == 'ubuntu'
+        run: python3 install/test/test_serve.py
       - name: Serve the snapshot like GitHub Releases
         run: |
           python3 install/test/serve.py dist "$VERSION" 8765 &

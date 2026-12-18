@@ -7,12 +7,25 @@ install script tests:
   /short/download/v<version>/... the same files, with no checksum lines
 
 python3 serve.py <dist> <version> <port>
+
+It listens on 127.0.0.1 only, and serves only files inside <dist>.
 """
 import http.server
 import os
 import sys
 
-dist, version, port = sys.argv[1], sys.argv[2], int(sys.argv[3])
+dist, version, port = "", "", 0
+
+
+def resolve(root, name):
+    """The real path of name inside root, or None if it's outside root or not a file."""
+    base = os.path.realpath(root)
+    file = os.path.realpath(os.path.join(base, name))
+    if not file.startswith(base + os.sep) or os.path.dirname(file) != base:
+        return None
+    if not os.path.isfile(file):
+        return None
+    return file
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -43,8 +56,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             path = path[6:]
         prefix = f"/download/v{version}/"
         name = path[len(prefix):] if path.startswith(prefix) else ""
-        file = os.path.join(dist, name)
-        if not name or "/" in name or not os.path.isfile(file):
+        file = resolve(dist, name) if name and "/" not in name and "\\" not in name else None
+        if file is None:
             self.send_error(404)
             return
         with open(file, "rb") as f:
@@ -65,4 +78,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         pass
 
 
-http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
+def server(root, ver, at):
+    """A server for root on 127.0.0.1:at. at 0 picks a free port."""
+    global dist, version, port
+    dist, version = root, ver
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", at), Handler)
+    port = srv.server_address[1]
+    return srv
+
+
+if __name__ == "__main__":
+    server(sys.argv[1], sys.argv[2], int(sys.argv[3])).serve_forever()
