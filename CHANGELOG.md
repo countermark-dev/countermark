@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.9] - 2026-12-18
+
 ### Changed
 
 - dbt (MetricFlow) is now Generally available, from Public preview, after a live test: an HTTP agent over the MetricFlow sample project on DuckDB, with right answers from `mf query`. Limits: it uses the MetricFlow CLI (`mf query`) locally, it was tested on DuckDB only, it only reads, and questions cover full years, last quarter and last month.
