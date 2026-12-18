@@ -32,6 +32,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  COUNTERMARK_INTERNAL: "1" # our own runs, left out of the usage numbers
   DO_NOT_TRACK: "1"
   VERSION: 0.0.1-snapshot
 
@@ -91,9 +92,9 @@ jobs:
         run: |
           image=ghcr.io/countermark-dev/countermark:${VERSION}-amd64
           [ "$(docker image inspect "$image" --format '{{.Config.User}}')" = "nonroot:nonroot" ]
-          docker run --rm "$image" version
-          docker run --rm --tmpfs /work:uid=65532,gid=65532 "$image" --no-color demo --no-open | tail -1 | grep -qx "score=77 pass=37 fail=8 unclear=3 gate=0"
-          docker run --rm --platform linux/arm64 "ghcr.io/countermark-dev/countermark:${VERSION}-arm64" version
+          docker run --rm -e COUNTERMARK_INTERNAL "$image" version
+          docker run --rm -e COUNTERMARK_INTERNAL --tmpfs /work:uid=65532,gid=65532 "$image" --no-color demo --no-open | tail -1 | grep -qx "score=77 pass=37 fail=8 unclear=3 gate=0"
+          docker run --rm -e COUNTERMARK_INTERNAL --platform linux/arm64 "ghcr.io/countermark-dev/countermark:${VERSION}-arm64" version
 
       - name: Packages
         run: |
@@ -148,7 +149,7 @@ jobs:
           # Alpine has BusyBox wget, which the script uses.
           setup=true
           case "${{ matrix.image }}" in debian*) setup="apt-get update -qq && apt-get install -qq -y curl >/dev/null" ;; esac
-          docker run --rm --network host -v "$PWD:/src:ro" -w /src "${{ matrix.image }}" \
+          docker run --rm -e COUNTERMARK_INTERNAL --network host -v "$PWD:/src:ro" -w /src "${{ matrix.image }}" \
             sh -c "$setup && sh install/test/test.sh $VERSION 8765"
 
   # macOS minutes count ten times, so this runs by hand only.

@@ -21,6 +21,9 @@ concurrency:
   group: live-${{ inputs.platform }}
   cancel-in-progress: false
 
+env:
+  COUNTERMARK_INTERNAL: "1" # our own runs, left out of the usage numbers
+
 jobs:
   live:
     name: live (${{ inputs.platform }})
