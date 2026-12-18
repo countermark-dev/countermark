@@ -42,7 +42,7 @@ paste here
 - Agent kind: fabric, genie, cortex, http, mcp
 - Sources: semantic model, example queries, question file, tables
 - OS:
-- Installed with: script, Homebrew, Scoop, winget, Docker, GitHub Action
+- Installed with: script, Homebrew, Scoop, Docker, GitHub Action
 
 ## If an answer was scored wrong
 

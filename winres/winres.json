@@ -1,0 +1,34 @@
+{
+  "RT_MANIFEST": {
+    "#1": {
+      "0409": {
+        "identity": { "name": "Countermark.Countermark", "version": "" },
+        "description": "Countermark",
+        "minimum-os": "win10",
+        "execution-level": "as invoker",
+        "ui-access": false,
+        "auto-elevate": false,
+        "dpi-awareness": "unaware",
+        "long-path-aware": true
+      }
+    }
+  },
+  "RT_VERSION": {
+    "#1": {
+      "0000": {
+        "fixed": { "file_version": "0.0.0.0", "product_version": "0.0.0.0" },
+        "info": {
+          "0409": {
+            "CompanyName": "Countermark",
+            "FileDescription": "Countermark tests data agents against your own data model",
+            "InternalName": "countermark",
+            "LegalCopyright": "Copyright 2026 Izusoft Technologies and the Countermark contributors",
+            "OriginalFilename": "countermark.exe",
+            "ProductName": "Countermark",
+            "Comments": "https://countermark.sh"
+          }
+        }
+      }
+    }
+  }
+}

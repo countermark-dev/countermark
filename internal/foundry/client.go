@@ -8,7 +8,8 @@
 //   - Prompt agents: POST {endpoint}/openai/v1/responses with
 //     agent_reference {type: agent_reference, name, version}. No api-version.
 //   - Hosted agents: {endpoint}/agents/{name}/endpoint/protocols/openai/responses
-//     (Responses), or .../protocols/invocations (any JSON in and out).
+//     (Responses), or .../protocols/invocations (any JSON in and out),
+//     both with api-version=v1 (a live hosted agent returns 400 without it).
 //   - Agent applications: {endpoint}/applications/{app}/protocols/openai/responses
 //     with api-version=2025-11-15-preview. Stateless: only POST /responses.
 //   - Agents, versions and deployments: GET {endpoint}/agents/{name},

@@ -107,12 +107,16 @@ func (a *App) initCmd() *cobra.Command {
 					Fixes: []ui.Fix{{Label: "Fix", Text: "for example:", Command: "countermark init --yes --agent fabric:SalesAgent --workspace \"Northwind Sales\""}}}}
 			}
 			cfg := &config.Config{Agent: config.Agent{Kind: kind, Name: name, Workspace: location}, Auth: config.Auth{Method: auth}}
+			var engineWorkspace string
 			if endpoint != "" {
 				if kind != config.KindFoundry {
 					return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{What: "--endpoint is for Foundry agents",
 						Why:   []string{"Only a Foundry agent has a project endpoint."},
 						Fixes: []ui.Fix{{Label: "Fix", Text: "use --workspace for the URL or command of other agents"}}}}
 				}
+				// With --endpoint, --workspace is free to name the Power BI
+				// workspace that holds the model.
+				engineWorkspace = location
 				location = endpoint
 				cfg.Agent.Workspace = endpoint
 			}
@@ -128,6 +132,9 @@ func (a *App) initCmd() *cobra.Command {
 			ownAgent(cfg, location)
 			if engine != "" {
 				cfg.Engine = map[string]map[string]any{engine: {}}
+				if engineWorkspace != "" && (engine == "powerbi" || engine == "fabric") {
+					cfg.Engine[engine]["workspace"] = engineWorkspace
+				}
 			}
 			for _, s := range sources {
 				src, err := parseSourceFlag(s)
@@ -181,7 +188,7 @@ func (a *App) initCmd() *cobra.Command {
 	f.StringVar(&location, "workspace", "", "workspace, space, account or URL, depending on the agent")
 	f.StringSliceVar(&sources, "source", nil, "a source of truth: auto, model, examples, tables, metric_view (Databricks), semantic_view (Snowflake) or file=PATH (repeat it)")
 	f.StringVar(&endpoint, "endpoint", "", "Foundry: the project endpoint, https://<resource>.services.ai.azure.com/api/projects/<project>")
-	f.StringVar(&engine, "engine", "", "for an agent you built: where right answers come from: powerbi, databricks, snowflake or demo")
+	f.StringVar(&engine, "engine", "", "for an agent you built: where right answers come from: powerbi, databricks, snowflake, dbt or demo")
 	f.StringVar(&tenant, "tenant", "", "Microsoft sign-in: your directory (tenant) ID, for a personal Microsoft account or a tenant where you're a guest. Or set COUNTERMARK_TENANT when you run init. With countermark.yaml already there, --tenant alone sets it in the file")
 	f.StringVar(&auth, "auth", "user", "how to sign in: user, service-principal, keypair, token, oauth, env, azure-cli or databricks-cli. Each platform's docs page lists the ones it takes")
 	f.BoolVar(&yes, "yes", false, "ask nothing; use the flags")

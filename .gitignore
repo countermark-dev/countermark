@@ -5,6 +5,8 @@
 /cm-demo
 *.exe
 coverage.out
+# Made by the release (winres/winres.json)
+*.syso
 
 # What countermark writes when you run it here
 /countermark-*.html

@@ -86,7 +86,7 @@ func TestReadmePlatforms(t *testing.T) {
 				t.Errorf("%s: %s, %v", r.ID, r.Stage, r.Limitations)
 			}
 		case "dbt":
-			if r.Stage != "Planned" || r.Limitations != nil {
+			if r.Stage != "Public preview" || r.Limitations == nil {
 				t.Errorf("dbt: %s", r.Stage)
 			}
 		}

@@ -31,7 +31,11 @@ var engineKinds = map[string]string{
 	"databricks": config.KindGenie,
 	"snowflake":  config.KindCortex,
 	"demo":       config.KindDemo,
+	"dbt":        kindDBT,
 }
+
+// engineOpeners open the engine: platforms that have no agent to test.
+var engineOpeners = map[string]Opener{}
 
 // EngineNames lists the names engine: takes.
 func EngineNames() []string {
@@ -82,11 +86,15 @@ func openData(ctx context.Context, cfg *config.Config, what string) (*Conn, erro
 				sub.Agent.Settings[k] = v
 			}
 		}
-		e, ok := registry[kind]
-		if !ok {
-			return nil, &NotSupported{kind}
+		open := engineOpeners[kind]
+		if open == nil {
+			e, ok := registry[kind]
+			if !ok {
+				return nil, &NotSupported{kind}
+			}
+			open = e.open
 		}
-		c, err := e.open(ctx, &sub)
+		c, err := open(ctx, &sub)
 		if err != nil {
 			return nil, err
 		}

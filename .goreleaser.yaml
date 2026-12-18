@@ -12,6 +12,10 @@ project_name: countermark
 before:
   hooks:
     - go mod download
+    # Windows version info and an asInvoker manifest (winres/winres.json),
+    # so countermark.exe says what it is and who makes it. Unsigned exes
+    # without version info are often flagged by antivirus heuristics.
+    - go run github.com/tc-hib/go-winres@v0.3.3 make --in winres/winres.json --out cmd/countermark/rsrc --arch amd64,arm64 --file-version {{ .Major }}.{{ .Minor }}.{{ .Patch }}.0 --product-version {{ .Version }}
 
 snapshot:
   # Fixed, so CI and the install tests find the same version after every release.
@@ -156,35 +160,6 @@ scoops:
     # Without the token, release.yml keeps the file as an artifact to add
     # by pull request.
     skip_upload: '{{ if and (eq (envOrDefault "CM_PUBLISH_PACKAGES" "") "1") (ne (envOrDefault "TAP_GITHUB_TOKEN" "") "") }}false{{ else }}true{{ end }}'
-
-# Manifests are written to dist/winget. Submitting them to winget-pkgs is
-# off until it's approved.
-winget:
-  - name: Countermark
-    ids: [default]
-    package_identifier: Countermark.Countermark
-    publisher: Countermark
-    publisher_url: https://countermark.sh
-    publisher_support_url: https://github.com/countermark-dev/countermark/issues
-    homepage: https://countermark.sh
-    short_description: Tests for data agents, scored against your own sources of truth.
-    license: Apache-2.0
-    license_url: https://github.com/countermark-dev/countermark/blob/main/LICENSE
-    copyright: Copyright 2026 Izusoft Technologies and the Countermark contributors
-    release_notes_url: https://github.com/countermark-dev/countermark/releases/tag/v{{ .Version }}
-    tags: [data, agents, testing, cli]
-    skip_upload: true
-    repository:
-      owner: countermark-dev
-      name: winget-pkgs
-      branch: "Countermark.Countermark-{{ .Version }}"
-      token: '{{ envOrDefault "WINGET_GITHUB_TOKEN" "" }}'
-      pull_request:
-        enabled: true
-        base:
-          owner: microsoft
-          name: winget-pkgs
-          branch: master
 
 # A multi-arch image. Built in snapshots; release.yml pushes it only when
 # CM_PUBLISH_PACKAGES=1.

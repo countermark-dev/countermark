@@ -70,6 +70,8 @@ type Server struct {
 	RateLimit atomic.Int32
 	// DenyDelete answers conversation deletes with 403.
 	DenyDelete atomic.Bool
+	// ThrottleDelete answers this many conversation deletes with 429.
+	ThrottleDelete atomic.Int32
 	// Values overrides the hashed answer for a statement (whitespace collapsed).
 	Values map[string]float64
 
@@ -160,6 +162,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	case reConv.MatchString(p) && r.Method == http.MethodDelete:
 		if s.DenyDelete.Load() {
 			apiError(w, 403, "PERMISSION_DENIED", "You can't delete this conversation.")
+			return
+		}
+		if s.ThrottleDelete.Load() > 0 {
+			s.ThrottleDelete.Add(-1)
+			apiError(w, 429, "REQUEST_LIMIT_EXCEEDED", "Too many requests.")
 			return
 		}
 		s.mu.Lock()
