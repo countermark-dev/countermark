@@ -99,7 +99,7 @@ Then open `countermark-report.html`. Start with the top cause under "Why it fail
 | Snowflake Cortex Agents | The semantic views its Cortex Analyst tools use, their verified queries, tables | Public preview | |
 | Your own agent over HTTP | Any of the above, plus CSV, Excel, YAML or JSON test files | Generally available | |
 | MCP agents | Any of the above | Generally available | |
-| dbt (MetricFlow) | MetricFlow metrics | Public preview | Tested only on the MetricFlow tutorial project. Needs dbt parse first. No cumulative metrics. gen is slow: about 4 minutes for 20 questions. |
+| dbt (MetricFlow) | MetricFlow metrics | Generally available | Uses the MetricFlow CLI (mf query) locally. Tested on DuckDB only. Read-only. Questions cover full years, last quarter and last month. |
 
 What each release stage means: [Release stages](https://countermark.sh/docs/release-stages).
 

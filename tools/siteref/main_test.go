@@ -81,13 +81,9 @@ func TestReadmePlatforms(t *testing.T) {
 	}
 	for _, r := range rows {
 		switch r.ID {
-		case "fabric", "foundry":
+		case "fabric", "foundry", "dbt":
 			if r.Stage != "Generally available" || r.Limitations == nil {
 				t.Errorf("%s: %s, %v", r.ID, r.Stage, r.Limitations)
-			}
-		case "dbt":
-			if r.Stage != "Public preview" || r.Limitations == nil {
-				t.Errorf("dbt: %s", r.Stage)
 			}
 		}
 	}
