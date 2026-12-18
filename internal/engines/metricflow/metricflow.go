@@ -154,7 +154,7 @@ func ReadManifest(dir string, fiscalStart int) (*model.Catalog, error) {
 			if noun == "" {
 				noun = strings.ReplaceAll(d.Name, "_", " ")
 			}
-			cat.Dimensions = append(cat.Dimensions, model.Dimension{Table: Table, Column: name, Noun: noun})
+			cat.Dimensions = append(cat.Dimensions, model.Dimension{Table: Table, Column: name, Noun: noun, Plural: pluralOf(noun)})
 		}
 	}
 	sort.Slice(cat.Dimensions, func(i, j int) bool { return cat.Dimensions[i].Column < cat.Dimensions[j].Column })
@@ -164,7 +164,7 @@ func ReadManifest(dir string, fiscalStart int) (*model.Catalog, error) {
 		}
 		name := mt.Name
 		cat.Measures = append(cat.Measures, model.Measure{Name: name, Table: Table, Unit: unitOf(name, mt.Type),
-			Description: mt.Description, Spoken: strings.ReplaceAll(name, "_", " ")})
+			Description: mt.Description, Spoken: spoken(name, mt.Label)})
 	}
 	if len(cat.Measures) == 0 {
 		return nil, fmt.Errorf("%s has no metrics", filepath.ToSlash(ManifestPath(dir)))
@@ -177,6 +177,47 @@ func ReadManifest(dir string, fiscalStart int) (*model.Catalog, error) {
 	}
 	cat.Calendar = cal
 	return cat, nil
+}
+
+var unitNote = regexp.MustCompile(`\s*\([^)]*\)`)
+
+// spoken is how questions name a metric: its label, as a person says it,
+// with notes like "(USD)" left out, or its name when it has no label.
+// "Revenue (USD)" is "revenue" and "Cancellations in Mexico" keeps "Mexico".
+// A label that is just the singular of the name, like "New Customer" for
+// new_customers, gives way to the name.
+func spoken(name, label string) string {
+	fromName := strings.ReplaceAll(name, "_", " ")
+	l := strings.Join(strings.Fields(unitNote.ReplaceAllString(label, "")), " ")
+	if l == "" {
+		return fromName
+	}
+	words := strings.Fields(l)
+	for i, w := range words {
+		if i > 0 && (strings.EqualFold(words[i-1], "in") || strings.EqualFold(words[i-1], "for")) {
+			continue // a place or name after "in" or "for" keeps its capital
+		}
+		if len(w) > 1 && strings.ToUpper(w[:1]) == w[:1] && strings.ToLower(w[1:]) == w[1:] {
+			words[i] = strings.ToLower(w)
+		}
+	}
+	l = strings.Join(words, " ")
+	if strings.EqualFold(l+"s", fromName) {
+		return fromName
+	}
+	return l
+}
+
+// pluralOf is the plural of a dimension's noun, for "the top 3 customer
+// countries", so questions never show a name like customer__customer_country.
+func pluralOf(noun string) string {
+	switch {
+	case strings.HasSuffix(noun, "s"):
+		return noun
+	case strings.HasSuffix(noun, "y") && !strings.ContainsAny(noun[max(0, len(noun)-2):len(noun)-1], "aeiou"):
+		return noun[:len(noun)-1] + "ies"
+	}
+	return noun + "s"
 }
 
 func absDir(d string) string {

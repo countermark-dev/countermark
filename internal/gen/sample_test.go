@@ -43,3 +43,19 @@ func TestSample(t *testing.T) {
 		t.Fatal("n out of range changed the tests")
 	}
 }
+
+func TestOnlyTrueFalse(t *testing.T) {
+	for _, c := range []struct {
+		vals []string
+		want bool
+	}{
+		{[]string{"True", "False"}, true},
+		{[]string{"false"}, true},
+		{[]string{"True", "US"}, false},
+		{nil, false},
+	} {
+		if got := onlyTrueFalse(c.vals); got != c.want {
+			t.Errorf("onlyTrueFalse(%v) = %v, want %v", c.vals, got, c.want)
+		}
+	}
+}
