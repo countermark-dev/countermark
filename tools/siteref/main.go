@@ -767,14 +767,14 @@ type readmePlatform struct {
 // readmeIDs names each platform row by the website's platform ID
 // (src/data/platforms.json).
 var readmeIDs = map[string]string{
-	"Microsoft Fabric and Power BI data agents": "fabric",
-	"Databricks Genie":                          "databricks",
-	"Microsoft Foundry (prompt agents)":         "foundry",
-	"Snowflake Cortex Analyst":                  "snowflake",
-	"Snowflake Cortex Agents":                   "cortex-agents",
-	"Your own agent over HTTP":                  "http",
-	"MCP agents":                                "mcp",
-	"dbt (MetricFlow)":                          "dbt",
+	"Microsoft Fabric and Power BI data agents":    "fabric",
+	"Databricks Genie":                             "databricks",
+	"Microsoft Foundry (prompt and hosted agents)": "foundry",
+	"Snowflake Cortex Analyst":                     "snowflake",
+	"Snowflake Cortex Agents":                      "cortex-agents",
+	"Your own agent over HTTP":                     "http",
+	"MCP agents":                                   "mcp",
+	"dbt (MetricFlow)":                             "dbt",
 }
 
 // readmeStages are the only release stages the README may show.
