@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.10] - 2026-12-18
+
+### Fixed
+
+- gen words questions the way people ask them, on every platform. Counts with a filter read "How many orders were there in France in 2025?", and "How many units did we sell in Germany in 2025?" for sold measures. Plural measures take "were": "What were cancellations in CA in 2025?". A measure that already names a place, like "cancellations in Mexico", gets no second place. A dimension with two values like "Quick Buy" and "Not Quick Buy" reads "for Quick Buy transactions" and "for transactions that weren't Quick Buy". Found in the dbt live test.
+
 ## [0.2.9] - 2026-12-18
 
 ### Changed
