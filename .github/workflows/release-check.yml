@@ -32,6 +32,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  COUNTERMARK_INTERNAL: "1" # our own runs, left out of the usage numbers
   DO_NOT_TRACK: "1"
   VERSION: 0.0.1-snapshot
 
@@ -91,9 +92,9 @@ jobs:
         run: |
           image=ghcr.io/countermark-dev/countermark:${VERSION}-amd64
           [ "$(docker image inspect "$image" --format '{{.Config.User}}')" = "nonroot:nonroot" ]
-          docker run --rm "$image" version
-          docker run --rm --tmpfs /work:uid=65532,gid=65532 "$image" --no-color demo --no-open | tail -1 | grep -qx "score=77 pass=37 fail=8 unclear=3 gate=0"
-          docker run --rm --platform linux/arm64 "ghcr.io/countermark-dev/countermark:${VERSION}-arm64" version
+          docker run --rm -e COUNTERMARK_INTERNAL "$image" version
+          docker run --rm -e COUNTERMARK_INTERNAL --tmpfs /work:uid=65532,gid=65532 "$image" --no-color demo --no-open | tail -1 | grep -qx "score=77 pass=37 fail=8 unclear=3 gate=0"
+          docker run --rm -e COUNTERMARK_INTERNAL --platform linux/arm64 "ghcr.io/countermark-dev/countermark:${VERSION}-arm64" version
 
       - name: Packages
         run: |
@@ -102,7 +103,6 @@ jobs:
           sudo dpkg -r countermark
           test -f dist/homebrew/Casks/countermark.rb && grep -q com.apple.quarantine dist/homebrew/Casks/countermark.rb
           test -f dist/scoop/bucket/countermark.json
-          ls dist/winget/manifests/c/Countermark/Countermark/${VERSION}/
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -112,7 +112,6 @@ jobs:
             dist/*.tar.gz
             dist/*.zip
             dist/checksums.txt
-            dist/winget
 
   install-sh:
     needs: snapshot
@@ -150,7 +149,7 @@ jobs:
           # Alpine has BusyBox wget, which the script uses.
           setup=true
           case "${{ matrix.image }}" in debian*) setup="apt-get update -qq && apt-get install -qq -y curl >/dev/null" ;; esac
-          docker run --rm --network host -v "$PWD:/src:ro" -w /src "${{ matrix.image }}" \
+          docker run --rm -e COUNTERMARK_INTERNAL --network host -v "$PWD:/src:ro" -w /src "${{ matrix.image }}" \
             sh -c "$setup && sh install/test/test.sh $VERSION 8765"
 
   # macOS minutes count ten times, so this runs by hand only.
@@ -211,16 +210,3 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           if ($out -notmatch 'signature checked with cosign') { Write-Host '::error::cosign was not used'; exit 1 }
           & "$env:CM_INSTALL_DIR\countermark.exe" version
-      - name: Validate the winget manifest
-        shell: pwsh
-        run: |
-          if (Get-Command winget -ErrorAction SilentlyContinue) {
-            # An older winget than the manifest schema warns about the schema
-            # header and exits non-zero; only a failed validation fails here.
-            $out = winget validate --manifest "dist/winget/manifests/c/Countermark/Countermark/$env:VERSION" | Out-String
-            Write-Host $out
-            if ($out -notmatch 'Manifest validation succeeded') { exit 1 }
-            exit 0
-          } else {
-            Write-Host "winget isn't on this runner; the manifest is validated by hand before release (see the runbook)."
-          }

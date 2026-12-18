@@ -6,6 +6,38 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-12-18
+
+### Added
+
+- `countermark ci init` writes a CI workflow for your config: GitHub Actions with setup-countermark, or an Azure DevOps pipeline (`--provider azure-devops`). It passes each `${VAR}` in the config from a secret, adds `azure/login` with an OIDC token for `auth.method: azure-cli`, and lists the secrets to add. It says up front when the sign-in needs a person, and that a Fabric data agent over a semantic model doesn't answer a service principal yet.
+- dbt MetricFlow as a source of right answers, for an agent you built: `engine: { dbt: { project_dir: . } }`. Countermark reads the metrics from `target/semantic_manifest.json` (run `dbt parse` first) and works out each right answer with `mf query`, which only reads. Totals, a year, quarter or month, a fiscal year with `fiscal_start`, top N by a dimension and the change from one year to the next. Cumulative metrics are left out. Tested against the project `mf tutorial` makes, on DuckDB.
+- `countermark doctor --ci` also checks the setup can run with nobody there: a sign-in that needs no person, every secret set, and the tests file committed. When the sign-in needs a person, it stops before trying one.
+
+### Changed
+
+- dbt (MetricFlow) is now Public preview, from Planned. It was tested only on the MetricFlow tutorial project.
+- Usage data says whether a run is in CI from more CI services (GitHub Actions, Azure Pipelines, GitLab, Buildkite, CircleCI, Jenkins and others), not only from `CI`. It also sends `internal`, true when `COUNTERMARK_INTERNAL=1`, which the Countermark team sets on its own runs so they're left out of the numbers. Nothing else is added.
+
+## [0.2.6] - 2026-12-17
+
+### Fixed
+
+- Foundry hosted agents: questions now send `api-version=v1`. Without it a live hosted agent answered HTTP 400, so doctor and run failed on every hosted agent.
+- `init --agent foundry:<name> --endpoint <url> --engine powerbi --workspace <name>` now writes the workspace under `engine.powerbi`. Before, it was dropped.
+
+## [0.2.5] - 2026-12-17
+
+### Changed
+
+- HTTP and MCP agents are now tested live and Generally available: our own agent of each kind, on Azure App Service with gpt-4.1-nano, run against right answers from a real metric view on Azure Databricks. Countermark itself bills nothing; the model calls in that test cost about $0.0002 an answer, measured in December 2026.
+- countermark.exe now carries Windows version information (product name, version, description, copyright) and a manifest that asks for no admin rights. Before, Windows showed nothing in its Details tab.
+
+### Fixed
+
+- `run --resume` after a run with `--repeat 3` asked the questions that were left only once and saved the run as asked once, so `diff` showed "asked once" instead of the flip rate. It now asks them as many times as the run did, unless you give `--repeat` again. Found while recording the MCP demo, when the agent couldn't reach its database for a moment and 4 questions went unanswered.
+- A Databricks run could leave a test conversation in the Genie space and say "1 test conversation couldn't be deleted". A run asks Genie near its rate limit, and a delete that was throttled had only 15 seconds to get through. Deletes now wait up to 2 minutes for their turn, any that still fail are tried again at the end of the run, and the warning says what Databricks answered. Found in the Databricks live test, where each run left one.
+
 ## [0.2.4] - 2026-12-16
 
 ### Fixed

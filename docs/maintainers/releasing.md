@@ -8,7 +8,7 @@ Semantic versioning. Before 1.0:
 
 - `0.x.0` for new features (may include breaking changes, always listed under **Breaking**)
 - `0.x.y` for fixes only
-- `0.x.y-rc.N` for release candidates. These are marked as pre-releases and don't update Homebrew, Scoop or winget.
+- `0.x.y-rc.N` for release candidates. These are marked as pre-releases and don't update Homebrew or Scoop.
 
 ## Checklist
 
@@ -28,7 +28,6 @@ Semantic versioning. Before 1.0:
    - a GitHub Release with binaries, `checksums.txt`, SBOMs and Sigstore bundles
    - the Homebrew cask in `countermark-dev/homebrew-tap`
    - the Scoop manifest in `countermark-dev/scoop-bucket`
-   - winget manifests, attached to the release. Submitting them to `microsoft/winget-pkgs` is a separate, manual step for now.
    - `.deb` and `.rpm` packages
    - the Docker image `ghcr.io/countermark-dev/countermark:<version>` and `:latest`
 7. **Check the installs.** The install-test workflow installs from every channel on fresh Windows, macOS and Linux runners and runs `countermark demo`. Look at it.
@@ -38,7 +37,6 @@ Semantic versioning. Before 1.0:
 
 - **Bad binary:** don't delete the tag. Fix it and release a new patch version. Mark the bad release as a pre-release with a note.
 - **Homebrew or Scoop not updated:** rerun the publish job. Those steps don't stop the release if they fail.
-- **winget pull request rejected:** read the bot's comment, fix the manifest, open it again.
 
 ## Secrets the release workflow needs
 

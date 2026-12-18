@@ -14,6 +14,12 @@
   <a href="https://countermark.sh/docs/quickstart"><img src="https://img.shields.io/badge/docs-countermark.sh-16181D" alt="Docs"></a>
 </p>
 
+<p align="center">
+  <a href="https://stcountermarkmedia.blob.core.windows.net/media/countermark-demo-databricks-2026-12-17.mp4"><img src="docs/assets/demo/countermark-demo-databricks.gif" width="960" alt="Countermark testing a Databricks Genie space. Genie says the gross margin in Q1 of fiscal 2025 was 33.9%, but its SQL used January to March, the calendar quarter. The right answer from the metric view is 35.11%. countermark run asks 40 questions three times each and scores the space 83, with six failures caused by reading the fiscal year as the calendar year. The report shows each wrong answer next to the right one. The fiscal calendar is added to the space's instructions in Genie, the failed questions are asked again, the score goes from 83 to 100, and Genie now answers 35.1%."></a>
+  <br>
+  <sub>A real run on our own Genie test space, recorded December 17, 2026. <a href="https://stcountermarkmedia.blob.core.windows.net/media/countermark-demo-databricks-2026-12-17.mp4">Watch the full 3-minute video with sound</a>, or <a href="https://countermark.sh/docs/databricks">with captions on countermark.sh</a>.</sub>
+</p>
+
 ---
 
 Someone asks your data agent "What was revenue for Bikes in 2025?" It answers "$4.6M". Your model says $4,812,336.52. The agent used `Sales Amount` instead of your `Revenue` measure, and nobody noticed.
@@ -34,6 +40,14 @@ Everything runs on your machine or in your CI. No data from your company ever co
 [![The Countermark demo: four real runs on a Microsoft Foundry agent, two fixes to its instructions, and the CI gate. 3 min 8 s, with captions.](docs/assets/videos/demo-poster.png)](https://stcountermarkmedia.blob.core.windows.net/media/demo.mp4)
 
 The full demo (3:08). [Captions (.vtt)](https://stcountermarkmedia.blob.core.windows.net/media/demo.vtt) · [Transcript](docs/assets/videos/demo-transcript.txt)
+
+Voiced demos for each platform, recorded December 17, 2026 from real runs on our own test agents:
+
+- [Databricks Genie](https://stcountermarkmedia.blob.core.windows.net/media/countermark-demo-databricks-2026-12-17.mp4) (3:00) · [Captions](https://stcountermarkmedia.blob.core.windows.net/media/countermark-demo-databricks-2026-12-17.vtt)
+- [Your own agent over HTTP](https://stcountermarkmedia.blob.core.windows.net/media/countermark-demo-http-2026-12-17.mp4) (2:48) · [Captions](https://stcountermarkmedia.blob.core.windows.net/media/countermark-demo-http-2026-12-17.vtt)
+- [An MCP agent](https://stcountermarkmedia.blob.core.windows.net/media/countermark-demo-mcp-2026-12-17.mp4) (2:45) · [Captions](https://stcountermarkmedia.blob.core.windows.net/media/countermark-demo-mcp-2026-12-17.vtt)
+
+New videos every week on the [Countermark YouTube channel](https://www.youtube.com/@countermark-dev): real agent mistakes in under a minute, and step by step guides to testing your own agent. Start with [Databricks Genie Gave the Wrong Answer: How to Test Genie Accuracy](https://youtu.be/tmh8qgPIiCo).
 
 ## Try it in one minute
 
@@ -56,7 +70,6 @@ brew install countermark-dev/tap/countermark
 # Windows
 scoop bucket add countermark https://github.com/countermark-dev/scoop-bucket
 scoop install countermark
-winget install Countermark.Countermark
 
 # Docker
 docker run --rm -v "$PWD:/work" ghcr.io/countermark-dev/countermark demo
@@ -81,12 +94,12 @@ Then open `countermark-report.html`. Start with the top cause under "Why it fail
 | --- | --- | --- | --- |
 | Microsoft Fabric and Power BI data agents | Power BI and Fabric semantic models, the agent's example queries, lakehouse and warehouse tables | Generally available | In CI with a service principal, data agents answer only on lakehouse sources, not semantic model sources. Warehouse sources are untested. |
 | Databricks Genie | Metric views, Genie example SQL and benchmarks, tables | Generally available | |
-| Microsoft Foundry (prompt agents) | Any of the sources above, named under `engine:`, plus test files | Generally available | Hosted agents and agent applications are Public preview. |
+| Microsoft Foundry (prompt and hosted agents) | Any of the sources above, named under `engine:`, plus test files | Generally available | Agent applications are Public preview. |
 | Snowflake Cortex Analyst | Semantic views, verified queries, tables | Public preview | |
 | Snowflake Cortex Agents | The semantic views its Cortex Analyst tools use, their verified queries, tables | Public preview | |
-| Your own agent over HTTP | Any of the above, plus CSV, Excel, YAML or JSON test files | Public preview | |
-| MCP agents | Any of the above | Public preview | |
-| dbt (MetricFlow) | MetricFlow metrics | Planned | |
+| Your own agent over HTTP | Any of the above, plus CSV, Excel, YAML or JSON test files | Generally available | |
+| MCP agents | Any of the above | Generally available | |
+| dbt (MetricFlow) | MetricFlow metrics | Public preview | Tested only on the MetricFlow tutorial project. Needs dbt parse first. No cumulative metrics. gen is slow: about 4 minutes for 20 questions. |
 
 What each release stage means: [Release stages](https://countermark.sh/docs/release-stages).
 

@@ -332,8 +332,6 @@ func Managed(exe string) string {
 		return "brew upgrade countermark"
 	case strings.Contains(p, "/scoop/"):
 		return "scoop update countermark"
-	case strings.Contains(p, "/winget/") || strings.Contains(p, "/microsoft/winget"):
-		return "winget upgrade Countermark.Countermark"
 	}
 	return ""
 }

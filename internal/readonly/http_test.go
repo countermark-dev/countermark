@@ -138,7 +138,7 @@ var allowed = []struct{ call, why string }{
 	{"internal/databricks/genie.go Client.Ask POST /start-conversation", "asks Genie a test question, as a user would"},
 	{"internal/databricks/genie.go Client.FindSpace GET /api/2.0/genie/spaces", "lists Genie spaces"},
 	{"internal/databricks/genie.go Client.Space GET /api/2.0/genie/spaces/", "reads a Genie space's setup"},
-	{"internal/databricks/genie.go Client.deleteConversation DELETE /api/2.0/genie/spaces/", "deletes the conversation Countermark itself started, so it leaves nothing behind"},
+	{"internal/databricks/genie.go Client.delete DELETE /api/2.0/genie/spaces/", "deletes the conversation Countermark itself started, so it leaves nothing behind"},
 	{"internal/databricks/statements.go Client.Execute GET /api/2.0/sql/statements/", "polls for a query's result"},
 	{"internal/databricks/statements.go Client.Execute POST /api/2.0/sql/statements", "runs a query, after readonly.Check"},
 	{"internal/databricks/statements.go Client.Table GET (no path)", "reads the next part of a query's result"},

@@ -1,0 +1,64 @@
+{
+  "version": "v1.1.1",
+  "entity": {
+    "type": "individual",
+    "role": "owner",
+    "name": "Abdulrafiu Izuafa",
+    "email": "abdulrafiu@izusoft.tech",
+    "description": "I'm Abdulrafiu Izuafa, a data engineer in Nigeria. I built Countermark and maintain it on my own. On GitHub I'm Ramseyxlil.",
+    "webpageUrl": {
+      "url": "https://countermark.sh"
+    }
+  },
+  "projects": [
+    {
+      "guid": "countermark",
+      "name": "Countermark",
+      "description": "Countermark tests the AI agents that answer questions about a company's data. It asks the agent real questions, works out the right answer to each one from the company's own data, and says why each wrong answer is wrong. It runs on your own machine or in CI, only reads, and works with Microsoft Fabric, Databricks Genie, Microsoft Foundry, Snowflake and your own HTTP or MCP agents. One binary, Apache 2.0.",
+      "webpageUrl": {
+        "url": "https://countermark.sh"
+      },
+      "repositoryUrl": {
+        "url": "https://github.com/countermark-dev/countermark",
+        "wellKnown": "https://github.com/countermark-dev/countermark/blob/main/.well-known/funding-manifest-urls"
+      },
+      "licenses": [
+        "spdx:Apache-2.0"
+      ],
+      "tags": [
+        "artificial-intelligence",
+        "data",
+        "developer-tools",
+        "business-intelligence",
+        "analytics",
+        "devops",
+        "data-science"
+      ]
+    }
+  ],
+  "funding": {
+    "channels": [
+      {
+        "guid": "github-sponsors",
+        "type": "payment-provider",
+        "address": "https://github.com/sponsors/Ramseyxlil",
+        "description": "GitHub Sponsors for Abdulrafiu Izuafa (Ramseyxlil)."
+      }
+    ],
+    "plans": [
+      {
+        "guid": "full-time-year",
+        "status": "active",
+        "name": "One year of full-time work on Countermark",
+        "description": "Pays for one year of full-time work on Countermark: Snowflake and dbt support, a one-command CI setup, security hardening, and maintenance.",
+        "amount": 25000,
+        "currency": "USD",
+        "frequency": "yearly",
+        "channels": [
+          "github-sponsors"
+        ]
+      }
+    ],
+    "history": []
+  }
+}

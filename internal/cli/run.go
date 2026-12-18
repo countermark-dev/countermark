@@ -131,6 +131,11 @@ func (a *App) runCmd() *cobra.Command {
 						Fixes: []ui.Fix{{Label: "Fix", Text: "start a new run:", Command: "countermark run"}}}}
 				}
 				within(last.Tests)
+				// The rest is asked as often as the run asked the first part,
+				// so its answers and flip rate stay comparable.
+				if !cmd.Flags().Changed("repeat") && last.Repeat > 1 {
+					cfg.Run.Repeat = last.Repeat
+				}
 				done := map[string]bool{}
 				for _, r := range last.Results {
 					if r.Verdict != model.Errored {
