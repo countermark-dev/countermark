@@ -34,7 +34,7 @@ _Sample data from `countermark demo`._
 | t-0090 | What was the average order value in Q4 of fiscal 2024? | $566.02 | $555.70 | fiscal vs calendar year |
 | t-0014 | What was the gross margin in the United Kingdom in calendar year 2025? | 0.0% | 39.1662% | filter value |
 | t-0029 | What was the returns rate in the United Kingdom in calendar year 2024? | 0.0% | 2.5246% | filter value |
-| t-0034 | How many orders in the United Kingdom in calendar year 2024? | 0 | 2,148 | filter value |
+| t-0034 | How many orders were there in the United Kingdom in calendar year 2024? | 0 | 2,148 | filter value |
 | t-0057 | What was revenue in the United Kingdom in calendar year 2026? | $0.00 | $1,779,221.78 | filter value |
 | t-0002 | How many units of helmets did we sell in 2026? | 45,341 | 8,009 | missed filter |
 | t-0005 | How many customers bought gloves in 2025? | 4,044 | 2,995 | double count |
