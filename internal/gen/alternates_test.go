@@ -46,7 +46,7 @@ func TestLiveRunMistakesAreNamed(t *testing.T) {
 		cause, agent    string
 	}{
 		{"What was the sales amount for Gloves in calendar year 2026?", "247,345.05 was the sales amount for Gloves in FY2026.", model.Fail, score.CauseFiscal, "fiscal 2026"},
-		{"How many units sold in Germany in calendar year 2026?", "5494 units sold in Germany in FY2026.", model.Fail, score.CauseFiscal, "fiscal 2026"},
+		{"How many units did we sell in Germany in calendar year 2026?", "5494 units sold in Germany in FY2026.", model.Fail, score.CauseFiscal, "fiscal 2026"},
 		{"By what percent did the sales amount change from calendar year 2025 to 2026?", "$1,096,129.17 higher in 2026 than in 2025 (up 14.4%).", model.Fail, score.CauseFiscal, "fiscal 2025 to 2026"},
 		{"By what percent did the number of customers change from calendar year 2024 to 2025?", "345 more customers in 2025 than in 2024 (6,915 vs 6,570).", model.Unclear, score.CauseChangeCount, "a count"},
 		{"What was the gross margin last month?", "39.0% was the gross margin last month.", model.Fail, score.CausePeriod, "December 2026"},

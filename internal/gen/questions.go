@@ -150,12 +150,20 @@ func candidates(cat *model.Catalog, kind string, opt model.GenOptions) []candida
 	case KindFiltered:
 		for _, m := range cat.Measures {
 			for _, d := range cat.Dimensions {
-				for _, v := range opt.Values[d.Ref()] {
+				if doublesPlace(m, d) {
+					continue // "cancellations in Mexico in NA" names two places
+				}
+				vals := opt.Values[d.Ref()]
+				for _, v := range vals {
+					f := filterPhrase{value: v, long: prepFor(d) + " " + withArticle(v)}
+					if yes, ok := twoValues(vals); ok {
+						f = twoValueFilter(d, yes, v)
+					}
 					for _, y := range years {
 						q := model.Query{Measure: m.Name, Filters: map[string]string{d.Ref(): v, yearRef: y}}
+						ff := f
 						out = append(out, candidate{kind: kind, measure: m, period: yearPeriod(y),
-							filter: &filterPhrase{value: v, long: prepFor(d) + " " + withArticle(v)},
-							query:  q, alts: yearAlternate(cal, q, y)})
+							filter: &ff, query: q, alts: yearAlternate(cal, q, y)})
 					}
 				}
 			}
@@ -174,7 +182,7 @@ func candidates(cat *model.Catalog, kind string, opt model.GenOptions) []candida
 	case KindTop:
 		for _, m := range cat.Measures {
 			for _, d := range cat.Dimensions {
-				if len(opt.Values[d.Ref()]) < 4 {
+				if len(opt.Values[d.Ref()]) < 4 || doublesPlace(m, d) {
 					continue
 				}
 				for _, y := range years {
@@ -266,6 +274,77 @@ func prepFor(d model.Dimension) string {
 	return "for"
 }
 
+// isPlace reports whether a dimension names places, so its filter reads "in".
+func isPlace(d model.Dimension) bool { return prepFor(d) == "in" }
+
+// doublesPlace reports whether a measure already names a place ("cancellations
+// in Mexico") and the dimension is a place too, so a question would name two.
+func doublesPlace(m model.Measure, d model.Dimension) bool {
+	return isPlace(d) && strings.Contains(" "+Spoken(m)+" ", " in ")
+}
+
+// twoValues reports whether a text dimension has just two values, one the
+// other with "Not", "Non" or "No" in front: "Quick Buy" and "Not Quick Buy".
+// It returns the plain one.
+func twoValues(vals []string) (string, bool) {
+	if len(vals) != 2 {
+		return "", false
+	}
+	for _, pair := range [][2]string{{vals[0], vals[1]}, {vals[1], vals[0]}} {
+		yes, no := strings.TrimSpace(pair[0]), strings.ToLower(strings.TrimSpace(pair[1]))
+		for _, pre := range []string{"not ", "non-", "non ", "no "} {
+			if yes != "" && no == pre+strings.ToLower(yes) {
+				return yes, true
+			}
+		}
+	}
+	return "", false
+}
+
+// twoValueFilter words a filter on a two-value dimension the way people say
+// it: "for Quick Buy transactions", "for transactions that weren't Quick Buy".
+func twoValueFilter(d model.Dimension, yes, v string) filterPhrase {
+	things := thingsOf(d, yes)
+	if strings.EqualFold(strings.TrimSpace(v), yes) {
+		return filterPhrase{value: yes, long: "for " + yes + " " + things}
+	}
+	return filterPhrase{value: "non-" + yes, long: "for " + things + " that weren't " + yes}
+}
+
+// thingsOf names what a dimension describes, in the plural: the noun without
+// the value's words ("quick buy transaction" less "Quick Buy" is
+// "transactions"), else the table's name.
+func thingsOf(d model.Dimension, yes string) string {
+	drop := map[string]bool{}
+	for _, w := range strings.Fields(strings.ToLower(yes)) {
+		drop[w] = true
+	}
+	var left []string
+	for _, w := range strings.Fields(strings.ToLower(strings.NewReplacer("_", " ", "-", " ").Replace(d.Noun))) {
+		if !drop[w] {
+			left = append(left, w)
+		}
+	}
+	n := strings.Join(left, " ")
+	if n == "" {
+		n = strings.ToLower(strings.TrimSpace(d.Table))
+	}
+	if n == "" || n == "dbt" {
+		return "rows"
+	}
+	return pluralNoun(n)
+}
+
+func pluralNoun(n string) string {
+	switch {
+	case strings.HasSuffix(n, "s"):
+		return n
+	case strings.HasSuffix(n, "y") && !strings.HasSuffix(n, "ay") && !strings.HasSuffix(n, "ey") && !strings.HasSuffix(n, "oy"):
+		return n[:len(n)-1] + "ies"
+	}
+	return n + "s"
+}
+
 func plural(d model.Dimension) string {
 	if d.Plural != "" {
 		return d.Plural
@@ -350,6 +429,13 @@ func (c candidate) phrasings() []string {
 				fmt.Sprintf("how many %s %s", m, pb),
 			}
 		}
+		if isPluralMeasure(m) {
+			return []string{
+				fmt.Sprintf("What were %s %s?", m, p),
+				fmt.Sprintf("%s %s?", capFirst(m), ps),
+				fmt.Sprintf("what were our %s %s", m, pb),
+			}
+		}
 		return []string{
 			fmt.Sprintf("What was %s %s?", the(m), p),
 			fmt.Sprintf("%s %s?", capFirst(m), ps),
@@ -358,10 +444,24 @@ func (c candidate) phrasings() []string {
 	case KindFiltered:
 		f, v := c.filter.long, c.filter.value
 		if isCount {
+			if thing, ok := strings.CutSuffix(m, " sold"); ok {
+				return []string{
+					fmt.Sprintf("How many %s did we sell %s %s?", thing, f, p),
+					fmt.Sprintf("%s %s %s?", ps, v, m),
+					fmt.Sprintf("number of %s %s %s", m, f, pb),
+				}
+			}
 			return []string{
-				fmt.Sprintf("How many %s %s %s?", m, f, p),
+				fmt.Sprintf("How many %s were there %s %s?", m, f, p),
 				fmt.Sprintf("%s %s %s?", ps, v, m),
 				fmt.Sprintf("number of %s %s %s", m, f, pb),
+			}
+		}
+		if isPluralMeasure(m) {
+			return []string{
+				fmt.Sprintf("What were %s %s %s?", m, f, p),
+				fmt.Sprintf("%s %s %s?", ps, v, m),
+				fmt.Sprintf("what were %s %s %s", m, f, pb),
 			}
 		}
 		return []string{
@@ -508,10 +608,34 @@ func withArticle(v string) string {
 // massNouns read well without "the": "What was revenue in 2025?".
 var massNouns = map[string]bool{"revenue": true, "profit": true, "cost": true, "costs": true, "income": true, "spend": true, "sales": true}
 
+// singularS are words that end in s but name one thing.
+var singularS = map[string]bool{"gross": true, "loss": true, "status": true, "bonus": true, "basis": true, "analysis": true,
+	"news": true, "series": true, "plus": true, "minus": true, "gas": true, "tax": true, "ratio": true}
+
+// isPluralMeasure reports whether a measure is said in the plural, so it
+// takes "were": "What were cancellations in 2025?", "What were sales?".
+// "revenue", "the average order value" and "the cancellation rate" are not.
+func isPluralMeasure(m string) bool {
+	words := strings.Fields(strings.ToLower(m))
+	if len(words) == 0 {
+		return false
+	}
+	// "cancellations in Mexico": the noun is the word before "in" or "for".
+	last := words[len(words)-1]
+	for i, w := range words {
+		if (w == "in" || w == "for") && i > 0 {
+			last = words[i-1]
+			break
+		}
+	}
+	return strings.HasSuffix(last, "s") && !strings.HasSuffix(last, "ss") && !strings.HasSuffix(last, "us") &&
+		!strings.HasSuffix(last, "is") && !singularS[last]
+}
+
 // the puts "the" before a measure name unless it reads well without:
-// "the average order value", but "revenue".
+// "the average order value", but "revenue" and "cancellations".
 func the(m string) string {
-	if massNouns[strings.ToLower(m)] || strings.HasPrefix(strings.ToLower(m), "the ") {
+	if massNouns[strings.ToLower(m)] || strings.HasPrefix(strings.ToLower(m), "the ") || isPluralMeasure(m) {
 		return m
 	}
 	return "the " + m

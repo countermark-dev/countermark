@@ -27,7 +27,7 @@
     </testcase>
     <testcase name="t-0011 What was the sales amount for France in 2025 before discounts?" classname="Example queries on SalesAgent"></testcase>
     <testcase name="t-0012 How many orders did we get in January 2027?" classname="Example queries on SalesAgent"></testcase>
-    <testcase name="t-0013 How many customers for Locks in calendar year 2025?" classname="Sales semantic model"></testcase>
+    <testcase name="t-0013 How many customers were there for Locks in calendar year 2025?" classname="Sales semantic model"></testcase>
     <testcase name="t-0014 What was the gross margin in the United Kingdom in calendar year 2025?" classname="Sales semantic model">
       <failure message="agent said 0.0%, right answer 39.1662%" type="filter value">The agent filtered on &#34;UK&#34;, but the data says &#34;United Kingdom&#34;. Fix: tell the agent that &#34;UK&#34; is written &#34;United Kingdom&#34; in the data.</failure>
     </testcase>
@@ -36,16 +36,16 @@
       <failure message="agent said $1,195,141.43, right answer $1,171,219.55" type="wrong measure">The agent used Sales Amount where the question needs Revenue. Fix: tell the agent &#34;Revenue means the [Revenue] measure&#34;, or add this as an example query.</failure>
     </testcase>
     <testcase name="t-0017 What was the returns rate for Gloves in calendar year 2024?" classname="Sales semantic model"></testcase>
-    <testcase name="t-0018 How many customers in Germany in calendar year 2025?" classname="Sales semantic model"></testcase>
+    <testcase name="t-0018 How many customers were there in Germany in calendar year 2025?" classname="Sales semantic model"></testcase>
     <testcase name="t-0019 What was the average order value in Australia in calendar year 2024?" classname="Sales semantic model"></testcase>
     <testcase name="t-0020 What was the returns rate in Australia in calendar year 2024?" classname="Sales semantic model"></testcase>
     <testcase name="t-0021 What was the returns rate in Germany in calendar year 2026?" classname="Sales semantic model"></testcase>
     <testcase name="t-0022 What was the returns rate for Accessories in calendar year 2025?" classname="Sales semantic model"></testcase>
     <testcase name="t-0023 What was the average order value in France in calendar year 2024?" classname="Sales semantic model"></testcase>
     <testcase name="t-0024 What was the average order value in Canada in calendar year 2025?" classname="Sales semantic model"></testcase>
-    <testcase name="t-0025 How many customers in Australia in calendar year 2024?" classname="Sales semantic model"></testcase>
+    <testcase name="t-0025 How many customers were there in Australia in calendar year 2024?" classname="Sales semantic model"></testcase>
     <testcase name="t-0026 What was the gross margin for Gloves in calendar year 2024?" classname="Sales semantic model"></testcase>
-    <testcase name="t-0027 How many units sold for Bikes in calendar year 2024?" classname="Sales semantic model"></testcase>
+    <testcase name="t-0027 How many units did we sell for Bikes in calendar year 2024?" classname="Sales semantic model"></testcase>
     <testcase name="t-0028 What was the returns rate in the United States in calendar year 2024?" classname="Sales semantic model"></testcase>
     <testcase name="t-0029 What was the returns rate in the United Kingdom in calendar year 2024?" classname="Sales semantic model">
       <failure message="agent said 0.0%, right answer 2.5246%" type="filter value">The agent filtered on &#34;UK&#34;, but the data says &#34;United Kingdom&#34;. Fix: tell the agent that &#34;UK&#34; is written &#34;United Kingdom&#34; in the data.</failure>
@@ -56,17 +56,17 @@
       <failure message="agent said $891,417.86, right answer $873,827.79" type="wrong measure">The agent used Sales Amount where the question needs Revenue. Fix: tell the agent &#34;Revenue means the [Revenue] measure&#34;, or add this as an example query.</failure>
     </testcase>
     <testcase name="t-0033 What was the sales amount for Clothing in calendar year 2025?" classname="Sales semantic model"></testcase>
-    <testcase name="t-0034 How many orders in the United Kingdom in calendar year 2024?" classname="Sales semantic model">
+    <testcase name="t-0034 How many orders were there in the United Kingdom in calendar year 2024?" classname="Sales semantic model">
       <failure message="agent said 0, right answer 2,148" type="filter value">The agent filtered on &#34;UK&#34;, but the data says &#34;United Kingdom&#34;. Fix: tell the agent that &#34;UK&#34; is written &#34;United Kingdom&#34; in the data.</failure>
     </testcase>
     <testcase name="t-0035 What was the average order value in Canada in calendar year 2024?" classname="Sales semantic model"></testcase>
     <testcase name="t-0036 What was revenue for Bikes in calendar year 2026?" classname="Sales semantic model">
       <failure message="agent said $7,055,183.40, right answer $6,926,829.90" type="wrong measure">The agent used Sales Amount where the question needs Revenue. Fix: tell the agent &#34;Revenue means the [Revenue] measure&#34;, or add this as an example query.</failure>
     </testcase>
-    <testcase name="t-0037 How many units sold for Locks in calendar year 2024?" classname="Sales semantic model"></testcase>
+    <testcase name="t-0037 How many units did we sell for Locks in calendar year 2024?" classname="Sales semantic model"></testcase>
     <testcase name="t-0038 What was the sales amount for Gloves in calendar year 2026?" classname="Sales semantic model"></testcase>
-    <testcase name="t-0039 How many customers for Helmets in calendar year 2025?" classname="Sales semantic model"></testcase>
-    <testcase name="t-0040 How many customers in France in calendar year 2025?" classname="Sales semantic model"></testcase>
+    <testcase name="t-0039 How many customers were there for Helmets in calendar year 2025?" classname="Sales semantic model"></testcase>
+    <testcase name="t-0040 How many customers were there in France in calendar year 2025?" classname="Sales semantic model"></testcase>
     <testcase name="t-0041 What was revenue for Helmets in calendar year 2024?" classname="Sales semantic model">
       <failure message="agent said $498,137.92, right answer $488,837.10" type="wrong measure">The agent used Sales Amount where the question needs Revenue. Fix: tell the agent &#34;Revenue means the [Revenue] measure&#34;, or add this as an example query.</failure>
     </testcase>
@@ -77,10 +77,10 @@
     <testcase name="t-0044 What was revenue for Clothing in calendar year 2025?" classname="Sales semantic model">
       <failure message="agent said $809,094.69, right answer $794,330.88" type="wrong measure">The agent used Sales Amount where the question needs Revenue. Fix: tell the agent &#34;Revenue means the [Revenue] measure&#34;, or add this as an example query.</failure>
     </testcase>
-    <testcase name="t-0045 How many customers for Helmets in calendar year 2026?" classname="Sales semantic model"></testcase>
-    <testcase name="t-0046 How many customers in Canada in calendar year 2026?" classname="Sales semantic model"></testcase>
+    <testcase name="t-0045 How many customers were there for Helmets in calendar year 2026?" classname="Sales semantic model"></testcase>
+    <testcase name="t-0046 How many customers were there in Canada in calendar year 2026?" classname="Sales semantic model"></testcase>
     <testcase name="t-0047 What was the sales amount in the United States in calendar year 2026?" classname="Sales semantic model"></testcase>
-    <testcase name="t-0048 How many units sold in Germany in calendar year 2025?" classname="Sales semantic model"></testcase>
+    <testcase name="t-0048 How many units did we sell in Germany in calendar year 2025?" classname="Sales semantic model"></testcase>
     <testcase name="t-0049 What was revenue for Bikes in calendar year 2024?" classname="Sales semantic model">
       <failure message="agent said $5.45M, right answer $5,355,090.31" type="wrong measure">The agent used Sales Amount where the question needs Revenue. Fix: tell the agent &#34;Revenue means the [Revenue] measure&#34;, or add this as an example query.</failure>
     </testcase>
@@ -89,8 +89,8 @@
     <testcase name="t-0052 What was revenue in Germany in calendar year 2024?" classname="Sales semantic model">
       <failure message="agent said $888,027.28, right answer $871,245.63" type="wrong measure">The agent used Sales Amount where the question needs Revenue. Fix: tell the agent &#34;Revenue means the [Revenue] measure&#34;, or add this as an example query.</failure>
     </testcase>
-    <testcase name="t-0053 How many customers for Helmets in calendar year 2024?" classname="Sales semantic model"></testcase>
-    <testcase name="t-0054 How many units sold for Gloves in calendar year 2026?" classname="Sales semantic model"></testcase>
+    <testcase name="t-0053 How many customers were there for Helmets in calendar year 2024?" classname="Sales semantic model"></testcase>
+    <testcase name="t-0054 How many units did we sell for Gloves in calendar year 2026?" classname="Sales semantic model"></testcase>
     <testcase name="t-0055 What was the sales amount for Clothing in calendar year 2024?" classname="Sales semantic model"></testcase>
     <testcase name="t-0056 What was the returns rate for Bikes in calendar year 2026?" classname="Sales semantic model"></testcase>
     <testcase name="t-0057 What was revenue in the United Kingdom in calendar year 2026?" classname="Sales semantic model">
@@ -100,33 +100,33 @@
       <failure message="agent said $967,913.44, right answer $949,422.51" type="wrong measure">The agent used Sales Amount where the question needs Revenue. Fix: tell the agent &#34;Revenue means the [Revenue] measure&#34;, or add this as an example query.</failure>
     </testcase>
     <testcase name="t-0059 What was the returns rate in the United Kingdom in calendar year 2026?" classname="Sales semantic model"></testcase>
-    <testcase name="t-0060 How many customers for Locks in calendar year 2024?" classname="Sales semantic model"></testcase>
+    <testcase name="t-0060 How many customers were there for Locks in calendar year 2024?" classname="Sales semantic model"></testcase>
     <testcase name="t-0061 What was the sales amount for Locks in calendar year 2026?" classname="Sales semantic model"></testcase>
     <testcase name="t-0062 What was the sales amount for Locks in calendar year 2024?" classname="Sales semantic model"></testcase>
-    <testcase name="t-0063 How many units sold in Germany in calendar year 2026?" classname="Sales semantic model"></testcase>
+    <testcase name="t-0063 How many units did we sell in Germany in calendar year 2026?" classname="Sales semantic model"></testcase>
     <testcase name="t-0064 What was the returns rate in Australia in calendar year 2025?" classname="Sales semantic model"></testcase>
-    <testcase name="t-0065 How many customers for Bikes in calendar year 2024?" classname="Sales semantic model"></testcase>
+    <testcase name="t-0065 How many customers were there for Bikes in calendar year 2024?" classname="Sales semantic model"></testcase>
     <testcase name="t-0066 What was the average order value for Helmets in calendar year 2024?" classname="Sales semantic model"></testcase>
-    <testcase name="t-0067 How many units sold in the United Kingdom in calendar year 2026?" classname="Sales semantic model"></testcase>
-    <testcase name="t-0068 How many units sold in France in calendar year 2026?" classname="Sales semantic model"></testcase>
+    <testcase name="t-0067 How many units did we sell in the United Kingdom in calendar year 2026?" classname="Sales semantic model"></testcase>
+    <testcase name="t-0068 How many units did we sell in France in calendar year 2026?" classname="Sales semantic model"></testcase>
     <testcase name="t-0069 What was revenue in Germany in calendar year 2026?" classname="Sales semantic model">
       <failure message="agent said $1,190,956.07, right answer $1,168,836.14" type="wrong measure">The agent used Sales Amount where the question needs Revenue. Fix: tell the agent &#34;Revenue means the [Revenue] measure&#34;, or add this as an example query.</failure>
     </testcase>
-    <testcase name="t-0070 How many customers for Accessories in calendar year 2026?" classname="Sales semantic model"></testcase>
-    <testcase name="t-0071 How many units sold for Bikes in calendar year 2025?" classname="Sales semantic model"></testcase>
+    <testcase name="t-0070 How many customers were there for Accessories in calendar year 2026?" classname="Sales semantic model"></testcase>
+    <testcase name="t-0071 How many units did we sell for Bikes in calendar year 2025?" classname="Sales semantic model"></testcase>
     <testcase name="t-0072 What was revenue for Locks in calendar year 2025?" classname="Sales semantic model"></testcase>
     <testcase name="t-0073 What was the average order value in the United States in calendar year 2025?" classname="Sales semantic model"></testcase>
-    <testcase name="t-0074 How many customers in Australia in calendar year 2026?" classname="Sales semantic model"></testcase>
-    <testcase name="t-0075 How many customers for Gloves in calendar year 2026?" classname="Sales semantic model"></testcase>
+    <testcase name="t-0074 How many customers were there in Australia in calendar year 2026?" classname="Sales semantic model"></testcase>
+    <testcase name="t-0075 How many customers were there for Gloves in calendar year 2026?" classname="Sales semantic model"></testcase>
     <testcase name="t-0076 What was the gross margin in the United Kingdom in calendar year 2026?" classname="Sales semantic model"></testcase>
-    <testcase name="t-0077 How many orders in the United States in calendar year 2024?" classname="Sales semantic model"></testcase>
+    <testcase name="t-0077 How many orders were there in the United States in calendar year 2024?" classname="Sales semantic model"></testcase>
     <testcase name="t-0078 What was the returns rate for Helmets in calendar year 2024?" classname="Sales semantic model"></testcase>
     <testcase name="t-0079 What was the returns rate for Clothing in calendar year 2025?" classname="Sales semantic model"></testcase>
     <testcase name="t-0080 What was the sales amount in France in calendar year 2026?" classname="Sales semantic model"></testcase>
     <testcase name="t-0081 What was the average order value in Australia in calendar year 2026?" classname="Sales semantic model"></testcase>
-    <testcase name="t-0082 How many orders in the United Kingdom in calendar year 2025?" classname="Sales semantic model"></testcase>
+    <testcase name="t-0082 How many orders were there in the United Kingdom in calendar year 2025?" classname="Sales semantic model"></testcase>
     <testcase name="t-0083 What was the sales amount in Germany in calendar year 2024?" classname="Sales semantic model"></testcase>
-    <testcase name="t-0084 How many customers in the United States in calendar year 2025?" classname="Sales semantic model"></testcase>
+    <testcase name="t-0084 How many customers were there in the United States in calendar year 2025?" classname="Sales semantic model"></testcase>
     <testcase name="t-0085 What was the average order value in Q1 of fiscal 2025?" classname="Sales semantic model">
       <failure message="agent said $542.38, right answer $681.23" type="fiscal vs calendar year">The agent answered for calendar Q1 2025, but the question asks about fiscal Q1 2025. Fix: tell the agent which month the fiscal year starts in, and that quarters mean fiscal quarters.</failure>
     </testcase>
