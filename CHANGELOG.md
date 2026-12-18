@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.8] - 2026-12-18
+
+### Changed
+
+- Microsoft Foundry hosted agents are now Generally available, after a live test on a hosted agent. Agent applications stay in Public preview.
+- Dependencies: azcore 1.24.1, pflag 1.1.0, go-keyring 0.2.9 and go-runewidth 0.0.33.
+
+### Fixed
+
+- dbt: questions are worded from each metric's label and use plain dimension names, so they read "What was revenue in the US in 2024?" and not "revenue usd" or "customer__customer_country". Dimensions that hold only true and false are left out, so there are no more questions like "for False". Found in the dbt live test.
+
 ## [0.2.7] - 2026-12-18
 
 ### Added
