@@ -3,7 +3,8 @@
 // What it sends is listed at https://countermark.sh/docs/usage-data and in
 // AllowedFields below: a random install ID, the CLI version, OS and CPU, the
 // command name, the platform kind, the number of tests, the score band, the run
-// time, an error code, and whether it ran in CI. Never names, questions,
+// time, an error code, whether it ran in CI, and whether COUNTERMARK_INTERNAL
+// marks it as the Countermark team's own run. Never names, questions,
 // answers, queries, numbers, file paths or credentials.
 //
 // It is off when DO_NOT_TRACK is set or after `countermark telemetry off`.
@@ -46,7 +47,7 @@ const Timeout = 2 * time.Second
 // AllowedFields is every property that may ever be sent. A test checks this.
 var AllowedFields = []string{
 	"install_id", "version", "os", "arch", "command", "platform",
-	"tests", "score_band", "run_seconds", "error_code", "ci",
+	"tests", "score_band", "run_seconds", "error_code", "ci", "internal",
 	// Tells PostHog not to build a person profile from this event.
 	"$process_person_profile",
 }
@@ -178,6 +179,22 @@ func (c *Client) Notice(w io.Writer) {
 	fmt.Fprintln(w)
 }
 
+// InternalEnv set to 1 marks events as the Countermark team's own: our CI,
+// release checks and demos. The analytics leave them out.
+const InternalEnv = "COUNTERMARK_INTERNAL"
+
+// ciVars are set by CI services. Any of them set means a CI run.
+var ciVars = []string{"CI", "GITHUB_ACTIONS", "TF_BUILD", "GITLAB_CI", "BUILDKITE", "CIRCLECI", "JENKINS_URL", "TEAMCITY_VERSION", "BITBUCKET_BUILD_NUMBER", "CODEBUILD_BUILD_ID"}
+
+func (c *Client) inCI() bool {
+	for _, k := range ciVars {
+		if v := c.Getenv(k); v != "" && !strings.EqualFold(v, "false") && v != "0" {
+			return true
+		}
+	}
+	return false
+}
+
 // Payload is the exact body sent for an event.
 func (c *Client) Payload(e Event) map[string]any {
 	id := c.installID()
@@ -187,7 +204,8 @@ func (c *Client) Payload(e Event) map[string]any {
 		"os":                      runtime.GOOS,
 		"arch":                    runtime.GOARCH,
 		"command":                 e.Command,
-		"ci":                      truthy(c.Getenv("CI")),
+		"ci":                      c.inCI(),
+		"internal":                c.Getenv(InternalEnv) == "1",
 		"$process_person_profile": false,
 	}
 	if e.Platform != "" {

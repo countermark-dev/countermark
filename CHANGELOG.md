@@ -6,11 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-12-18
+
 ### Added
 
 - `countermark ci init` writes a CI workflow for your config: GitHub Actions with setup-countermark, or an Azure DevOps pipeline (`--provider azure-devops`). It passes each `${VAR}` in the config from a secret, adds `azure/login` with an OIDC token for `auth.method: azure-cli`, and lists the secrets to add. It says up front when the sign-in needs a person, and that a Fabric data agent over a semantic model doesn't answer a service principal yet.
 - dbt MetricFlow as a source of right answers, for an agent you built: `engine: { dbt: { project_dir: . } }`. Countermark reads the metrics from `target/semantic_manifest.json` (run `dbt parse` first) and works out each right answer with `mf query`, which only reads. Totals, a year, quarter or month, a fiscal year with `fiscal_start`, top N by a dimension and the change from one year to the next. Cumulative metrics are left out. Tested against the project `mf tutorial` makes, on DuckDB.
 - `countermark doctor --ci` also checks the setup can run with nobody there: a sign-in that needs no person, every secret set, and the tests file committed. When the sign-in needs a person, it stops before trying one.
+
+### Changed
+
+- dbt (MetricFlow) is now Public preview, from Planned. It was tested only on the MetricFlow tutorial project.
+- Usage data says whether a run is in CI from more CI services (GitHub Actions, Azure Pipelines, GitLab, Buildkite, CircleCI, Jenkins and others), not only from `CI`. It also sends `internal`, true when `COUNTERMARK_INTERNAL=1`, which the Countermark team sets on its own runs so they're left out of the numbers. Nothing else is added.
 
 ## [0.2.6] - 2026-12-17
 

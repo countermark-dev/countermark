@@ -162,7 +162,27 @@ func TestStatusShowsPayload(t *testing.T) {
 			t.Errorf("status is missing %q:\n%s", want, b.String())
 		}
 	}
-	if len(Fields(c.Payload(Event{Command: "version"}))) != 7 {
+	if len(Fields(c.Payload(Event{Command: "version"}))) != 8 {
 		t.Errorf("minimal event fields: %v", Fields(c.Payload(Event{Command: "version"})))
+	}
+}
+
+func TestCIAndInternal(t *testing.T) {
+	cases := []struct {
+		env          map[string]string
+		ci, internal bool
+	}{
+		{nil, false, false},
+		{map[string]string{"GITHUB_ACTIONS": "true"}, true, false},
+		{map[string]string{"TF_BUILD": "True"}, true, false},
+		{map[string]string{"CI": "false"}, false, false},
+		{map[string]string{"COUNTERMARK_INTERNAL": "1"}, false, true},
+		{map[string]string{"COUNTERMARK_INTERNAL": "yes", "CI": "1"}, true, false},
+	}
+	for _, c := range cases {
+		p := client(t, "http://127.0.0.1:1", c.env).Payload(Event{Command: "run"})["properties"].(map[string]any)
+		if p["ci"] != c.ci || p["internal"] != c.internal {
+			t.Errorf("%v: ci=%v internal=%v", c.env, p["ci"], p["internal"])
+		}
 	}
 }
