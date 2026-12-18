@@ -188,7 +188,7 @@ var ciVars = []string{"CI", "GITHUB_ACTIONS", "TF_BUILD", "GITLAB_CI", "BUILDKIT
 
 func (c *Client) inCI() bool {
 	for _, k := range ciVars {
-		if v := c.Getenv(k); v != "" && !strings.EqualFold(v, "false") && v != "0" {
+		if truthy(c.Getenv(k)) {
 			return true
 		}
 	}
