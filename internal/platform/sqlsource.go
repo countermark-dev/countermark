@@ -33,6 +33,8 @@ type sqlSource struct {
 	// explain fills in a failed check from an error: Code, Why and Fix.
 	explain func(c *Check, err error)
 	ping    string // a query that only checks the connection
+	// connect, when set, checks the connection in place of ping.
+	connect func(ctx context.Context) []Check
 	close   func() error
 }
 
@@ -159,13 +161,23 @@ func sqlDoctor(ctx context.Context, s *sqlSource, groups []*sqlm.Group, auto boo
 			return out
 		}
 	}
-	name := "Connected to " + s.label
-	if _, err := s.engine.Execute(ctx, s.ping); err != nil {
-		c := Check{Name: name, Detail: ErrText(err), Code: "unreachable"}
-		s.explain(&c, err)
-		return append(out, c)
+	if s.connect != nil {
+		cs := s.connect(ctx)
+		out = append(out, cs...)
+		for _, c := range cs {
+			if !c.OK {
+				return out
+			}
+		}
+	} else {
+		name := "Connected to " + s.label
+		if _, err := s.engine.Execute(ctx, s.ping); err != nil {
+			c := Check{Name: name, Detail: ErrText(err), Code: "unreachable"}
+			s.explain(&c, err)
+			return append(out, c)
+		}
+		out = append(out, Check{Name: name, OK: true, Detail: s.where})
 	}
-	out = append(out, Check{Name: name, OK: true, Detail: s.where})
 	if !auto {
 		return out
 	}

@@ -86,6 +86,25 @@
           },
           "required": ["server", "database"]
         },
+        "files": {
+          "type": "object",
+          "description": "CSV, Parquet and Excel files, read with the DuckDB command line: tables, measures. DuckDB may read only the folders of the files listed.",
+          "properties": {
+            "tables": {
+              "type": "object",
+              "description": "A name for each table and its file: a path or glob (.csv, .tsv, .parquet, .xlsx), or { path, sheet } for an Excel sheet.",
+              "additionalProperties": {
+                "oneOf": [
+                  {"type": "string"},
+                  {"type": "object", "properties": {"path": {"type": "string"}, "sheet": {"type": "string"}}, "required": ["path"], "additionalProperties": false}
+                ]
+              }
+            },
+            "command": {"type": "string", "default": "duckdb", "description": "The duckdb command, if it isn't on PATH."},
+            "measures": {"$ref": "#/properties/engine/$defs/measures"}
+          },
+          "required": ["tables"]
+        },
         "demo": {"type": "object", "description": "The built-in sample data."}
       },
       "additionalProperties": false,
