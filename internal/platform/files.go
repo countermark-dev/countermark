@@ -47,13 +47,15 @@ func init() { engineOpeners[kindFiles] = openFiles }
 type fileTable struct {
 	Name   string
 	Path   string // as written in countermark.yaml
-	Abs    string // absolute, with forward slashes
+	Abs    string // absolute, with forward slashes, for the folders DuckDB may read
 	Format string // csv, parquet or excel
 	Sheet  string
 }
 
+// read is the table as DuckDB reads it. The path is as written in
+// countermark.yaml, so saved tests don't hold the full path of your folders.
 func (t fileTable) read() string {
-	p := sqlQuote(t.Abs)
+	p := sqlQuote(filepath.ToSlash(t.Path))
 	switch t.Format {
 	case "parquet":
 		return "read_parquet(" + p + ")"
@@ -403,7 +405,11 @@ func fileChecks(ctx context.Context, e *sqlm.Engine, tables []fileTable) []Check
 		if len(r.Rows) == 1 && len(r.Rows[0]) == 1 && r.Rows[0][0].Num != nil {
 			n = *r.Rows[0][0].Num
 		}
-		out = append(out, Check{Name: name, OK: true, Detail: t.Path + ", " + plural(int(n), "row")})
+		rows := "rows"
+		if n == 1 {
+			rows = "row"
+		}
+		out = append(out, Check{Name: name, OK: true, Detail: t.Path + ", " + model.Commas(n, 0) + " " + rows})
 	}
 	return out
 }

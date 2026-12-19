@@ -174,7 +174,7 @@ engine:
 		t.Fatal(err)
 	}
 	s := scripts[len(scripts)-1]
-	if !strings.Contains(s, "read_parquet('") || !strings.Contains(s, "data/orders.parquet')") || !strings.Contains(s, "DESCRIBE SELECT") {
+	if !strings.Contains(s, "read_parquet('data/orders.parquet')") || !strings.Contains(s, "DESCRIBE SELECT") {
 		t.Fatalf("script:\n%s", s)
 	}
 	var re *readonly.Error
@@ -260,6 +260,11 @@ engine:
 		checks := c.Doctor(ctx)
 		last := checks[len(checks)-1]
 		if last.OK || last.Name != "Table orders" || !strings.Contains(last.Detail, "not found") {
+			t.Fatalf("checks: %+v", checks)
+		}
+		if c, err := openData(ctx, parseConfig(t, base("{ orders: orders.csv }")), "an HTTP agent"); err != nil {
+			t.Fatal(err)
+		} else if ch := c.Doctor(ctx); ch[2].Detail != "orders.csv, 1,200 rows" {
 			t.Fatalf("checks: %+v", checks)
 		}
 	})
