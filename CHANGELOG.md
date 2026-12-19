@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.11] - 2026-12-19
+
 ### Added
 
 - SQL Server and Azure SQL as a source of right answers, in Public preview: `engine: sqlserver` with a server, a database and a sign-in (a SQL login with the password in an environment variable, or Microsoft Entra). List measures under `measures:` (name, expr in T-SQL, one table or view, date column, optional fiscal start month and dimensions) for scored answers, grade A. Without measures, it asks about the tables, grade C. Every query is one SELECT, checked before it's sent, and runs in a transaction that is rolled back. `doctor` checks the sign-in, the connection, each measure's table and columns, and runs a test query.
