@@ -1,0 +1,28 @@
+# How to cite Countermark. GitHub shows it as "Cite this repository".
+# tools/citation keeps version and date-released in step with each release.
+cff-version: 1.2.0
+message: "If you use Countermark in your work, please cite it as below."
+type: software
+title: Countermark
+abstract: >-
+  Countermark tests data agents, such as Microsoft Fabric data agents,
+  Databricks Genie and Snowflake Cortex Analyst. It generates questions with
+  right answers from the semantic model, example queries or the tables, asks
+  the agent, compares each number and names the cause of every failure. It
+  only reads from the data and runs on your own machine.
+authors:
+  - given-names: Abdulrafiu
+    family-names: Izuafa
+    affiliation: Izusoft Technologies
+repository-code: "https://github.com/countermark-dev/countermark"
+url: "https://countermark.sh"
+license: Apache-2.0
+keywords:
+  - data agents
+  - testing
+  - evaluation
+  - semantic models
+  - business intelligence
+  - text to SQL
+version: 0.2.17
+date-released: "2026-12-19"
