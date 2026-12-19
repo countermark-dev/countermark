@@ -10,6 +10,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - Postgres as a source of right answers, in Public preview: `engine: postgres` with a host, a database and a sign-in (a password in an environment variable, or Microsoft Entra for Azure Database for PostgreSQL). List measures for scored answers, grade A, or leave them out for table mode, grade C. Every query is one SELECT, checked before it's sent, and runs in a read-only transaction that is rolled back, on a read-only session. `doctor` checks the sign-in, the connection, each measure's table and columns, and runs a test query.
 
+## [0.2.14] - 2026-12-19
+
+### Changed
+
+- CSV, Parquet and Excel files are now Generally available, from Public preview, after a live test: an HTTP agent on gpt-4.1-nano over a CSV file with 10,943 orders, with right answers from 4 measures, read with the DuckDB command line. The released 0.2.13 was checked against the same file. Limits: it needs the DuckDB command line, version 1.2 or later, and its excel extension for Excel files. You list the measures by hand, and without them it asks about the tables (grade C). It only reads.
+
+## [0.2.13] - 2026-12-19
+
 ### Added
 
 - CSV, Parquet and Excel files as a source of right answers, in Public preview: `engine: files` with a name and a file (or a glob) for each table under `tables:`. Countermark reads them with the DuckDB command line when it's on PATH, so the countermark binary stays one file with nothing to install. Excel files need DuckDB's excel extension: run `duckdb -c "INSTALL excel"` once. List measures for scored answers, grade A, or leave them out for table mode, grade C. Before each query, DuckDB is limited to the folders of the files listed and that setting is locked, and every query is one SELECT, checked before it's sent. `doctor` checks DuckDB, reads each file, checks each measure's columns and runs a test query.
