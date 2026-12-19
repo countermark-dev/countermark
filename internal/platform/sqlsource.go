@@ -197,10 +197,9 @@ func sqlDoctor(ctx context.Context, s *sqlSource, groups []*sqlm.Group, auto boo
 }
 
 func measureCheck(ctx context.Context, s *sqlSource, m sqlm.Measure, dates string, dateErr error) Check {
-	name := "Measure " + m.Name
 	cols := append([]string{m.DateColumn}, m.Dimensions...)
 	if _, err := s.engine.Execute(ctx, s.engine.Probe(m)); err != nil {
-		c := Check{Name: name, Code: "config", Detail: ErrText(err),
+		c := Check{Name: "Measure " + m.Name, Code: "config", Detail: ErrText(err),
 			Why: fmt.Sprintf("Countermark couldn't read %s from %s.", strings.Join(cols, ", "), m.Table),
 			Fix: fmt.Sprintf("Check that %s exists and has those columns, and that the sign-in can read it.", m.Table)}
 		s.explain(&c, err)
@@ -216,7 +215,7 @@ func measureCheck(ctx context.Context, s *sqlSource, m sqlm.Measure, dates strin
 	}
 	if err != nil {
 		var re *readonly.Error
-		c := Check{Name: name, Code: "config", Detail: ErrText(err),
+		c := Check{Name: "Measure " + m.Name, Code: "config", Detail: ErrText(err),
 			Why: "The test query with expr failed: " + text,
 			Fix: fmt.Sprintf("Check expr for %s. It's written in %s's own SQL, as one aggregate like SUM(amount).", m.Name, s.label)}
 		if errors.As(err, &re) {
@@ -226,16 +225,16 @@ func measureCheck(ctx context.Context, s *sqlSource, m sqlm.Measure, dates strin
 		return c
 	}
 	if len(t.Rows) != 1 || len(t.Rows[0]) == 0 || t.Rows[0][0].Num == nil {
-		return Check{Name: name, Warn: true, Detail: m.Table + ": the test query gave no number",
+		return Check{Name: "Measure " + m.Name, Warn: true, Detail: m.Table + ": the test query gave no number",
 			Why: "expr over the whole table returned no rows, or NULL, or text.",
 			Fix: fmt.Sprintf("Check that %s has rows, and that expr returns a number.", m.Table)}
 	}
 	if dateErr != nil {
-		return Check{Name: name, Warn: true, Detail: m.Table + ": no dates in " + m.DateColumn,
+		return Check{Name: "Measure " + m.Name, Warn: true, Detail: m.Table + ": no dates in " + m.DateColumn,
 			Why: "Without dates there are no questions about years, quarters or months.",
 			Fix: "Check that " + m.DateColumn + " is a date or time column with values."}
 	}
-	return Check{Name: name, OK: true, Detail: m.Table + ", dates " + dates}
+	return Check{Name: "Measure " + m.Name, OK: true, Detail: m.Table + ", dates " + dates}
 }
 
 // password reads a password setting. It must be one ${NAME} reference, so a

@@ -244,52 +244,65 @@ func keyish(n string) bool {
 		(strings.HasSuffix(n, "ID") && len(n) > 2)
 }
 
+// sqlServerErrors explain SQL Server's error numbers in doctor. Each check
+// gives the Code, Why and Fix of a failed check whose error has one of nums.
+var sqlServerErrors = []struct {
+	nums []int32
+	c    Check
+}{
+	{[]int32{18456}, Check{Name: "Connected to SQL Server", Code: "auth",
+		Why: "SQL Server turned away the login.",
+		Fix: "Check auth.user and the password variable, or the Entra account. With Entra, the account needs a user in the database: CREATE USER [name] FROM EXTERNAL PROVIDER."}},
+	{[]int32{4060}, Check{Name: "Connected to SQL Server", Code: "permission",
+		Why: "The login can't open the database.",
+		Fix: "Check engine.sqlserver.database, and give the login a user in that database."}},
+	{[]int32{229, 230, 262, 297}, Check{Name: "Measure …", Code: "permission",
+		Why: "The login can't read this.",
+		Fix: "Give it read access, for example: ALTER ROLE db_datareader ADD MEMBER [name]."}},
+	{[]int32{208}, Check{Name: "Measure …", Code: "config",
+		Why: "The table or view doesn't exist, or the login can't see it.",
+		Fix: "Check the table name, with its schema, like dbo.orders."}},
+	{[]int32{207}, Check{Name: "Measure …", Code: "config",
+		Why: "A column doesn't exist.",
+		Fix: "Check date_column and dimensions against the table's columns."}},
+	{[]int32{40613, 40197, 40501}, Check{Name: "Connected to SQL Server", Code: "unreachable",
+		Why: "The database isn't available right now. A serverless Azure SQL database may be waking up.",
+		Fix: "Wait a minute and run doctor again."}},
+}
+
+var sqlServerUnreachable = Check{Name: "Connected to SQL Server", Code: "unreachable",
+	Why: "Countermark couldn't reach the server.",
+	Fix: "Check engine.sqlserver.server and the port. For Azure SQL, add your IP address to the server's firewall rules."}
+
+var sqlServerCert = Check{Name: "Connected to SQL Server", Code: "config",
+	Why: "The server's TLS certificate isn't trusted.",
+	Fix: "Use the server's full name. For a local server with its own certificate, set trust_server_certificate: true."}
+
 // explainSQLServer fills in a failed check from SQL Server's error number.
 func explainSQLServer(c *Check, err error) {
+	from := func(e Check) { c.Code, c.Why, c.Fix = e.Code, e.Why, e.Fix }
 	var me mssql.Error
 	var pe *mssql.Error
 	if errors.As(err, &pe) || errors.As(err, &me) {
 		if pe != nil {
 			me = *pe
 		}
-		switch me.Number {
-		case 18456:
-			c.Code = "auth"
-			c.Why = "SQL Server turned away the login."
-			c.Fix = "Check auth.user and the password variable, or the Entra account. With Entra, the account needs a user in the database: CREATE USER [name] FROM EXTERNAL PROVIDER."
-		case 4060:
-			c.Code = "permission"
-			c.Why = "The login can't open the database."
-			c.Fix = "Check engine.sqlserver.database, and give the login a user in that database."
-		case 229, 230, 262, 297:
-			c.Code = "permission"
-			c.Why = "The login can't read this."
-			c.Fix = "Give it read access, for example: ALTER ROLE db_datareader ADD MEMBER [name]."
-		case 208:
-			c.Code = "config"
-			c.Why = "The table or view doesn't exist, or the login can't see it."
-			c.Fix = "Check the table name, with its schema, like dbo.orders."
-		case 207:
-			c.Code = "config"
-			c.Why = "A column doesn't exist."
-			c.Fix = "Check date_column and dimensions against the table's columns."
-		case 40613, 40197, 40501:
-			c.Code = "unreachable"
-			c.Why = "The database isn't available right now. A serverless Azure SQL database may be waking up."
-			c.Fix = "Wait a minute and run doctor again."
+		for _, x := range sqlServerErrors {
+			for _, n := range x.nums {
+				if n == me.Number {
+					from(x.c)
+					return
+				}
+			}
 		}
 		return
 	}
 	var ne net.Error
 	if errors.As(err, &ne) || strings.Contains(err.Error(), "unable to open tcp connection") || strings.Contains(err.Error(), "no such host") {
-		c.Code = "unreachable"
-		c.Why = "Countermark couldn't reach the server."
-		c.Fix = "Check engine.sqlserver.server and the port. For Azure SQL, add your IP address to the server's firewall rules."
+		from(sqlServerUnreachable)
 		return
 	}
 	if strings.Contains(err.Error(), "certificate") {
-		c.Code = "config"
-		c.Why = "The server's TLS certificate isn't trusted."
-		c.Fix = "Use the server's full name. For a local server with its own certificate, set trust_server_certificate: true."
+		from(sqlServerCert)
 	}
 }
