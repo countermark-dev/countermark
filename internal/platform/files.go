@@ -452,7 +452,7 @@ var filesNoExcel = Check{Name: "DuckDB command line", Code: "config",
 
 var filesOldDuckDB = Check{Name: "DuckDB command line", Code: "config",
 	Why: "This DuckDB is too old to limit which folders a query can read.",
-	Fix: "Update DuckDB to 1.3 or later."}
+	Fix: "Update DuckDB to 1.2 or later."}
 
 var filesDenied = Check{Name: "Table …", Code: "config",
 	Why: "DuckDB was stopped from reading a file outside the folders of the files listed.",
