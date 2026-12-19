@@ -104,8 +104,12 @@ func Extract(text string) []Number {
 			continue
 		}
 		// Skip the rest of this digit run.
+		from := i
 		for i < len(text) && (isASCIIDigit(text[i]) || text[i] == '.' || text[i] == ',') {
 			i++
+		}
+		if i == from {
+			i += size // a digit from another script, like ٣, that isn't read as a number
 		}
 	}
 	return out

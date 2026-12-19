@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.18] - 2026-12-19
+
+### Fixed
+
+- A run no longer hangs when an agent's reply has a digit from a script other than Latin, like ٣ or ߇. Countermark doesn't read such digits as numbers, and reading the reply stopped moving past them, so the run never finished. They're now skipped, and numbers after them are read as before. A fuzz test covers number reading from now on.
+
 ## [0.2.17] - 2026-12-19
 
 ### Added
