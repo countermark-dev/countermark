@@ -72,9 +72,16 @@ jobs:
           PGUSER: countermark_reader
           PGPASSWORD: ${{ env.READER_PASSWORD }}
         run: |
+          # discover --json first, in a folder of its own, for the proposals
+          # and their evidence as data. It writes nothing.
+          mkdir ../json && cd ../json
+          env -u PGUSER ../cm --no-color init --yes --agent http --workspace http://127.0.0.1:8000/ask \
+            --engine postgres --data 127.0.0.1/pagila --auth password > /dev/null
+          ../cm --no-color discover --json > ../out/discover.json
+          cd ../out
           ../cm --no-color init --yes --agent http --workspace http://127.0.0.1:8000/ask \
             --engine postgres --data 127.0.0.1/pagila --auth password 2>&1 | tee init.txt
-          ../cm --no-color discover --json > discover.json
+          ../cm --no-color discover 2>&1 | tee discover-again.txt
           ../cm --no-color doctor 2>&1 | tee doctor.txt || true
 
       - name: gen

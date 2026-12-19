@@ -4,7 +4,7 @@ slug: own-queries-in-history
 title: Countermark's own questions in history
 description: After a few runs, query history holds the queries Countermark sent to work out right answers, many times over.
 trap: Counting them as evidence would make Countermark agree with itself, and grade a definition B because Countermark asked about it.
-must: Leave out every query Countermark sent, which name their answer v, and say how many were left out.
+must: Leave out every query Countermark sent, which name their answer v or start their names with countermark_, and say how many were left out.
 kind: discovery
 tables:
 - name: shop.orders
@@ -37,9 +37,11 @@ history:
   runs: 900
 - sql: SELECT region AS k, SUM(amount) AS v FROM shop.orders WHERE status = 'paid' GROUP BY region ORDER BY v DESC LIMIT 3
   runs: 300
+- sql: SELECT COUNT(*) AS countermark_n, COUNT(order_date) AS countermark_c0 FROM shop.orders
+  runs: 4
 expect:
   not_main:
   - table: shop.orders
     expr: SUM(amount)
     filter: status = 'paid'
-  skipped: 2
+  skipped: 3

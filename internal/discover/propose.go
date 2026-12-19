@@ -127,6 +127,12 @@ var (
 	currencyName = regexp.MustCompile(`(?i)^(currency|currency_code|ccy|curr|.*_currency|currency_iso)$`)
 	countLike    = regexp.MustCompile(`(?i)(^|_)(qty|quantity|units|count|items|pieces)($|_)`)
 	flagName     = regexp.MustCompile(`(?i)^(is_current|current_flag|is_active_version|current_ind|iscurrent)$`)
+	// boolName is a yes-or-no column kept as a number, like active = 1:
+	// adding it up isn't a measure.
+	boolName = regexp.MustCompile(`(?i)^(active|enabled|disabled|flag|is_.*|has_.*|.*_flag|.*_ind)$`)
+	// privateName is a column that holds personal or secret data. It's
+	// never a dimension, so its values never go into a question.
+	privateName  = regexp.MustCompile(`(?i)(^|_)(password|passwd|pwd|secret|token|hash|salt|api_?key|private_key|credential|email|e_mail|phone|mobile|fax|ssn|tax_id|iban|card_number|first_?name|last_?name|full_?name|surname|username|user_?name|login|birth_?date|date_of_birth|dob|ip_address|address\d*|street)($|_)`)
 	softDelete   = regexp.MustCompile(`(?i)^(deleted_at|deleted|is_deleted|deleted_on|deleted_date|removed_at)$`)
 	fiscalPeriod = regexp.MustCompile(`(?i)^(fiscal_month|fiscal_period|fiscal_month_number|fiscal_period_number|fiscal_month_of_year)$`)
 	datePrefer   = []string{"order_date", "created_at", "transaction_date", "sale_date", "invoice_date", "date", "event_date", "created_date", "booking_date"}
@@ -247,8 +253,14 @@ func (d *discoverer) mine() {
 }
 
 // ownQuery reports whether a query from history is one Countermark sent:
-// its answers are always named v, after k for a ranked list.
+// a right answer is always named v, after k for a ranked list, and
+// discovery's own counts are named countermark_n, countermark_c0 and so on.
 func ownQuery(sel *sqlparse.Select) bool {
+	for _, it := range sel.Items {
+		if strings.HasPrefix(strings.ToLower(it.Alias), "countermark_") {
+			return true
+		}
+	}
 	switch len(sel.Items) {
 	case 1:
 		return strings.EqualFold(sel.Items[0].Alias, "v")
@@ -573,7 +585,7 @@ func (d *discoverer) facts() error {
 			switch {
 			case c.Kind == KindDate:
 				dateCols = append(dateCols, c)
-			case c.Kind == KindNumber && !isKey(t, c.Name) && !calendarName.MatchString(c.Name):
+			case c.Kind == KindNumber && !isKey(t, c.Name) && !calendarName.MatchString(c.Name) && !boolName.MatchString(c.Name):
 				nums = append(nums, c)
 			}
 		}
@@ -732,8 +744,10 @@ func (d *discoverer) fact(t *Table, dateCols, nums []Column) error {
 					plain: "counting each " + dupAlt + " once"})
 			}
 		}
-		if base.agg == "AVG" {
+		if base.agg == "AVG" && rateName.MatchString(argName(base.arg)) {
 			p.Notes = append(p.Notes, "An average of a rate. Check this is what your team means by it.")
+		} else if base.agg == "AVG" {
+			p.Notes = append(p.Notes, "An average, not a total. Check this is what your team means by it.")
 		}
 		for _, c := range t.Columns {
 			if c.Name == p.DateColumn && c.Zoned {
@@ -1003,14 +1017,15 @@ func (d *discoverer) dimensions(t *Table) ([]Dim, []Join, error) {
 		if c.Kind != KindText && c.Kind != KindBool {
 			return false, nil
 		}
-		if isKey(tab, c.Name) || softDelete.MatchString(c.Name) || flagName.MatchString(c.Name) {
+		if isKey(tab, c.Name) || softDelete.MatchString(c.Name) || flagName.MatchString(c.Name) || privateName.MatchString(c.Name) {
 			return false, nil
 		}
 		n, err := d.p.Distinct(d.ctx, tab, c.Name, d.opt.DistinctCap)
 		if err != nil {
 			return false, err
 		}
-		if n == 0 || n > limit || n > maxShare {
+		// One value can't tell any rows apart.
+		if n < 2 || n > limit || n > maxShare {
 			return false, nil
 		}
 		if c.Kind == KindText {
@@ -1039,9 +1054,34 @@ func (d *discoverer) dimensions(t *Table) ([]Dim, []Join, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	// Join each table once: two joins to one table, like film to language
+	// for language_id and original_language_id, would make its columns
+	// ambiguous. A key named like the column it points to comes first,
+	// then the one filled in most often.
+	var keyCols []string
+	for _, fk := range fks {
+		keyCols = append(keyCols, fk.Cols[0])
+	}
+	filled, err := d.p.NonNull(d.ctx, t, keyCols)
+	if err != nil {
+		return nil, nil, err
+	}
+	sort.SliceStable(fks, func(i, j int) bool {
+		si, sj := sameCols(fks[i].Cols, fks[i].RefCols), sameCols(fks[j].Cols, fks[j].RefCols)
+		if si != sj {
+			return si
+		}
+		return filled[fks[i].Cols[0]] > filled[fks[j].Cols[0]]
+	})
+	joined := map[string]string{}
 	for _, fk := range fks {
 		target := d.cat.Table(fk.Ref)
 		if target == nil || target == t {
+			continue
+		}
+		if first, ok := joined[strings.ToLower(target.Name)]; ok {
+			d.res.Declined = append(d.res.Declined, Decline{What: "the join from " + t.Short() + " to " + target.Short() + " on " + strings.Join(fk.Cols, ", "),
+				Why: t.Short() + " already joins " + target.Short() + " on " + first + ", and a second join to the same table would make its columns ambiguous."})
 			continue
 		}
 		filter := ""
@@ -1086,9 +1126,23 @@ func (d *discoverer) dimensions(t *Table) ([]Dim, []Join, error) {
 		}
 		if added {
 			joins = append(joins, j)
+			joined[strings.ToLower(target.Name)] = strings.Join(fk.Cols, ", ")
 		}
 	}
 	return dims, joins, nil
+}
+
+// sameCols reports whether two column lists name the same columns.
+func sameCols(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if !strings.EqualFold(a[i], b[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 func boolTrue(c Column) string {

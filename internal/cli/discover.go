@@ -32,7 +32,9 @@ type found struct {
 	Result *discover.Result
 	// Kept are proposals left out because a measure a person wrote has the
 	// same name or definition.
-	Kept    []string
+	Kept []string
+	// Already are proposals discovery added to countermark.yaml before.
+	Already []string
 	Queries int // prober queries sent
 }
 
@@ -45,6 +47,7 @@ type discoverJSON struct {
 	Sentences []string            `json:"sentences"`
 	Declined  []discover.Decline  `json:"declined"`
 	Kept      []string            `json:"kept_yours"`
+	Already   []string            `json:"already_in_config"`
 	Written   []string            `json:"written"`
 }
 
@@ -161,8 +164,12 @@ func (a *App) discover(ctx context.Context, d *platform.Discovery) (*found, erro
 	f := &found{Result: res, Queries: prober.Queries}
 	var kept []discover.Proposal
 	for _, pr := range res.Proposals {
-		if mine := yours(d, pr); mine != "" {
-			f.Kept = append(f.Kept, mine)
+		if mine, graded := yours(d, pr); mine != "" {
+			if graded {
+				f.Already = append(f.Already, mine)
+			} else {
+				f.Kept = append(f.Kept, mine)
+			}
 			continue
 		}
 		kept = append(kept, pr)
@@ -172,18 +179,17 @@ func (a *App) discover(ctx context.Context, d *platform.Discovery) (*found, erro
 }
 
 // yours names the measure in countermark.yaml that covers a proposal: the
-// same name, or the same table, expression and filter.
-func yours(d *platform.Discovery, p discover.Proposal) string {
+// same name, or the same table, expression and filter. graded says it has a
+// grade, so discovery added it before, and a person didn't write it.
+func yours(d *platform.Discovery, p discover.Proposal) (name string, graded bool) {
 	norm := func(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
 	for _, m := range d.Measures {
-		if strings.EqualFold(m.Name, p.Name) {
-			return m.Name
-		}
-		if strings.EqualFold(lastName(m.Table), lastName(p.Table)) && norm(m.Expr) == norm(p.Expr) && norm(m.Filter) == norm(p.Filter) {
-			return m.Name
+		if strings.EqualFold(m.Name, p.Name) ||
+			(strings.EqualFold(lastName(m.Table), lastName(p.Table)) && norm(m.Expr) == norm(p.Expr) && norm(m.Filter) == norm(p.Filter)) {
+			return m.Name, m.Grade != ""
 		}
 	}
-	return ""
+	return "", false
 }
 
 func lastName(t string) string {
@@ -276,7 +282,7 @@ func (a *App) offer(ctx context.Context, path string, d *platform.Discovery, f *
 	}
 	if a.JSON {
 		j := discoverJSON{Schema: DiscoverSchema, Engine: d.Engine, Proposals: nonNilP(res.Proposals), Sentences: sentences,
-			Declined: nonNilD(res.Declined), Kept: nonNilS(f.Kept), Written: nonNilS(written),
+			Declined: nonNilD(res.Declined), Kept: nonNilS(f.Kept), Already: nonNilS(f.Already), Written: nonNilS(written),
 			Read: discoverRead{Tables: res.Tables, Views: res.Views, Routines: res.Routines, Queries: res.Queries, Parsed: res.Parsed,
 				Skipped: res.Skipped, Why: res.Why, Unread: nonNilS(res.Unread), Denied: nonNilS(res.Denied), Probes: f.Queries}}
 		enc := json.NewEncoder(a.Out)
@@ -337,6 +343,9 @@ func (a *App) showFound(f *found, sentences []string) {
 	}
 	for _, k := range f.Kept {
 		p.Line("%s Kept your measure %s, so discovery's version of it is left out.", m.Ok(), k)
+	}
+	if len(f.Already) > 0 {
+		p.Line("%s Already in countermark.yaml: %s.", m.Ok(), strings.Join(f.Already, ", "))
 	}
 	p.Blank()
 	if len(sentences) == 0 {

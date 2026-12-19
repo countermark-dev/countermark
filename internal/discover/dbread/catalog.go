@@ -75,7 +75,7 @@ func countMissing(ctx context.Context, run Exec, d Dialect, b *builder) {
 		} else {
 			inner += fmt.Sprintf(" LIMIT %d", RowCap+1)
 		}
-		r, err := run(ctx, "SELECT "+d.Count+" AS n FROM ("+inner+") c")
+		r, err := run(ctx, "SELECT "+d.Count+" AS countermark_n FROM ("+inner+") c")
 		if err != nil || len(r.Rows) != 1 {
 			b.cat.Denied = append(b.cat.Denied, t.Name)
 			t.Columns = nil

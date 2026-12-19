@@ -52,8 +52,8 @@
     }
   ],
   "parsed": 0,
-  "skipped": 2,
+  "skipped": 3,
   "skipped_why": {
-    "a query Countermark sent": 2
+    "a query Countermark sent": 3
   }
 }

@@ -87,9 +87,9 @@ func (p *Prober) NonNull(ctx context.Context, t *discover.Table, cols []string) 
 	if len(cols) == 0 {
 		return map[string]float64{}, nil
 	}
-	parts := []string{p.D.Count + " AS n"}
+	parts := []string{p.D.Count + " AS countermark_n"}
 	for i, c := range cols {
-		parts = append(parts, fmt.Sprintf("COUNT(%s) AS c%d", p.D.Ident(c), i))
+		parts = append(parts, fmt.Sprintf("COUNT(%s) AS countermark_c%d", p.D.Ident(c), i))
 	}
 	row, err := p.one(ctx, "SELECT "+strings.Join(parts, ", ")+" FROM "+p.D.Table(t.Name))
 	if err != nil {
@@ -106,8 +106,8 @@ func (p *Prober) NonNull(ctx context.Context, t *discover.Table, cols []string) 
 }
 
 func (p *Prober) distinct(ctx context.Context, t *discover.Table, expr, col string, limit int) (int64, error) {
-	inner := p.limit("SELECT DISTINCT "+expr+" AS d FROM "+p.D.Table(t.Name)+" WHERE "+p.D.Ident(col)+" IS NOT NULL", limit+1)
-	row, err := p.one(ctx, "SELECT "+p.D.Count+" AS n FROM ("+inner+") x")
+	inner := p.limit("SELECT DISTINCT "+expr+" AS countermark_d FROM "+p.D.Table(t.Name)+" WHERE "+p.D.Ident(col)+" IS NOT NULL", limit+1)
+	row, err := p.one(ctx, "SELECT "+p.D.Count+" AS countermark_n FROM ("+inner+") x")
 	if err != nil {
 		return 0, err
 	}
@@ -135,7 +135,7 @@ func (p *Prober) Unique(ctx context.Context, t *discover.Table, cols []string, f
 		where = " WHERE " + filter
 	}
 	inner := p.limit("SELECT "+c+" FROM "+p.D.Table(t.Name)+where+" GROUP BY "+c+" HAVING "+p.D.Count+" > 1", 1)
-	row, err := p.one(ctx, "SELECT "+p.D.Count+" AS n FROM ("+inner+") x")
+	row, err := p.one(ctx, "SELECT "+p.D.Count+" AS countermark_n FROM ("+inner+") x")
 	if err != nil {
 		return false, err
 	}
@@ -152,9 +152,9 @@ func (p *Prober) Included(ctx context.Context, child *discover.Table, cols []str
 		notNull = append(notNull, "c."+p.D.Ident(cols[i])+" IS NOT NULL")
 		match = append(match, "p."+p.D.Ident(pcols[i])+" = c."+p.D.Ident(cols[i]))
 	}
-	inner := p.limit("SELECT 1 AS m FROM "+p.D.Table(child.Name)+" c WHERE "+strings.Join(notNull, " AND ")+
+	inner := p.limit("SELECT 1 AS countermark_m FROM "+p.D.Table(child.Name)+" c WHERE "+strings.Join(notNull, " AND ")+
 		" AND NOT EXISTS (SELECT 1 FROM "+p.D.Table(parent.Name)+" p WHERE "+strings.Join(match, " AND ")+")", 1)
-	row, err := p.one(ctx, "SELECT "+p.D.Count+" AS n FROM ("+inner+") x")
+	row, err := p.one(ctx, "SELECT "+p.D.Count+" AS countermark_n FROM ("+inner+") x")
 	if err != nil {
 		return false, err
 	}
@@ -164,7 +164,7 @@ func (p *Prober) Included(ctx context.Context, child *discover.Table, cols []str
 // FirstPeriod reads the months and days where col is 1.
 func (p *Prober) FirstPeriod(ctx context.Context, t *discover.Table, date, col string) (int, int, int, int, error) {
 	m, d := p.D.Part("month", p.D.Ident(date)), p.D.Part("day", p.D.Ident(date))
-	row, err := p.one(ctx, fmt.Sprintf("SELECT MIN(%s) AS a, MAX(%s) AS b, MIN(%s) AS c, MAX(%s) AS d FROM %s WHERE %s = 1",
+	row, err := p.one(ctx, fmt.Sprintf("SELECT MIN(%s) AS countermark_a, MAX(%s) AS countermark_b, MIN(%s) AS countermark_c, MAX(%s) AS countermark_d FROM %s WHERE %s = 1",
 		m, m, d, d, p.D.Table(t.Name), p.D.Ident(col)))
 	if err != nil {
 		return 0, 0, 0, 0, err
