@@ -32,8 +32,9 @@ gh workflow run discovery-pagila.yml
 2. `countermark gen`.
 3. `countermark run` against `agent/`, a stand-in HTTP agent. It answers
    from the tests file the way the sample agent in `countermark demo` does:
-   most answers right, some by another definition the database supports,
-   some wrong, a few with no number. It never connects to the database.
+   most answers right, some wrong, a few with no number, and every other
+   question that has another definition answered by that definition. It
+   never connects to the database.
 4. `countermark verify` on the JSON report.
 
 Everything is uploaded as the `pagila-discovery` artifact: the discovery

@@ -4,8 +4,9 @@
 // testdata/pagila. It answers the questions in a tests file the way the
 // sample agent in `countermark demo` answers its own: most right, some by
 // another definition the database also supports, some wrong, and a few
-// with no number. Which answer each question gets depends only on its id,
-// so every run gives the same replies.
+// with no number. Every other question that has another definition gets
+// that definition's answer. Which answer the rest get depends only on
+// their id, so every run gives the same replies.
 //
 //	go run ./testdata/pagila/agent -tests tests/countermark.tests.yaml
 //
@@ -22,6 +23,7 @@ import (
 	"math"
 	"net/http"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -47,6 +49,15 @@ func main() {
 	if len(tests) == 0 {
 		log.Fatalf("%s has no tests: run countermark gen first", *path)
 	}
+	sort.Slice(tests, func(i, j int) bool { return tests[i].ID < tests[j].ID })
+	other := map[string]bool{}
+	n := 0
+	for _, t := range tests {
+		if _, ok := definition(t); ok {
+			other[t.ID] = n%2 == 0
+			n++
+		}
+	}
 	index := map[string]model.Test{}
 	for _, t := range tests {
 		for _, q := range append([]string{t.Question}, t.Phrasings...) {
@@ -68,7 +79,7 @@ func main() {
 		}
 		out := reply{Answer: "I couldn't find anything about that in the rental data."}
 		if t, ok := index[gen.NormQuestion(in.Question)]; ok {
-			out = answer(t)
+			out = answer(t, other[t.ID])
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(out)
@@ -78,12 +89,13 @@ func main() {
 	log.Fatal(srv.ListenAndServe())
 }
 
-// answer picks the reply for one test from its id.
-func answer(t model.Test) reply {
+// answer picks the reply for one test: by the other definition when
+// byOther is set, else from its id.
+func answer(t model.Test, byOther bool) reply {
 	h := fnv.New32a()
 	h.Write([]byte(t.ID))
 	n := h.Sum32() % 12
-	if alt, ok := definition(t); ok && n < 4 {
+	if alt, ok := definition(t); ok && byOther {
 		// Right by the other definition: the report calls this ambiguous.
 		return reply{Answer: "It was " + number(*alt.Value) + ".", SQL: alt.QueryText}
 	}
