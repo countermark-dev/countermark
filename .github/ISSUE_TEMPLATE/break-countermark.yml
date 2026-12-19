@@ -1,0 +1,73 @@
+name: Break Countermark
+description: A case where Countermark gave a wrong right answer, scored a reply wrongly, or broke a guarantee in TRUST.md
+labels: ["break-countermark", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. Every confirmed case becomes a numbered edge case in `testdata/edge-cases` and runs in CI from then on, with your name on it if you want.
+
+        **Before you post:** use made-up table names and values. Don't paste real data.
+  - type: dropdown
+    id: what
+    attributes:
+      label: What broke
+      options:
+        - Discovery proposed a wrong measure, filter or join
+        - Discovery missed a measure it had evidence for
+        - A right answer was wrong
+        - A reply was scored wrongly
+        - Countermark sent something other than a read
+        - countermark verify said "same" when something had changed
+        - Another guarantee in TRUST.md
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Database
+      options:
+        - Postgres
+        - SQL Server or Azure SQL
+        - BigQuery
+        - Files (CSV, Parquet, Excel)
+        - A semantic model or agent platform
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: tables
+    attributes:
+      label: The smallest tables that show it
+      description: CREATE TABLE statements and a few INSERT rows, or a short CSV. Keys and views too, if they matter.
+      render: sql
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Views, routines or queries involved
+      description: Any SQL Countermark read as evidence. Leave empty if it found the measure from the schema alone.
+      render: sql
+  - type: textarea
+    id: got
+    attributes:
+      label: What Countermark did
+      description: Paste the output of `countermark discover --json`, or the report rows for the questions involved.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: right
+    attributes:
+      label: What it should have done, and why
+      description: The right answer or measure, and the query that proves it.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: countermark version
+      placeholder: "0.3.0"
+    validations:
+      required: true

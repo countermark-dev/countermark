@@ -11,11 +11,12 @@
 | You want to... | Go to |
 | --- | --- |
 | Ask how to do something | [Discussions, Q&A](https://github.com/countermark-dev/countermark/discussions/categories/q-a) |
-| Report something broken | [Open a bug report](https://github.com/countermark-dev/countermark/issues/new?template=bug_report.md) |
-| Ask for a new platform or agent | [Platform request](https://github.com/countermark-dev/countermark/issues/new?template=platform_request.md) |
-| Suggest a question type | [Question type idea](https://github.com/countermark-dev/countermark/issues/new?template=question_idea.md) |
+| Report something broken | [Open a bug report](https://github.com/countermark-dev/countermark/issues/new?template=bug_report.yml) |
+| Ask for a new platform or agent | [Platform request](https://github.com/countermark-dev/countermark/issues/new?template=platform_request.yml) |
+| Suggest a feature or a question type | [Feature or question idea](https://github.com/countermark-dev/countermark/issues/new?template=feature_request.yml) |
+| Show Countermark got something wrong | [Break Countermark](https://github.com/countermark-dev/countermark/issues/new?template=break-countermark.yml) |
 | Report a security problem | security@countermark.sh (see [SECURITY.md](SECURITY.md)) |
-| Report a code of conduct problem | conduct@countermark.sh |
+| Report a code of conduct problem | hello@countermark.sh |
 | Anything else | hello@countermark.sh |
 
 ## When you ask, include
