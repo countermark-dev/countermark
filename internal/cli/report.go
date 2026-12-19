@@ -310,6 +310,9 @@ func (a *App) doctorCmd() *cobra.Command {
 				if conn.Doctor != nil {
 					checks = append(checks, conn.Doctor(a.withProgress(ctx))...)
 				}
+				if c, ok := discoveryCheck(ctx, conn, checks); ok {
+					checks = append(checks, c)
+				}
 			}
 			if a.JSON {
 				enc := json.NewEncoder(a.Out)

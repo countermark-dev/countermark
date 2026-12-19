@@ -38,7 +38,11 @@ func TestAgentQueryIntegration(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct{ Question string }
 		json.NewDecoder(r.Body).Decode(&body)
-		json.NewEncoder(w).Encode(replies[body.Question])
+		reply, ok := replies[body.Question]
+		if !ok {
+			reply = map[string]string{"answer": "I can help with sales questions."}
+		}
+		json.NewEncoder(w).Encode(reply)
 	}))
 	defer srv.Close()
 	os.WriteFile("countermark.yaml", []byte(`version: 1
@@ -50,6 +54,11 @@ engine:
     command: "`+filepath.ToSlash(duck)+`"
     tables: { orders: orders.csv }
 `), 0o644)
+	r := cm(t, "doctor")
+	if r.code != 0 || !strings.Contains(r.out, "What discovery can read") || !strings.Contains(r.out, "1 table,") {
+		t.Errorf("doctor doesn't say what discovery can read: %d\n%s%s", r.code, r.out, r.err)
+	}
+	t.Log(r.out)
 	if r := cm(t, "gen"); r.code != 0 {
 		t.Fatalf("gen: %d %s", r.code, r.err)
 	}

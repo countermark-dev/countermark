@@ -21,7 +21,7 @@ func TestOutputIsStable(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, f := range []string{"reference.json", "demo-full.json", "badge.svg", "install.sh", "install.ps1", "screens/07-result.color.txt", "readme-platforms.json"} {
+	for _, f := range []string{"reference.json", "demo-full.json", "badge.svg", "install.sh", "install.ps1", "screens/07-result.color.txt", "readme-platforms.json", "edge-cases.json"} {
 		x, err := os.ReadFile(filepath.Join(a, f))
 		if err != nil {
 			t.Fatal(err)

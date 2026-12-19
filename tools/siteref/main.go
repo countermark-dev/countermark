@@ -34,6 +34,7 @@ import (
 
 	"github.com/countermark-dev/countermark/internal/cli"
 	"github.com/countermark-dev/countermark/internal/config"
+	"github.com/countermark-dev/countermark/internal/discover/edgecases"
 	"github.com/countermark-dev/countermark/internal/report"
 	"github.com/countermark-dev/countermark/internal/score"
 	"github.com/countermark-dev/countermark/internal/telemetry"
@@ -106,6 +107,13 @@ func write(root, out string) error {
 		return err
 	}
 	if err := writeJSON(filepath.Join(out, "readme-platforms.json"), rows); err != nil {
+		return err
+	}
+	cases, err := edgecases.Load(filepath.Join(root, "testdata", "edge-cases"))
+	if err != nil {
+		return err
+	}
+	if err := writeJSON(filepath.Join(out, "edge-cases.json"), edgeCaseRows(cases)); err != nil {
 		return err
 	}
 	if err := demoRun(out); err != nil {
@@ -194,6 +202,35 @@ func exitCodes(path string) ([]exitCode, error) {
 	return out, nil
 }
 
+// edgeCase is one row of the /docs/edge-cases page.
+type edgeCase struct {
+	*edgecases.Case
+	// Databases lists the databases a discovery case runs on in CI.
+	Databases []string `json:"databases,omitempty"`
+	// Differs names the databases whose own rules change the right answer.
+	Differs []string `json:"differs_on,omitempty"`
+}
+
+func edgeCaseRows(cases []*edgecases.Case) []edgeCase {
+	out := make([]edgeCase, 0, len(cases))
+	for _, c := range cases {
+		row := edgeCase{Case: c}
+		if c.Kind == "discovery" {
+			row.Databases = []string{"Postgres 17", "SQL Server", "DuckDB"}
+		}
+		for db := range c.Expect.On {
+			name := map[string]string{"sqlserver": "SQL Server", "postgres": "Postgres 17", "duckdb": "DuckDB"}[db]
+			if name == "" {
+				name = db
+			}
+			row.Differs = append(row.Differs, name)
+		}
+		sort.Strings(row.Differs)
+		out = append(out, row)
+	}
+	return out
+}
+
 func causes() []cause {
 	examples := []score.Cause{
 		{Key: score.CauseWrongMeasure, Agent: "<measure the agent used>", Right: "<measure the question needs>"},
@@ -207,6 +244,8 @@ func causes() []cause {
 		{Key: score.CauseRounding},
 		{Key: score.CauseFlip, Agent: "<answers>", Right: "<runs>"},
 		{Key: score.CauseNoAccess},
+		{Key: score.CauseDefinition, Agent: "<definition the agent used>", Right: "<definition the evidence supports>"},
+		{Key: score.CauseMisreported, Agent: "<number in the reply>", Right: "<number its query gives>"},
 		{Key: score.CauseUnknown},
 	}
 	var out []cause
