@@ -76,7 +76,7 @@ func TestReadmePlatforms(t *testing.T) {
 	for _, r := range rows {
 		ids = append(ids, r.ID)
 	}
-	if got := strings.Join(ids, ","); got != "fabric,databricks,foundry,snowflake,cortex-agents,http,mcp,dbt,sqlserver,postgres,files" {
+	if got := strings.Join(ids, ","); got != "fabric,databricks,foundry,snowflake,cortex-agents,http,mcp,dbt,sqlserver,postgres,bigquery,files" {
 		t.Errorf("rows: %s", got)
 	}
 	for _, r := range rows {

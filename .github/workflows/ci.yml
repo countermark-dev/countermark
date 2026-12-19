@@ -145,6 +145,7 @@ jobs:
       COUNTERMARK_TEST_SQLSERVER_PASSWORD: Cm-${{ github.run_id }}-Test!
       COUNTERMARK_TEST_POSTGRES: 127.0.0.1:5432
       COUNTERMARK_TEST_POSTGRES_PASSWORD: Cm-${{ github.run_id }}-Test!
+      COUNTERMARK_TEST_BIGQUERY: http://127.0.0.1:9050
       COUNTERMARK_TEST_DUCKDB: ${{ github.workspace }}/../duckdb/duckdb
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -164,6 +165,9 @@ jobs:
           curl -fsSLo duckdb.tar.gz "https://github.com/duckdb/duckdb/releases/download/${DUCKDB_VERSION}/duckdb-cli-linux-amd64.tar.gz"
           echo "${DUCKDB_SHA256}  duckdb.tar.gz" | sha256sum -c -
           tar xzf duckdb.tar.gz && ./duckdb -version
+
+      - name: BigQuery emulator
+        run: docker run -d --name bigquery -p 9050:9050 ghcr.io/goccy/bigquery-emulator:latest --project=test --dataset=sales
 
       - name: Integration tests
         run: go test -count=1 -v -run 'Integration' ./internal/platform/
