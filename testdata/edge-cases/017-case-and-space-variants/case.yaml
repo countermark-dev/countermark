@@ -1,0 +1,39 @@
+# Edge case 17. Docs: https://countermark.sh/docs/edge-cases
+id: 17
+slug: case-and-space-variants
+title: Case and whitespace variants of dimension values
+description: Region holds 'North', 'north ' and 'NORTH' for the same place.
+trap: '"Revenue in the North" has three possible right answers, depending on which spelling the agent filters on.'
+must: Decline the column as a dimension and say why, so no question depends on it.
+kind: discovery
+tables:
+- name: shop.orders
+  columns:
+  - name: id
+    type: int
+  - name: order_date
+    type: date
+  - name: region
+    type: text
+  - name: channel
+    type: text
+  - name: status
+    type: text
+  - name: amount
+    type: decimal
+  generate:
+    count: 240
+    values:
+      id: seq
+      order_date: days 2024-01-01 3
+      region: cycle North|north |NORTH|South|West
+      channel: mod 2 Online|Retail
+      status: cycle paid|paid|paid|cancelled
+      amount: cycle 10|20.5|30|45.25|12
+  pk:
+  - id
+expect:
+  declined:
+  - capitals or spaces
+  no_dimension:
+  - region

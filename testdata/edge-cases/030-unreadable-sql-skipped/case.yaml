@@ -1,0 +1,47 @@
+# Edge case 30. Docs: https://countermark.sh/docs/edge-cases
+id: 30
+slug: unreadable-sql-skipped
+title: SQL it can't read with certainty
+description: Views use WITH, UNION and window functions.
+trap: Half-reading such SQL could turn a running total or a union into a wrong definition.
+must: Skip each statement, count it, and give the reason. Never guess at what it means.
+kind: discovery
+tables:
+- name: shop.orders
+  columns:
+  - name: id
+    type: int
+  - name: order_date
+    type: date
+  - name: region
+    type: text
+  - name: channel
+    type: text
+  - name: status
+    type: text
+  - name: amount
+    type: decimal
+  generate:
+    count: 240
+    values:
+      id: seq
+      order_date: days 2024-01-01 3
+      region: cycle North|South|East|West
+      channel: mod 2 Online|Retail
+      status: cycle paid|paid|paid|cancelled
+      amount: cycle 10|20.5|30|45.25|12
+  pk:
+  - id
+views:
+- name: shop.v_cte
+  sql: WITH x AS (SELECT amount FROM shop.orders) SELECT SUM(amount) FROM x
+- name: shop.v_union
+  sql: SELECT SUM(amount) FROM shop.orders UNION ALL SELECT 0 FROM shop.orders
+- name: shop.v_running
+  sql: SELECT SUM(amount) OVER (ORDER BY order_date) FROM shop.orders
+expect:
+  skipped: 3
+  main:
+  - table: shop.orders
+    expr: SUM(amount)
+    grade: C

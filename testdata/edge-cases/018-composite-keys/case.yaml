@@ -1,0 +1,81 @@
+# Edge case 18. Docs: https://countermark.sh/docs/edge-cases
+id: 18
+slug: composite-keys
+title: Composite keys
+description: Stores are identified by a country code and a store number together.
+trap: Joining on one of the two columns would match several stores and repeat rows.
+must: Join on both columns, after checking the pair is unique, and offer the store's columns as dimensions.
+kind: discovery
+tables:
+- name: shop.orders
+  columns:
+  - name: id
+    type: int
+  - name: order_date
+    type: date
+  - name: region
+    type: text
+  - name: channel
+    type: text
+  - name: status
+    type: text
+  - name: amount
+    type: decimal
+  - name: country
+    type: text
+  - name: store_no
+    type: int
+  generate:
+    count: 240
+    values:
+      id: seq
+      order_date: days 2024-01-01 3
+      region: cycle North|South|East|West
+      channel: mod 2 Online|Retail
+      status: cycle paid|paid|paid|cancelled
+      amount: cycle 10|20.5|30|45.25|12
+      country: cycle NG|GH
+      store_no: mod 2 1|2|3
+  pk:
+  - id
+  fks:
+  - cols:
+    - country
+    - store_no
+    ref: shop.stores
+    ref_cols:
+    - country
+    - store_no
+- name: shop.stores
+  pk:
+  - country
+  - store_no
+  columns:
+  - name: country
+    type: text
+  - name: store_no
+    type: int
+  - name: format
+    type: text
+  rows:
+  - - NG
+    - 1
+    - Mall
+  - - NG
+    - 2
+    - High street
+  - - NG
+    - 3
+    - Mall
+  - - GH
+    - 1
+    - Kiosk
+  - - GH
+    - 2
+    - Mall
+  - - GH
+    - 3
+    - High street
+expect:
+  dimensions:
+  - stores.format

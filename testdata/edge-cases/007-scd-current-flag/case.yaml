@@ -1,0 +1,65 @@
+# Edge case 7. Docs: https://countermark.sh/docs/edge-cases
+id: 7
+slug: scd-current-flag
+title: Slowly changing dimensions with a current flag
+description: Customers keep a row per version, with is_current = 1 on the latest one.
+trap: Joining orders to every version of a customer counts each order once per version.
+must: Join only to the current version, after checking customer_id is unique where is_current = 1, and offer the customer's columns as dimensions.
+kind: discovery
+tables:
+- name: shop.orders
+  columns:
+  - name: id
+    type: int
+  - name: order_date
+    type: date
+  - name: region
+    type: text
+  - name: channel
+    type: text
+  - name: status
+    type: text
+  - name: amount
+    type: decimal
+  - name: customer_id
+    type: int
+  generate:
+    count: 240
+    values:
+      id: seq
+      order_date: days 2024-01-01 3
+      region: cycle North|South|East|West
+      channel: mod 2 Online|Retail
+      status: cycle paid|paid|paid|cancelled
+      amount: cycle 10|20.5|30|45.25|12
+      customer_id: cycle 1|2|3|4|5|6|7|8|9|10
+  pk:
+  - id
+  fks:
+  - cols:
+    - customer_id
+    ref: shop.customers
+    ref_cols:
+    - customer_id
+- name: shop.customers
+  pk:
+  - version_id
+  columns:
+  - name: version_id
+    type: int
+  - name: customer_id
+    type: int
+  - name: segment
+    type: text
+  - name: is_current
+    type: int
+  generate:
+    count: 20
+    values:
+      version_id: seq
+      customer_id: cycle 1|2|3|4|5|6|7|8|9|10
+      segment: mod 10 Consumer|Business
+      is_current: mod 10 0|1
+expect:
+  dimensions:
+  - customers.segment

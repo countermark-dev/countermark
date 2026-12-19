@@ -1,0 +1,62 @@
+{
+  "proposals": [
+    {
+      "sentence": "Number of orders: the number of rows in orders. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "number_of_orders",
+      "table": "shop.orders",
+      "expr": "COUNT(*)",
+      "date_column": "order_date",
+      "dimensions": [
+        {
+          "name": "region",
+          "column": "region",
+          "table": "shop.orders"
+        },
+        {
+          "name": "channel",
+          "column": "channel",
+          "table": "shop.orders"
+        },
+        {
+          "name": "status",
+          "column": "status",
+          "table": "shop.orders"
+        }
+      ],
+      "grade": "C"
+    },
+    {
+      "sentence": "Amount: the sum of amount on orders. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "amount",
+      "table": "shop.orders",
+      "expr": "SUM(amount)",
+      "date_column": "order_date",
+      "dimensions": [
+        {
+          "name": "region",
+          "column": "region",
+          "table": "shop.orders"
+        },
+        {
+          "name": "channel",
+          "column": "channel",
+          "table": "shop.orders"
+        },
+        {
+          "name": "status",
+          "column": "status",
+          "table": "shop.orders"
+        }
+      ],
+      "grade": "C"
+    }
+  ],
+  "declined": [
+    {
+      "what": "the join from orders to customers",
+      "why": "customers has more than one row for some customer_id, so joining would count orders rows more than once."
+    }
+  ],
+  "parsed": 0,
+  "skipped": 0
+}

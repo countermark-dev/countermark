@@ -1,0 +1,109 @@
+{
+  "proposals": [
+    {
+      "sentence": "Orders number of orders: the number of rows in orders. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "orders_number_of_orders",
+      "table": "archive.orders",
+      "expr": "COUNT(*)",
+      "date_column": "order_date",
+      "dimensions": [
+        {
+          "name": "region",
+          "column": "region",
+          "table": "archive.orders"
+        },
+        {
+          "name": "channel",
+          "column": "channel",
+          "table": "archive.orders"
+        },
+        {
+          "name": "status",
+          "column": "status",
+          "table": "archive.orders"
+        }
+      ],
+      "grade": "C"
+    },
+    {
+      "sentence": "Orders amount: the sum of amount on orders. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "orders_amount",
+      "table": "archive.orders",
+      "expr": "SUM(amount)",
+      "date_column": "order_date",
+      "dimensions": [
+        {
+          "name": "region",
+          "column": "region",
+          "table": "archive.orders"
+        },
+        {
+          "name": "channel",
+          "column": "channel",
+          "table": "archive.orders"
+        },
+        {
+          "name": "status",
+          "column": "status",
+          "table": "archive.orders"
+        }
+      ],
+      "grade": "C"
+    },
+    {
+      "sentence": "Orders number of orders 2: the number of rows in orders. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "orders_number_of_orders_2",
+      "table": "sales.orders",
+      "expr": "COUNT(*)",
+      "date_column": "order_date",
+      "dimensions": [
+        {
+          "name": "region",
+          "column": "region",
+          "table": "sales.orders"
+        },
+        {
+          "name": "channel",
+          "column": "channel",
+          "table": "sales.orders"
+        },
+        {
+          "name": "status",
+          "column": "status",
+          "table": "sales.orders"
+        }
+      ],
+      "grade": "C"
+    },
+    {
+      "sentence": "Orders amount 2: the sum of amount on orders. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "orders_amount_2",
+      "table": "sales.orders",
+      "expr": "SUM(amount)",
+      "date_column": "order_date",
+      "dimensions": [
+        {
+          "name": "region",
+          "column": "region",
+          "table": "sales.orders"
+        },
+        {
+          "name": "channel",
+          "column": "channel",
+          "table": "sales.orders"
+        },
+        {
+          "name": "status",
+          "column": "status",
+          "table": "sales.orders"
+        }
+      ],
+      "grade": "C"
+    }
+  ],
+  "parsed": 0,
+  "skipped": 1,
+  "skipped_why": {
+    "a query on a table not in the catalog, or a name in two schemas": 1
+  }
+}

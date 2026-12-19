@@ -47,7 +47,7 @@ type SettingError struct{ What, Fix string }
 
 func (e *SettingError) Error() string { return e.What }
 
-var nameRE = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_ ]*$`)
+var nameRE = regexp.MustCompile(`^\pL[\pL\pN_ ]*$`)
 
 // ParseMeasures reads engine.<engine>.measures. raw is what YAML gave: a
 // list of maps. Nil or missing gives no measures.

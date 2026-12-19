@@ -1,0 +1,42 @@
+# Edge case 3. Docs: https://countermark.sh/docs/edge-cases
+id: 3
+slug: nulls
+title: Nulls in measures and dimensions
+description: Some orders have no amount, and some have no region.
+trap: A sum that treated a missing amount as zero, or a count that skipped rows with no amount, would give a different number from the database's own.
+must: 'Use the database''s own rules: SUM skips missing amounts, COUNT(*) counts every row, and a dimension with some empty values is still offered. Questions never ask about the empty value.'
+kind: discovery
+tables:
+- name: shop.orders
+  columns:
+  - name: id
+    type: int
+  - name: order_date
+    type: date
+  - name: region
+    type: text
+  - name: channel
+    type: text
+  - name: status
+    type: text
+  - name: amount
+    type: decimal
+  generate:
+    count: 240
+    values:
+      id: seq
+      order_date: days 2024-01-01 3
+      region: cycle North|South|null|West
+      channel: mod 2 Online|Retail
+      status: cycle paid|paid|paid|cancelled
+      amount: cycle 10|null|30|45.25|null
+  pk:
+  - id
+expect:
+  main:
+  - table: shop.orders
+    expr: SUM(amount)
+  - table: shop.orders
+    expr: COUNT(*)
+  dimensions:
+  - region

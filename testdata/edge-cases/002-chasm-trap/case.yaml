@@ -1,0 +1,87 @@
+# Edge case 2. Docs: https://countermark.sh/docs/edge-cases
+id: 2
+slug: chasm-trap
+title: 'Chasm traps: two facts through one dimension'
+description: A view joins sales and returns through the products they share.
+trap: Every sale is paired with every return of the same product, so both totals come out multiplied.
+must: Skip the view, because the second join can repeat rows, and count it as skipped.
+kind: discovery
+tables:
+- name: shop.products
+  pk:
+  - id
+  columns:
+  - name: id
+    type: int
+  - name: category
+    type: text
+  generate:
+    count: 6
+    values:
+      id: seq
+      category: cycle Bikes|Helmets|Locks
+- name: shop.sales
+  pk:
+  - id
+  fks:
+  - cols:
+    - product_id
+    ref: shop.products
+    ref_cols:
+    - id
+  columns:
+  - name: id
+    type: int
+  - name: sale_date
+    type: date
+  - name: product_id
+    type: int
+  - name: amount
+    type: decimal
+  generate:
+    count: 300
+    values:
+      id: seq
+      sale_date: days 2024-01-01 2
+      product_id: cycle 1|2|3|4|5|6
+      amount: cycle 100|250|80
+- name: shop.returns
+  pk:
+  - id
+  fks:
+  - cols:
+    - product_id
+    ref: shop.products
+    ref_cols:
+    - id
+  columns:
+  - name: id
+    type: int
+  - name: return_date
+    type: date
+  - name: product_id
+    type: int
+  - name: refund
+    type: decimal
+  generate:
+    count: 60
+    values:
+      id: seq
+      return_date: days 2024-01-05 9
+      product_id: cycle 1|2|3|4|5|6
+      refund: cycle 100|80
+views:
+- name: shop.v_net
+  sql: SELECT SUM(s.amount) AS sold, SUM(r.refund) AS refunded FROM shop.sales s JOIN shop.products p ON s.product_id = p.id JOIN shop.returns r ON r.product_id = p.id
+expect:
+  main:
+  - table: shop.sales
+    expr: SUM(amount)
+    grade: C
+  - table: shop.returns
+    expr: SUM(refund)
+    grade: C
+  not_main:
+  - name: sold
+  - name: refunded
+  skipped: 1

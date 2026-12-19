@@ -1,0 +1,62 @@
+{
+  "proposals": [
+    {
+      "sentence": "Number of orders: the number of rows in orders. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "number_of_orders",
+      "table": "shop.orders",
+      "expr": "COUNT(*)",
+      "date_column": "order_date",
+      "dimensions": [
+        {
+          "name": "region",
+          "column": "region",
+          "table": "shop.orders"
+        },
+        {
+          "name": "channel",
+          "column": "channel",
+          "table": "shop.orders"
+        },
+        {
+          "name": "status",
+          "column": "status",
+          "table": "shop.orders"
+        }
+      ],
+      "grade": "C"
+    },
+    {
+      "sentence": "Amount: the sum of amount on orders. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "amount",
+      "table": "shop.orders",
+      "expr": "SUM(amount)",
+      "date_column": "order_date",
+      "dimensions": [
+        {
+          "name": "region",
+          "column": "region",
+          "table": "shop.orders"
+        },
+        {
+          "name": "channel",
+          "column": "channel",
+          "table": "shop.orders"
+        },
+        {
+          "name": "status",
+          "column": "status",
+          "table": "shop.orders"
+        }
+      ],
+      "grade": "C"
+    }
+  ],
+  "declined": [
+    {
+      "what": "the fiscal calendar in dim_date",
+      "why": "Its fiscal periods don't start on the 1st of the same month each year, as in a 4-4-5 or 53-week calendar. Countermark asks about calendar years only."
+    }
+  ],
+  "parsed": 0,
+  "skipped": 0
+}

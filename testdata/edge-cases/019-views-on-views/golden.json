@@ -1,0 +1,115 @@
+{
+  "proposals": [
+    {
+      "sentence": "Number of orders: the number of rows in orders. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "number_of_orders",
+      "table": "shop.orders",
+      "expr": "COUNT(*)",
+      "date_column": "order_date",
+      "dimensions": [
+        {
+          "name": "region",
+          "column": "region",
+          "table": "shop.orders"
+        },
+        {
+          "name": "channel",
+          "column": "channel",
+          "table": "shop.orders"
+        },
+        {
+          "name": "status",
+          "column": "status",
+          "table": "shop.orders"
+        }
+      ],
+      "grade": "C"
+    },
+    {
+      "sentence": "Amount: the sum of amount on orders. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "amount",
+      "table": "shop.orders",
+      "expr": "SUM(amount)",
+      "date_column": "order_date",
+      "dimensions": [
+        {
+          "name": "region",
+          "column": "region",
+          "table": "shop.orders"
+        },
+        {
+          "name": "channel",
+          "column": "channel",
+          "table": "shop.orders"
+        },
+        {
+          "name": "status",
+          "column": "status",
+          "table": "shop.orders"
+        }
+      ],
+      "grade": "C"
+    },
+    {
+      "sentence": "Number of v valid orders: the number of rows in v_valid_orders. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "number_of_v_valid_orders",
+      "table": "shop.v_valid_orders",
+      "expr": "COUNT(*)",
+      "date_column": "order_date",
+      "dimensions": [
+        {
+          "name": "region",
+          "column": "region",
+          "table": "shop.v_valid_orders"
+        },
+        {
+          "name": "channel",
+          "column": "channel",
+          "table": "shop.v_valid_orders"
+        },
+        {
+          "name": "status",
+          "column": "status",
+          "table": "shop.v_valid_orders"
+        }
+      ],
+      "grade": "C"
+    },
+    {
+      "sentence": "Revenue: the sum of amount on v_valid_orders. Found in the view shop.v_revenue.",
+      "name": "revenue",
+      "table": "shop.v_valid_orders",
+      "expr": "SUM(amount)",
+      "date_column": "order_date",
+      "dimensions": [
+        {
+          "name": "region",
+          "column": "region",
+          "table": "shop.v_valid_orders"
+        },
+        {
+          "name": "channel",
+          "column": "channel",
+          "table": "shop.v_valid_orders"
+        },
+        {
+          "name": "status",
+          "column": "status",
+          "table": "shop.v_valid_orders"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "view",
+          "name": "shop.v_revenue"
+        }
+      ],
+      "grade": "B"
+    }
+  ],
+  "parsed": 1,
+  "skipped": 1,
+  "skipped_why": {
+    "a query with no aggregate Countermark can use": 1
+  }
+}

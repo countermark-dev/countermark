@@ -1,0 +1,13 @@
+# Edge case 10. Docs: https://countermark.sh/docs/edge-cases
+id: 10
+slug: partial-periods
+title: Partial current periods
+description: The data runs to the middle of the current year, quarter and month.
+trap: A question about this year so far would have a right answer that changes every day, and an agent can't know which day it was asked.
+must: Ask only about years with data in every month, and take "last quarter" and "last month" to mean the last full ones.
+kind: period
+period:
+  first: '2024-01-01'
+  last: '2026-06-15'
+  now: '2026-06-16'
+  check: partial

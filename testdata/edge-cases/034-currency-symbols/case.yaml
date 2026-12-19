@@ -1,0 +1,24 @@
+# Edge case 34. Docs: https://countermark.sh/docs/edge-cases
+id: 34
+slug: currency-symbols
+title: Currency symbols and codes
+description: Agents write "€1,234.50", "USD 1,234.5" or "₦1,234.50".
+trap: The symbol, the code and the thousands separator get in the way of the number.
+must: Read the number past the symbol or code and the separators.
+kind: answer
+answers:
+- question: What was revenue in March 2025?
+  unit: currency
+  expected: 1234.5
+  reply: Revenue was €1,234.50.
+  verdict: pass
+- question: What was revenue in March 2025?
+  unit: currency
+  expected: 1234.5
+  reply: USD 1,234.5
+  verdict: pass
+- question: What was revenue in March 2025?
+  unit: currency
+  expected: 1234.5
+  reply: ₦1,234.50
+  verdict: pass

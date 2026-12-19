@@ -1,0 +1,70 @@
+# Edge case 19. Docs: https://countermark.sh/docs/edge-cases
+id: 19
+slug: views-on-views
+title: Views built on views
+description: One view leaves out cancelled orders. A second view adds up amounts from the first.
+trap: Reading only the outer view, the filter is out of sight, and the definition looks unfiltered.
+must: Propose the measure on the inner view the outer one reads, so the inner filter stays in force, with the outer view as its evidence.
+kind: discovery
+tables:
+- name: shop.orders
+  columns:
+  - &id001
+    name: id
+    type: int
+  - &id002
+    name: order_date
+    type: date
+  - &id003
+    name: region
+    type: text
+  - &id004
+    name: channel
+    type: text
+  - &id005
+    name: status
+    type: text
+  - &id006
+    name: amount
+    type: decimal
+  generate:
+    count: 240
+    values:
+      id: seq
+      order_date: days 2024-01-01 3
+      region: cycle North|South|East|West
+      channel: mod 2 Online|Retail
+      status: cycle paid|paid|paid|cancelled
+      amount: cycle 10|20.5|30|45.25|12
+  pk:
+  - id
+- name: shop.v_valid_orders
+  view: true
+  columns:
+  - *id001
+  - *id002
+  - *id003
+  - *id004
+  - *id005
+  - *id006
+  generate:
+    count: 180
+    values:
+      id: seq
+      order_date: days 2024-01-01 4
+      region: cycle North|South|East|West
+      channel: mod 2 Online|Retail
+      status: cycle paid
+      amount: cycle 10|20.5|30|45.25|12
+views:
+- name: shop.v_valid_orders
+  sql: SELECT id, order_date, region, channel, status, amount FROM shop.orders WHERE status <> 'cancelled'
+- name: shop.v_revenue
+  sql: SELECT SUM(amount) AS revenue FROM shop.v_valid_orders
+expect:
+  main:
+  - name: revenue
+    table: shop.v_valid_orders
+    expr: SUM(amount)
+    grade: B
+  skipped: 1

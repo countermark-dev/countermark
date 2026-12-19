@@ -1,0 +1,19 @@
+# Edge case 36. Docs: https://countermark.sh/docs/edge-cases
+id: 36
+slug: several-numbers
+title: Several numbers in one reply
+description: An agent answers with the year asked about, the year before, and the change.
+trap: Picking the first number, or the year, would score the wrong one.
+must: Leave out numbers that are in the question, like the year, and prefer a number with the right kind of unit. When it still can't tell, mark the answer unclear, not right or wrong.
+kind: answer
+answers:
+- question: What was revenue in 2025?
+  unit: currency
+  expected: 5400
+  reply: In 2025 revenue was $5,400.
+  verdict: pass
+- question: How many orders were there in 2025?
+  unit: count
+  expected: 310
+  reply: There were 310 orders in 2025, up 12% from 2024.
+  verdict: pass

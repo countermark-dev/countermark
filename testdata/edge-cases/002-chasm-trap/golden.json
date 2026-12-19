@@ -1,0 +1,113 @@
+{
+  "proposals": [
+    {
+      "sentence": "Number of returns: the number of rows in returns. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "number_of_returns",
+      "table": "shop.returns",
+      "expr": "COUNT(*)",
+      "date_column": "return_date",
+      "dimensions": [
+        {
+          "name": "products.category",
+          "column": "category",
+          "table": "shop.products"
+        }
+      ],
+      "joins": [
+        {
+          "table": "shop.products",
+          "on": [
+            [
+              "product_id",
+              "id"
+            ]
+          ]
+        }
+      ],
+      "grade": "C"
+    },
+    {
+      "sentence": "Refund: the sum of refund on returns. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "refund",
+      "table": "shop.returns",
+      "expr": "SUM(refund)",
+      "date_column": "return_date",
+      "dimensions": [
+        {
+          "name": "products.category",
+          "column": "category",
+          "table": "shop.products"
+        }
+      ],
+      "joins": [
+        {
+          "table": "shop.products",
+          "on": [
+            [
+              "product_id",
+              "id"
+            ]
+          ]
+        }
+      ],
+      "grade": "C"
+    },
+    {
+      "sentence": "Number of sales: the number of rows in sales. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "number_of_sales",
+      "table": "shop.sales",
+      "expr": "COUNT(*)",
+      "date_column": "sale_date",
+      "dimensions": [
+        {
+          "name": "products.category",
+          "column": "category",
+          "table": "shop.products"
+        }
+      ],
+      "joins": [
+        {
+          "table": "shop.products",
+          "on": [
+            [
+              "product_id",
+              "id"
+            ]
+          ]
+        }
+      ],
+      "grade": "C"
+    },
+    {
+      "sentence": "Amount: the sum of amount on sales. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "amount",
+      "table": "shop.sales",
+      "expr": "SUM(amount)",
+      "date_column": "sale_date",
+      "dimensions": [
+        {
+          "name": "products.category",
+          "column": "category",
+          "table": "shop.products"
+        }
+      ],
+      "joins": [
+        {
+          "table": "shop.products",
+          "on": [
+            [
+              "product_id",
+              "id"
+            ]
+          ]
+        }
+      ],
+      "grade": "C"
+    }
+  ],
+  "parsed": 0,
+  "skipped": 1,
+  "skipped_why": {
+    "a join that may repeat rows": 1
+  }
+}

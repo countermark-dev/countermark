@@ -1,0 +1,56 @@
+# Edge case 27. Docs: https://countermark.sh/docs/edge-cases
+id: 27
+slug: inferred-key
+title: A missing foreign key, found by name and checked
+description: orders.customer_id has no declared foreign key, but every value is a customers.id.
+trap: Without the key, customer columns can't be offered. Guessing a key from the name alone could join the wrong table.
+must: Take the key only when the name matches and every value is found in the target, and the target's key is unique. Mark it as found, not declared.
+kind: discovery
+tables:
+- name: shop.orders
+  columns:
+  - name: id
+    type: int
+  - name: order_date
+    type: date
+  - name: region
+    type: text
+  - name: channel
+    type: text
+  - name: status
+    type: text
+  - name: amount
+    type: decimal
+  - name: customer_id
+    type: int
+  generate:
+    count: 240
+    values:
+      id: seq
+      order_date: days 2024-01-01 3
+      region: cycle North|South|East|West
+      channel: mod 2 Online|Retail
+      status: cycle paid|paid|paid|cancelled
+      amount: cycle 10|20.5|30|45.25|12
+      customer_id: cycle 1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17|18|19|20|21|22|23|24|25|26|27|28|29|30
+  pk:
+  - id
+- name: shop.customers
+  pk:
+  - id
+  columns:
+  - name: id
+    type: int
+  - name: segment
+    type: text
+  - name: country
+    type: text
+  generate:
+    count: 30
+    values:
+      id: seq
+      segment: cycle Consumer|Business|Public
+      country: cycle NG|GH|KE|ZA|EG
+expect:
+  dimensions:
+  - customers.segment

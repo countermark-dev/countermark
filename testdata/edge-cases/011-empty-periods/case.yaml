@@ -1,0 +1,13 @@
+# Edge case 11. Docs: https://countermark.sh/docs/edge-cases
+id: 11
+slug: empty-periods
+title: Empty periods
+description: A month in the middle of the data has no orders at all.
+trap: SUM over no rows is NULL, not 0. Treating it as 0 would make up an answer.
+must: Drop the question, and count and show it as dropped, because the query returned nothing. A COUNT, which is 0 over no rows, keeps its answer.
+kind: period
+period:
+  first: '2024-01-01'
+  last: '2025-12-31'
+  now: '2026-01-10'
+  check: empty

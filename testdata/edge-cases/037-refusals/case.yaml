@@ -1,0 +1,19 @@
+# Edge case 37. Docs: https://countermark.sh/docs/edge-cases
+id: 37
+slug: refusals
+title: Refusals
+description: The agent says it can't answer, or has no access to the data.
+trap: A refusal has no number, and treating it as a wrong number would blame the wrong thing.
+must: Never pass a refusal. A reply that says it has no access is an error, counted apart, because the agent couldn't reach the data. A reply with no number is unclear, which counts against the score like a wrong answer.
+kind: answer
+answers:
+- question: What was revenue in 2025?
+  unit: currency
+  expected: 5400
+  reply: I'm sorry, I don't have access to that data.
+  verdict: error
+- question: What was revenue in 2025?
+  unit: currency
+  expected: 5400
+  reply: I can't answer that.
+  verdict: unclear
