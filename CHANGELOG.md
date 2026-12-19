@@ -36,6 +36,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Fixed
 
 - A long reply made of numbers and separators took time in the square of its length.
+- With less than a full year of data, `gen` asked only about last month and last quarter. It now asks about each month the data covers from its first day to its last.
 
 ## [0.2.18] - 2026-12-19
 

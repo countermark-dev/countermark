@@ -141,13 +141,50 @@ func candidates(cat *model.Catalog, kind string, opt model.GenOptions) []candida
 		}
 		return period{long: "in " + y, short: y, bare: "in " + y}
 	}
+	// The periods to ask about: every full year, or with less than a year
+	// of data, every full month.
+	type slot struct {
+		p    period
+		f    map[string]string
+		year string // set for a year
+	}
+	var slots []slot
+	for _, y := range years {
+		slots = append(slots, slot{p: yearPeriod(y), f: map[string]string{yearRef: y}, year: y})
+	}
+	if len(slots) == 0 {
+		for _, start := range fullMonths(cal) {
+			f, ok := periodFilters(cal, PeriodMonth, start)
+			if !ok {
+				break
+			}
+			label := PeriodLabel(PeriodMonth, start)
+			slots = append(slots, slot{p: period{long: "in " + label, short: label, bare: "in " + label}, f: f})
+		}
+	}
+	with := func(s slot, extra map[string]string) map[string]string {
+		f := map[string]string{}
+		for k, v := range s.f {
+			f[k] = v
+		}
+		for k, v := range extra {
+			f[k] = v
+		}
+		return f
+	}
+	alts := func(s slot, q model.Query) []model.Alternate {
+		if s.year == "" {
+			return nil
+		}
+		return yearAlternate(cal, q, s.year)
+	}
 	var out []candidate
 	switch kind {
 	case KindSingle:
 		for _, m := range cat.Measures {
-			for _, y := range years {
-				q := model.Query{Measure: m.Name, Filters: map[string]string{yearRef: y}}
-				out = append(out, candidate{kind: kind, measure: m, period: yearPeriod(y), query: q, alts: yearAlternate(cal, q, y)})
+			for _, s := range slots {
+				q := model.Query{Measure: m.Name, Filters: with(s, nil)}
+				out = append(out, candidate{kind: kind, measure: m, period: s.p, query: q, alts: alts(s, q)})
 			}
 		}
 	case KindFiltered:
@@ -162,11 +199,11 @@ func candidates(cat *model.Catalog, kind string, opt model.GenOptions) []candida
 					if yes, ok := twoValues(vals); ok {
 						f = twoValueFilter(d, yes, v)
 					}
-					for _, y := range years {
-						q := model.Query{Measure: m.Name, Filters: map[string]string{d.Ref(): v, yearRef: y}}
+					for _, s := range slots {
+						q := model.Query{Measure: m.Name, Filters: with(s, map[string]string{d.Ref(): v})}
 						ff := f
-						out = append(out, candidate{kind: kind, measure: m, period: yearPeriod(y),
-							filter: &ff, query: q, alts: yearAlternate(cal, q, y)})
+						out = append(out, candidate{kind: kind, measure: m, period: s.p,
+							filter: &ff, query: q, alts: alts(s, q)})
 					}
 				}
 			}
@@ -188,9 +225,9 @@ func candidates(cat *model.Catalog, kind string, opt model.GenOptions) []candida
 				if len(opt.Values[d.Ref()]) < 4 || doublesPlace(m, d) {
 					continue
 				}
-				for _, y := range years {
-					out = append(out, candidate{kind: kind, measure: m, period: yearPeriod(y), top: 3, dimPl: plural(d),
-						query: model.Query{Measure: m.Name, Filters: map[string]string{yearRef: y}, Top: &model.Top{By: d.Ref(), N: 3}}})
+				for _, s := range slots {
+					out = append(out, candidate{kind: kind, measure: m, period: s.p, top: 3, dimPl: plural(d),
+						query: model.Query{Measure: m.Name, Filters: with(s, nil), Top: &model.Top{By: d.Ref(), N: 3}}})
 				}
 			}
 		}
@@ -246,6 +283,19 @@ func fullYears(c *model.Calendar) []string {
 		if !start.Before(monthStart(c.First)) && !end.After(monthStart(c.Last)) {
 			out = append(out, strconv.Itoa(y))
 		}
+	}
+	return out
+}
+
+// fullMonths lists the months with data from their first day to their last.
+func fullMonths(c *model.Calendar) []time.Time {
+	var out []time.Time
+	first := monthStart(c.First)
+	if !first.Equal(c.First.UTC().Truncate(24 * time.Hour)) {
+		first = first.AddDate(0, 1, 0)
+	}
+	for m := first; !m.AddDate(0, 1, -1).After(c.Last.UTC()); m = m.AddDate(0, 1, 0) {
+		out = append(out, m)
 	}
 	return out
 }
