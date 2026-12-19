@@ -6,9 +6,10 @@ import (
 	"strings"
 	"testing"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/countermark-dev/countermark/internal/model"
 	"github.com/countermark-dev/countermark/internal/readonly"
-	"gopkg.in/yaml.v3"
 )
 
 func parse(t *testing.T, y string) ([]Measure, error) {
@@ -107,7 +108,7 @@ func TestCompileTSQL(t *testing.T) {
 		{model.Query{Measure: "orders", Filters: map[string]string{"dbo.orders[order_date.month]": "2026-11"}},
 			"SELECT COUNT(*) AS v FROM [dbo].[orders] WHERE [order_date] >= '2026-11-01' AND [order_date] < '2026-12-01'"},
 		{model.Query{Measure: "revenue", Filters: map[string]string{"dbo.orders[order_date.year]": "2026"}, Top: &model.Top{By: "dbo.orders[channel]", N: 3}},
-			"SELECT TOP (3) [channel] AS k, SUM(amount) AS v FROM [dbo].[orders] WHERE [order_date] >= '2026-01-01' AND [order_date] < '2027-01-01' AND [channel] IS NOT NULL GROUP BY [channel] ORDER BY v DESC"},
+			"SELECT TOP (3) [channel] AS k, SUM(amount) AS v FROM [dbo].[orders] WHERE [order_date] >= '2026-01-01' AND [order_date] < '2027-01-01' AND [channel] IS NOT NULL GROUP BY [channel] ORDER BY v DESC, k"},
 		{model.Query{Measure: "revenue", Change: &model.Change{On: "dbo.orders[order_date.year]", From: "2024", To: "2025"}},
 			"SELECT (a.v - b.v) / NULLIF(b.v, 0) AS v FROM (SELECT CAST(SUM(amount) AS float) AS v FROM [dbo].[orders] WHERE [order_date] >= '2025-01-01' AND [order_date] < '2026-01-01') a CROSS JOIN (SELECT CAST(SUM(amount) AS float) AS v FROM [dbo].[orders] WHERE [order_date] >= '2024-01-01' AND [order_date] < '2025-01-01') b"},
 		{model.Query{Measure: "revenue"}, "SELECT SUM(amount) AS v FROM [dbo].[orders]"},
@@ -128,7 +129,7 @@ func TestCompileTSQL(t *testing.T) {
 func TestCompilePostgresAndBigQuery(t *testing.T) {
 	q := model.Query{Measure: "revenue", Filters: map[string]string{"dbo.orders[order_date.year]": "2026"}, Top: &model.Top{By: "dbo.orders[region]", N: 2}}
 	got, _ := engine(t, Postgres).Compile(q)
-	want := `SELECT "region" AS k, SUM(amount) AS v FROM "dbo"."orders" WHERE "order_date" >= DATE '2026-01-01' AND "order_date" < DATE '2027-01-01' AND "region" IS NOT NULL GROUP BY "region" ORDER BY v DESC NULLS LAST LIMIT 2`
+	want := `SELECT "region" AS k, SUM(amount) AS v FROM "dbo"."orders" WHERE "order_date" >= DATE '2026-01-01' AND "order_date" < DATE '2027-01-01' AND "region" IS NOT NULL GROUP BY "region" ORDER BY v DESC NULLS LAST, k LIMIT 2`
 	if got != want {
 		t.Errorf("postgres\n%s\nwant\n%s", got, want)
 	}
@@ -209,7 +210,7 @@ func TestSamplesAndDates(t *testing.T) {
 	if err != nil || len(vals) != 2 || vals[0] != "EMEA" || vals[1] != "12" {
 		t.Fatalf("samples %v %v", vals, err)
 	}
-	if !strings.Contains(sent[0], `ORDER BY v DESC NULLS LAST LIMIT 5`) {
+	if !strings.Contains(sent[0], `ORDER BY v DESC NULLS LAST, k LIMIT 5`) {
 		t.Errorf("sample query: %s", sent[0])
 	}
 	cats := e.Catalogs(context.Background(), Groups(e.Measures))

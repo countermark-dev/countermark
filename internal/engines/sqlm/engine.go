@@ -90,7 +90,7 @@ func (e *Engine) Compile(q model.Query) (string, error) {
 		c := d.Ident(col)
 		w := append(append([]string{}, where...), rng.where(d, m.DateColumn)...)
 		w = append(w, c+" IS NOT NULL")
-		return e.limit("SELECT", c+" AS k, "+m.Expr+" AS v"+from+whereClause(w)+" GROUP BY "+c+" ORDER BY v DESC"+d.NullsLast, q.Top.N), nil
+		return e.limit("SELECT", c+" AS k, "+m.Expr+" AS v"+from+whereClause(w)+" GROUP BY "+c+" ORDER BY v DESC"+d.NullsLast+", k", q.Top.N), nil
 	case q.Change != nil:
 		_, toR, err := e.filters(m, map[string]string{q.Change.On: q.Change.To})
 		if err != nil {
@@ -275,7 +275,7 @@ func (e *Engine) SampleValues(ctx context.Context, dim model.Dimension, n int) (
 		return nil, fmt.Errorf("no measure has %s", dim.Ref())
 	}
 	c := e.D.Ident(dim.Column)
-	q := e.limit("SELECT", c+" AS k, "+m.Expr+" AS v FROM "+e.D.Table(m.Table)+" WHERE "+c+" IS NOT NULL GROUP BY "+c+" ORDER BY v DESC"+e.D.NullsLast, n)
+	q := e.limit("SELECT", c+" AS k, "+m.Expr+" AS v FROM "+e.D.Table(m.Table)+" WHERE "+c+" IS NOT NULL GROUP BY "+c+" ORDER BY v DESC"+e.D.NullsLast+", k", n)
 	t, err := e.Execute(ctx, q)
 	if err != nil {
 		return nil, err

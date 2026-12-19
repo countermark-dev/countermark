@@ -118,7 +118,8 @@ engine:
 		}
 		defer c.Close()
 		checks := c.Doctor(ctx)
-		if checks[0].OK || checks[0].Code != "auth" {
+		last := checks[len(checks)-1]
+		if last.OK || last.Name != "Connected to SQL Server" || last.Code != "auth" {
 			t.Fatalf("checks: %+v", checks)
 		}
 	})

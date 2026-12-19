@@ -277,7 +277,13 @@ func oracle(t *testing.T, rows []orderRow, q model.Query) model.Answer {
 		for k := range groups {
 			names = append(names, k)
 		}
-		sort.Slice(names, func(i, j int) bool { return value(groups[names[i]]) > value(groups[names[j]]) })
+		sort.Slice(names, func(i, j int) bool {
+			a, b := value(groups[names[i]]), value(groups[names[j]])
+			if a != b {
+				return a > b
+			}
+			return strings.ToLower(names[i]) < strings.ToLower(names[j]) // ties in name order, as ORDER BY v DESC, k sorts them
+		})
 		if len(names) > q.Top.N {
 			names = names[:q.Top.N]
 		}
