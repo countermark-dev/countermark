@@ -173,7 +173,10 @@ func TestCompileTable(t *testing.T) {
 
 func TestExecuteRefusesWrites(t *testing.T) {
 	ran := false
-	e := &Engine{D: TSQL, Run: func(context.Context, string) (*model.ResultTable, error) { ran = true; return &model.ResultTable{}, nil }}
+	e := &Engine{D: TSQL, Run: func(context.Context, string) (*model.ResultTable, error) {
+		ran = true
+		return &model.ResultTable{}, nil
+	}}
 	for _, q := range []string{"DELETE FROM orders", "SELECT * INTO x FROM orders", "SELECT 1; DROP TABLE orders"} {
 		var re *readonly.Error
 		if _, err := e.Execute(context.Background(), q); !errors.As(err, &re) {

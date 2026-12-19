@@ -16,7 +16,7 @@ import (
 
 // Dialect is how one database writes names, text, dates and limits.
 type Dialect struct {
-	Name  string             // "tsql", "postgres", "bigquery", "duckdb"
+	Name  string              // "tsql", "postgres", "bigquery", "duckdb"
 	Ident func(string) string // quotes one name
 	Table func(string) string // quotes a table name that may have a schema
 	Lit   func(string) string // quotes text
