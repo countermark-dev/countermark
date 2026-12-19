@@ -1,7 +1,7 @@
 {
   "proposals": [
     {
-      "sentence": "Number of orders: the number of rows in orders, by channel, staff store or language name. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "sentence": "Number of orders: the number of rows in orders, by channel, language name or staff store. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
       "name": "number_of_orders",
       "table": "shop.orders",
       "expr": "COUNT(*)",
@@ -13,26 +13,17 @@
           "table": "shop.orders"
         },
         {
-          "name": "staff.store",
-          "column": "store",
-          "table": "shop.staff"
-        },
-        {
           "name": "languages.name",
           "column": "name",
           "table": "shop.languages"
+        },
+        {
+          "name": "staff.store",
+          "column": "store",
+          "table": "shop.staff"
         }
       ],
       "joins": [
-        {
-          "table": "shop.staff",
-          "on": [
-            [
-              "staff_id",
-              "id"
-            ]
-          ]
-        },
         {
           "table": "shop.languages",
           "on": [
@@ -41,12 +32,21 @@
               "id"
             ]
           ]
+        },
+        {
+          "table": "shop.staff",
+          "on": [
+            [
+              "staff_id",
+              "id"
+            ]
+          ]
         }
       ],
       "grade": "C"
     },
     {
-      "sentence": "Amount: the sum of amount on orders, by channel, staff store or language name. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "sentence": "Amount: the sum of amount on orders, by channel, language name or staff store. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
       "name": "amount",
       "table": "shop.orders",
       "expr": "SUM(amount)",
@@ -58,31 +58,31 @@
           "table": "shop.orders"
         },
         {
-          "name": "staff.store",
-          "column": "store",
-          "table": "shop.staff"
-        },
-        {
           "name": "languages.name",
           "column": "name",
           "table": "shop.languages"
+        },
+        {
+          "name": "staff.store",
+          "column": "store",
+          "table": "shop.staff"
         }
       ],
       "joins": [
-        {
-          "table": "shop.staff",
-          "on": [
-            [
-              "staff_id",
-              "id"
-            ]
-          ]
-        },
         {
           "table": "shop.languages",
           "on": [
             [
               "language_id",
+              "id"
+            ]
+          ]
+        },
+        {
+          "table": "shop.staff",
+          "on": [
+            [
+              "staff_id",
               "id"
             ]
           ]

@@ -1067,12 +1067,16 @@ func (d *discoverer) dimensions(t *Table) ([]Dim, []Join, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	sort.SliceStable(fks, func(i, j int) bool {
+	sort.Slice(fks, func(i, j int) bool {
 		si, sj := sameCols(fks[i].Cols, fks[i].RefCols), sameCols(fks[j].Cols, fks[j].RefCols)
 		if si != sj {
 			return si
 		}
-		return filled[fks[i].Cols[0]] > filled[fks[j].Cols[0]]
+		if fi, fj := filled[fks[i].Cols[0]], filled[fks[j].Cols[0]]; fi != fj {
+			return fi > fj
+		}
+		// The same on every database, whatever order it lists keys in.
+		return strings.ToLower(strings.Join(fks[i].Cols, ",")) < strings.ToLower(strings.Join(fks[j].Cols, ","))
 	})
 	joined := map[string]string{}
 	for _, fk := range fks {
