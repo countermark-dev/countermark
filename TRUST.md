@@ -2,7 +2,7 @@
 
 Countermark tells you whether a data agent gives the right numbers. You should
 be able to check that claim instead of taking it on trust. This page lists
-seven guarantees. Each one names the tests that hold it in place, and those
+eight guarantees. Each one names the tests that hold it in place, and those
 tests run on every pull request in CI. If one of them stops being true, the
 build fails.
 
@@ -64,8 +64,7 @@ independently from the fixture rows. Counts and sums must match exactly.
 ## 6. Your data stays with you
 
 Rows from your data are never sent anywhere. Reports are written to your
-machine. Usage counts, which you can turn off, carry a fixed list of fields
-and no data. `--debug` logs hide values unless you ask otherwise.
+machine. Usage counts carry a fixed list of fields and no data (see 8). `--debug` logs hide values unless you ask otherwise.
 
 - [`TestOnlyAllowedFields`](internal/telemetry/telemetry_test.go), [`TestOff`](internal/telemetry/telemetry_test.go)
 - [`TestLogRedacts`](internal/httplog/httplog_test.go), [`TestDebugLogKeepsDataOut`](internal/cli/cli_test.go), and a `DebugLogRedacted` test for every agent platform in [internal/platform](internal/platform)
@@ -81,6 +80,30 @@ and the same report.
 - [`TestVerify`](internal/cli/verify_test.go): a clean report checks out, and a changed score, answer or config is named
 - [`TestFingerprintAndRecheck`](internal/trust/trust_test.go), [`TestFileSHA256`](internal/trust/trust_test.go)
 - [`TestGenerateIsDeterministic`](internal/gen/gen_test.go), [`TestOutputIsStable`](tools/siteref/main_test.go), and the golden tests [`TestHTML`](internal/report/report_test.go) and [`TestMarkdownAndJSON`](internal/report/report_test.go)
+
+## 8. Usage data is only sent from a terminal, and you can turn it off
+
+Countermark sends anonymous usage counts only when a person is at a
+terminal (stdin and stderr are both terminals), and only after it has shown
+its notice there once. In CI (any of `CI`, `GITHUB_ACTIONS` and the other CI
+variables), from a pipe or a script, with `--yes`, or with `--json` before
+the notice has been seen, nothing is sent. `DO_NOT_TRACK=1` turns it off for
+any command, and `countermark telemetry off` turns it off for good on that
+machine. `countermark telemetry status` says whether it's on and why, and
+shows exactly what would be sent.
+
+When it's on, each command sends: a random install ID, the CLI version, the
+OS and CPU type, the command name, the agent kind, the number of tests, a
+score band (like 70-84, never the score), the run time in seconds, a short
+error code, and whether `COUNTERMARK_INTERNAL` marks it as our own run.
+Never names, questions, answers, queries, numbers from your data, file
+paths or credentials. All of it is in one file,
+[internal/telemetry/telemetry.go](internal/telemetry/telemetry.go).
+
+- [`TestNothingSentWithoutATerminal`](internal/telemetry/telemetry_test.go): no terminal, `--yes`, every CI variable, `DO_NOT_TRACK`, `telemetry off`, and before the notice
+- [`TestUsageDataOnlyFromATerminal`](internal/cli/usagedata_test.go): the same through the command line, and the notice comes first in a terminal
+- [`TestReleaseBuildSendsNothingWithoutATerminal`](cmd/countermark/main_test.go): a real release build, run from a pipe and in CI, shows no notice and sends nothing
+- [`TestSourceBuildSendsNothing`](cmd/countermark/main_test.go): a build with no usage data key never sends
 
 ## What these guarantees don't cover
 

@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// TestTrustPageNamesRealTests keeps TRUST.md honest: it has seven numbered
+// TestTrustPageNamesRealTests keeps TRUST.md honest: it has eight numbered
 // guarantees, and every test and file it links to exists.
 func TestTrustPageNamesRealTests(t *testing.T) {
 	root := filepath.Join("..", "..")
@@ -17,8 +17,8 @@ func TestTrustPageNamesRealTests(t *testing.T) {
 		t.Fatal(err)
 	}
 	doc := string(b)
-	if n := len(regexp.MustCompile(`(?m)^## [1-9]\. `).FindAllString(doc, -1)); n != 7 {
-		t.Errorf("TRUST.md has %d numbered guarantees, want 7", n)
+	if n := len(regexp.MustCompile(`(?m)^## [1-9]\. `).FindAllString(doc, -1)); n != 8 {
+		t.Errorf("TRUST.md has %d numbered guarantees, want 8", n)
 	}
 	links := regexp.MustCompile(`\[`+"`?"+`([^\]`+"`"+`]+)`+"`?"+`\]\(([^)#]+)\)`).FindAllStringSubmatch(doc, -1)
 	checked := 0

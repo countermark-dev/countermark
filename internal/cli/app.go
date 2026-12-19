@@ -265,6 +265,16 @@ func (a *App) canAsk() bool {
 	return term.IsTerminal(int(a.Stdin.Fd()))
 }
 
+// inTerminal says a person is at a terminal: stdin and stderr are both
+// terminals. Usage data is only ever sent then, where its notice is seen.
+func (a *App) inTerminal() bool {
+	if a.Interactive != nil {
+		return *a.Interactive
+	}
+	e, ok := a.Err.(*os.File)
+	return ok && a.Stdin != nil && term.IsTerminal(int(a.Stdin.Fd())) && term.IsTerminal(int(e.Fd()))
+}
+
 func (a *App) printError(e *ExitError) {
 	if e.Problem == nil && e.Err == nil {
 		return

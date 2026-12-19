@@ -6,11 +6,14 @@
 // What it sends is listed at https://countermark.sh/docs/usage-data and in
 // AllowedFields below: a random install ID, the CLI version, OS and CPU, the
 // command name, the platform kind, the number of tests, the score band, the run
-// time, an error code, whether it ran in CI, and whether COUNTERMARK_INTERNAL
-// marks it as the Countermark team's own run. Never names, questions,
-// answers, queries, numbers, file paths or credentials.
+// time, an error code, and whether COUNTERMARK_INTERNAL marks it as the
+// Countermark team's own run. Never names, questions, answers, queries,
+// numbers, file paths or credentials.
 //
-// It is off when DO_NOT_TRACK is set or after `countermark telemetry off`.
+// It is only ever sent from a terminal, where the notice can be seen, and
+// only after the notice has been shown once. It is off when DO_NOT_TRACK is
+// set, after `countermark telemetry off`, in CI, without a terminal, and
+// with --yes.
 // Sending never blocks a command for more than 2 seconds and never fails one.
 package telemetry
 
@@ -50,7 +53,7 @@ const Timeout = 2 * time.Second
 // AllowedFields is every property that may ever be sent. A test checks this.
 var AllowedFields = []string{
 	"install_id", "version", "os", "arch", "command", "platform",
-	"tests", "score_band", "run_seconds", "error_code", "ci", "internal",
+	"tests", "score_band", "run_seconds", "error_code", "internal",
 	// Tells PostHog not to build a person profile from this event.
 	"$process_person_profile",
 }
@@ -73,6 +76,12 @@ type Client struct {
 	Key      string
 	Getenv   func(string) string
 	HTTP     *http.Client
+	// Terminal says this run is in a terminal: stdin and stderr are both
+	// terminals, so a person can see the notice. Without it nothing is sent.
+	Terminal bool
+	// Yes says the command was given --yes, which means nobody is
+	// watching. Nothing is sent.
+	Yes bool
 }
 
 // state is kept in the user config dir.
@@ -153,6 +162,15 @@ func (c *Client) Enabled() (bool, string) {
 	if c.Key == "" {
 		return false, "this build has no usage data key"
 	}
+	if c.inCI() {
+		return false, "this is a CI run"
+	}
+	if !c.Terminal {
+		return false, "this isn't a terminal, so nobody could see the notice"
+	}
+	if c.Yes {
+		return false, "--yes was given, so nobody is watching"
+	}
 	return true, ""
 }
 
@@ -186,11 +204,11 @@ func (c *Client) Notice(w io.Writer) {
 // release checks and demos. The analytics leave them out.
 const InternalEnv = "COUNTERMARK_INTERNAL"
 
-// ciVars are set by CI services. Any of them set means a CI run.
-var ciVars = []string{"CI", "GITHUB_ACTIONS", "TF_BUILD", "GITLAB_CI", "BUILDKITE", "CIRCLECI", "JENKINS_URL", "TEAMCITY_VERSION", "BITBUCKET_BUILD_NUMBER", "CODEBUILD_BUILD_ID"}
+// CIVars are set by CI services. Any of them set means a CI run.
+var CIVars = []string{"CI", "GITHUB_ACTIONS", "TF_BUILD", "GITLAB_CI", "BUILDKITE", "CIRCLECI", "JENKINS_URL", "TEAMCITY_VERSION", "BITBUCKET_BUILD_NUMBER", "CODEBUILD_BUILD_ID"}
 
 func (c *Client) inCI() bool {
-	for _, k := range ciVars {
+	for _, k := range CIVars {
 		if truthy(c.Getenv(k)) {
 			return true
 		}
@@ -207,7 +225,6 @@ func (c *Client) Payload(e Event) map[string]any {
 		"os":                      runtime.GOOS,
 		"arch":                    runtime.GOARCH,
 		"command":                 e.Command,
-		"ci":                      c.inCI(),
 		"internal":                c.Getenv(InternalEnv) == "1",
 		"$process_person_profile": false,
 	}
@@ -238,7 +255,9 @@ func (c *Client) Payload(e Event) map[string]any {
 // at most Timeout, before the program exits. Errors are dropped.
 func (c *Client) Send(e Event) <-chan struct{} {
 	done := make(chan struct{})
-	if on, _ := c.Enabled(); !on {
+	if on, _ := c.Enabled(); !on || !c.load().NoticeShown {
+		// Off, or the notice hasn't been shown yet (a first run with
+		// --json or --quiet): nothing is sent.
 		close(done)
 		return done
 	}

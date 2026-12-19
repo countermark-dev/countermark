@@ -56,8 +56,13 @@ func (a *App) root() *cobra.Command {
 			if asksForWrite(cmd.Name()) && a.canAsk() && !a.JSON {
 				platform.ConsentAsk = a.askConsent
 			}
-			if a.Telemetry != nil && cmd.Name() != "telemetry" && !a.JSON && !a.Quiet {
-				a.Telemetry.Notice(a.Err)
+			if a.Telemetry != nil {
+				a.Telemetry.Terminal = a.inTerminal()
+				f := cmd.Flags().Lookup("yes")
+				a.Telemetry.Yes = f != nil && f.Value.String() == "true"
+				if cmd.Name() != "telemetry" && !a.JSON && !a.Quiet {
+					a.Telemetry.Notice(a.Err)
+				}
 			}
 			return nil
 		},

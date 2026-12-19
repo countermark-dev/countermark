@@ -24,6 +24,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- Usage data is only sent from a terminal, after its notice has been shown there once. In CI, from a pipe or a script, with `--yes`, or with `--json` before the notice has been seen, nothing is sent. The `ci` field is gone, since a CI run sends nothing. `countermark telemetry status` says why it's off. This is guarantee 8 in TRUST.md.
+
 - `doctor` shows each status as a word beside its symbol, for screen readers, and every failed check has a fix line.
 - A bug in Countermark prints what happened and where to report it. The stack trace is shown only with `--debug`.
 - Ctrl+C in any command says nothing is half-written and gives the command to run again. Countermark writes every file whole or not at all.
