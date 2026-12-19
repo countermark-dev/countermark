@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.16] - 2026-12-19
+
+### Changed
+
+- Postgres is now Generally available, from Public preview, after a live test: an HTTP agent on gpt-4.1-nano over an Azure Database for PostgreSQL server with 10,943 orders, signed in with Microsoft Entra through the Azure CLI, with right answers from 4 measures. The released 0.2.15 was checked against the same server. Limits: you list the measures by hand, and without them it asks about the tables (grade C). Microsoft Entra sign-in works with the Azure CLI, a service principal or env. It only reads.
+
 ## [0.2.15] - 2026-12-19
 
 ### Added
