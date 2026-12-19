@@ -17,7 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The ambiguous outcome: when an answer matches another definition of a measure the database also supports, it gets its own section in the report and is left out of the score. `score.fail_on_ambiguous` or `--fail-on-ambiguous` fails the run on one.
 - `countermark verify <report.json>`. Every report and saved run records the Countermark version, the sha256 of countermark.yaml and the test file, and a fingerprint of each table it used. `verify` checks each again and works the score out again from the recorded answers. `--offline` checks only the files and the score.
 - The agent's own SQL is run to explain a miss. When an answer fails and the agent shares its query (`agent.query`) in the language of the database Countermark reads, Countermark runs it read-only, after the guard. If it gives the right answer, the cause is `misreported`: the query was right and the reply wasn't.
-- TRUST.md: seven guarantees, each with the CI tests that hold it.
+- TRUST.md: eight guarantees, each with the CI tests that hold it.
 - 39 numbered edge cases in `testdata/edge-cases`, each run in CI, the discovery ones on Postgres 17, SQL Server and DuckDB. The Break Countermark issue form turns a new one into a case.
 - `doctor` says what discovery can read with your sign-in, and what it couldn't.
 - Every `--json` output has a `schema`: `countermark.report/1`, `discover/1`, `gen/1`, `verify/1`, `diff/1` and `version/1`.
