@@ -252,10 +252,12 @@ func (c *Client) dryRun(ctx context.Context, text string) error {
 	if ds := c.defaultDataset(); ds != nil {
 		q["defaultDataset"] = ds
 	}
-	job := map[string]any{"configuration": map[string]any{"dryRun": true, "query": q}}
+	// A job ID of our own: BigQuery accepts one, and the emulator needs it.
+	ref := map[string]string{"projectId": c.Project, "jobId": "countermark_dryrun_" + strconv.FormatInt(time.Now().UnixNano(), 36)}
 	if c.Location != "" {
-		job["jobReference"] = map[string]string{"projectId": c.Project, "location": c.Location}
+		ref["location"] = c.Location
 	}
+	job := map[string]any{"configuration": map[string]any{"dryRun": true, "query": q}, "jobReference": ref}
 	var out struct {
 		Statistics struct {
 			Query struct {

@@ -172,6 +172,10 @@ jobs:
       - name: Integration tests
         run: go test -count=1 -v -run 'Integration' ./internal/platform/
 
+      - name: BigQuery emulator log
+        if: failure()
+        run: docker logs bigquery 2>&1 | tail -60
+
   lint:
     name: lint
     runs-on: ubuntu-latest
