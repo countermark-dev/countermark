@@ -34,6 +34,7 @@ var engineKinds = map[string]string{
 	"dbt":        kindDBT,
 	"sqlserver":  kindSQLServer,
 	"files":      kindFiles,
+	"postgres":   kindPostgres,
 }
 
 // engineOpeners open the engine: platforms that have no agent to test.

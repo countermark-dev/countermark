@@ -132,9 +132,19 @@ jobs:
           ACCEPT_EULA: "Y"
           MSSQL_SA_PASSWORD: Cm-${{ github.run_id }}-Test!
         ports: ["1433:1433"]
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: Cm-${{ github.run_id }}-Test!
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 20
     env:
       COUNTERMARK_TEST_SQLSERVER: 127.0.0.1:1433
       COUNTERMARK_TEST_SQLSERVER_PASSWORD: Cm-${{ github.run_id }}-Test!
+      COUNTERMARK_TEST_POSTGRES: 127.0.0.1:5432
+      COUNTERMARK_TEST_POSTGRES_PASSWORD: Cm-${{ github.run_id }}-Test!
       COUNTERMARK_TEST_DUCKDB: ${{ github.workspace }}/../duckdb/duckdb
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
