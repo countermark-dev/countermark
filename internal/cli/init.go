@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
+	"unicode"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -35,7 +37,7 @@ var agentChoices = []struct{ Kind, Label, Location string }{
 }
 
 func (a *App) initCmd() *cobra.Command {
-	var kind, name, location, auth, engine, endpoint, tenant string
+	var kind, name, location, auth, engine, endpoint, tenant, data string
 	var sources []string
 	var yes, force, noDiscovery bool
 	var measures []string
@@ -133,8 +135,24 @@ func (a *App) initCmd() *cobra.Command {
 				cfg.Auth.Settings = map[string]any{"tenant": tenant}
 			}
 			ownAgent(cfg, location)
+			if data != "" && engine == "" {
+				return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{What: "--data needs --engine",
+					Why:   []string{"--data says where the data is in the database --engine names."},
+					Fixes: []ui.Fix{{Label: "Fix", Text: "for example:", Command: "countermark init --agent http --workspace http://localhost:8000/ask --engine postgres --data db.example.com/shop"}}}}
+			}
 			if engine != "" {
 				cfg.Engine = map[string]map[string]any{engine: {}}
+				if data != "" {
+					settings, err := dataSettings(engine, data)
+					if err != nil {
+						return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{What: capital(err.Error()),
+							Fixes: []ui.Fix{{Label: "Fix", Text: "for example:", Command: "countermark init --agent http --workspace http://localhost:8000/ask --engine postgres --data db.example.com/shop"}}}}
+					}
+					cfg.Engine[engine] = settings
+					if len(cfg.Sources) == 0 && len(sources) == 0 {
+						cfg.Sources = []config.Source{{Auto: true}}
+					}
+				}
 				if engineWorkspace != "" && (engine == "powerbi" || engine == "fabric") {
 					cfg.Engine[engine]["workspace"] = engineWorkspace
 				}
@@ -181,7 +199,7 @@ func (a *App) initCmd() *cobra.Command {
 					Fixes: []ui.Fix{{Label: "Fix", Text: "make sure that folder can be written to, or run init in another folder"}}}}
 			}
 			a.event.Platform = kind
-			a.afterInit(cmd, cfg, path, interactive)
+			a.afterInit(cmd, cfg, path, interactive, yes)
 			return nil
 		},
 	}
@@ -191,6 +209,7 @@ func (a *App) initCmd() *cobra.Command {
 	f.StringVar(&location, "workspace", "", "workspace, space, account or URL, depending on the agent")
 	f.StringSliceVar(&sources, "source", nil, "a source of truth: auto, model, examples, tables, metric_view (Databricks), semantic_view (Snowflake) or file=PATH (repeat it)")
 	f.StringVar(&endpoint, "endpoint", "", "Foundry: the project endpoint, https://<resource>.services.ai.azure.com/api/projects/<project>")
+	f.StringVar(&data, "data", "", "with --engine: where the data is. server/database for sqlserver, host/database for postgres, project.dataset for bigquery, or file paths for files")
 	f.StringVar(&engine, "engine", "", "for an agent you built: where right answers come from: powerbi, databricks, snowflake, dbt, sqlserver, postgres, bigquery, files or demo")
 	f.StringVar(&tenant, "tenant", "", "Microsoft sign-in: your directory (tenant) ID, for a personal Microsoft account or a tenant where you're a guest. Or set COUNTERMARK_TENANT when you run init. With countermark.yaml already there, --tenant alone sets it in the file")
 	f.StringVar(&auth, "auth", "user", "how to sign in: user, service-principal, keypair, token, oauth, env, azure-cli, databricks-cli or password. Each platform's docs page lists the ones it takes")
@@ -204,6 +223,7 @@ func (a *App) initCmd() *cobra.Command {
 		flagDoc{Name: "workspace", When: "every agent but demo: a Fabric workspace, a Databricks URL, a Snowflake account, or your agent's URL or command", Example: "countermark init --agent genie:\"Sales Genie\" --workspace https://adb-1234567890123456.7.azuredatabricks.net"},
 		flagDoc{Name: "source", When: "you'd rather name the sources of truth than let init find them", Example: "countermark init --agent http --workspace http://localhost:8000/ask --source file=tests/questions.xlsx"},
 		flagDoc{Name: "endpoint", Platform: "Microsoft Foundry", When: "testing a Foundry agent: the project endpoint from the Foundry portal", Example: "countermark init --agent foundry:SalesAgent --endpoint https://<resource>.services.ai.azure.com/api/projects/<project> --engine powerbi"},
+		flagDoc{Name: "data", When: "with --engine sqlserver, postgres, bigquery or files, so init can connect and find measures", Example: "countermark init --agent http --workspace http://localhost:8000/ask --engine postgres --data db.example.com/shop"},
 		flagDoc{Name: "engine", When: "an HTTP, MCP or Foundry agent: names the platform that works out the right answers", Example: "countermark init --agent http --workspace http://localhost:8000/ask --engine powerbi"},
 		flagDoc{Name: "tenant", Platform: "Microsoft sign-in", When: "a personal Microsoft account, or a guest in another company's directory", Example: "countermark init --tenant contoso.onmicrosoft.com"},
 		flagDoc{Name: "auth", When: "anything but your own browser sign-in: a service principal in CI, a Snowflake key pair, the Azure CLI", Example: "countermark init --agent cortex:SALES.PUBLIC.ORDERS_SV --workspace myorg-myaccount --auth keypair"},
@@ -234,7 +254,7 @@ func onlyTenant(cmd *cobra.Command) bool {
 	if !f.Changed("tenant") {
 		return false
 	}
-	for _, n := range []string{"agent", "name", "workspace", "source", "endpoint", "engine", "auth", "no-discovery", "measures"} {
+	for _, n := range []string{"agent", "name", "workspace", "source", "endpoint", "engine", "data", "auth", "no-discovery", "measures"} {
 		if f.Changed(n) {
 			return false
 		}
@@ -321,7 +341,7 @@ func parseSourceFlag(s string) (config.Source, error) {
 }
 
 // afterInit tries the connection and shows what it found.
-func (a *App) afterInit(cmd *cobra.Command, cfg *config.Config, path string, interactive bool) {
+func (a *App) afterInit(cmd *cobra.Command, cfg *config.Config, path string, interactive, yes bool) {
 	if a.Quiet {
 		return
 	}
@@ -349,6 +369,27 @@ func (a *App) afterInit(cmd *cobra.Command, cfg *config.Config, path string, int
 		return
 	}
 	defer func() { _ = conn.Close() }()
+	if d := conn.Discovery; d != nil && len(d.Measures) == 0 {
+		// A database Countermark reads directly: find its measures now,
+		// so there's nothing to write by hand.
+		if f, err := a.discover(cmd.Context(), d); err != nil {
+			p.Line("%s Discovery didn't finish: %s", m.Warn(), capital(err.Error()))
+			var xe *ExitError
+			if errors.As(err, &xe) && xe.Problem != nil {
+				for _, w := range xe.Problem.Why {
+					p.Line("  %s", w)
+				}
+			}
+			p.Line("%s Fix the connection, then: %s", m.Arrow(), m.Bold("countermark discover"))
+		} else if err := a.offer(cmd.Context(), path, d, f, yes, map[int]bool{}, false); err == nil {
+			if c, err := config.Load(path); err == nil {
+				if next, err := a.connect(cmd.Context(), c); err == nil {
+					_ = conn.Close()
+					conn = next
+				}
+			}
+		}
+	}
 	var found []ui.FoundSource
 	all, err := conn.TruthSources(cmd.Context())
 	var sd *databricks.SetupDenied
@@ -594,4 +635,57 @@ func quoteArg(s string) string {
 		return `"` + strings.ReplaceAll(s, `"`, `\"`) + `"`
 	}
 	return s
+}
+
+// dataSettings turns --data into the engine's settings: server/database,
+// host/database, project.dataset, or file paths.
+func dataSettings(engine, data string) (map[string]any, error) {
+	data = strings.TrimSpace(data)
+	switch engine {
+	case "sqlserver", "postgres":
+		host, db, ok := strings.Cut(data, "/")
+		host, db = strings.TrimSpace(host), strings.TrimSpace(db)
+		if !ok || host == "" || db == "" || strings.Contains(db, "/") {
+			what := "server/database"
+			if engine == "postgres" {
+				what = "host/database"
+			}
+			return nil, fmt.Errorf("--data %q isn't %s", data, what)
+		}
+		key := "server"
+		if engine == "postgres" {
+			key = "host"
+		}
+		return map[string]any{key: host, "database": db}, nil
+	case "bigquery":
+		parts := strings.Split(data, ".")
+		if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+			return nil, fmt.Errorf("--data %q isn't project.dataset", data)
+		}
+		return map[string]any{"project": parts[0], "dataset": parts[1]}, nil
+	case "files":
+		tables := map[string]any{}
+		for _, path := range splitList(data) {
+			base := filepath.Base(path)
+			name := strings.TrimSuffix(base, filepath.Ext(base))
+			name = strings.Map(func(r rune) rune {
+				if r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) {
+					return unicode.ToLower(r)
+				}
+				return '_'
+			}, name)
+			if name == "" || unicode.IsDigit(rune(name[0])) {
+				name = "t_" + name
+			}
+			if _, dup := tables[name]; dup {
+				return nil, fmt.Errorf("--data names two files that would both be table %s", name)
+			}
+			tables[name] = path
+		}
+		if len(tables) == 0 {
+			return nil, fmt.Errorf("--data has no file paths")
+		}
+		return map[string]any{"tables": tables}, nil
+	}
+	return nil, fmt.Errorf("--data works with --engine sqlserver, postgres, bigquery or files, not %s", engine)
 }

@@ -291,6 +291,45 @@ func (d *discoverer) usages(sel *sqlparse.Select, ev Evidence) string {
 		}
 		return true
 	}
+	// Postgres stores a varchar column compared with text as
+	// (status)::text = 'paid'::text. On a text column that cast changes
+	// nothing, so it goes, and the filter reads as anyone would write it.
+	// A column named by the FROM table, orders.status or o.status, is the
+	// same column as plain status, so the same filter reads the same way
+	// whoever wrote it.
+	fromRef := strings.ToLower(sel.From.Ref())
+	plain := func(e sqlparse.Expr) sqlparse.Expr {
+		return sqlparse.Map(e, func(x sqlparse.Expr) sqlparse.Expr {
+			if col, ok := x.(sqlparse.Col); ok && col.Qual != "" && strings.ToLower(col.Qual) == fromRef {
+				if _, ok := from.Col(col.Name); ok {
+					return sqlparse.Col{Name: col.Name}
+				}
+			}
+			c, ok := x.(sqlparse.Cast)
+			if !ok || !sqlparse.TextType(c.Type) {
+				return x
+			}
+			col, ok := c.X.(sqlparse.Col)
+			if !ok {
+				return x
+			}
+			t := refs[strings.ToLower(col.Qual)]
+			if col.Qual == "" {
+				t = from
+			}
+			if t == nil {
+				return x
+			}
+			if cc, ok := t.Col(col.Name); ok && cc.Kind == KindText {
+				return col
+			}
+			return x
+		})
+	}
+	sel.Where = plain(sel.Where)
+	for i := range sel.Items {
+		sel.Items[i].Expr = plain(sel.Items[i].Expr)
+	}
 	var filters []sqlparse.Expr
 	var dates []string
 	for _, c := range sqlparse.Conjuncts(sel.Where) {

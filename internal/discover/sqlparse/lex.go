@@ -167,9 +167,6 @@ func lex(sql string) ([]token, error) {
 			}
 			switch two {
 			case "<>", "!=", "<=", ">=", "||", "::":
-				if two == "::" {
-					return nil, fmt.Errorf("%w: a :: cast", ErrUnsupported)
-				}
 				out = append(out, token{kind: tOp, text: two})
 				i += 2
 				continue

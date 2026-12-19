@@ -373,21 +373,10 @@ func (p *parser) selectStmt() (*Select, error) {
 	if !p.kw("FROM") {
 		return nil, p.unsupported("no FROM")
 	}
-	t, err := p.table()
-	if err != nil {
+	if err := p.fromItem(s, true); err != nil {
 		return nil, err
 	}
-	s.From = t
-	for {
-		j, ok, err := p.join()
-		if err != nil {
-			return nil, err
-		}
-		if !ok {
-			break
-		}
-		s.Joins = append(s.Joins, j)
-	}
+	var err error
 	if p.kw("WHERE") {
 		if s.Where, err = p.expr(); err != nil {
 			return nil, err
@@ -502,6 +491,46 @@ func (p *parser) dotted() ([]string, bool) {
 		parts = append(parts, n)
 	}
 	return parts, true
+}
+
+// fromItem reads a table and its joins, in parentheses or not. Postgres
+// stores FROM a JOIN b ON ... as FROM (a JOIN b ON ...). Joins inside the
+// parentheses come first, in order, as they would without them.
+func (p *parser) fromItem(s *Select, first bool) error {
+	if t := p.peek(); t.kind == tOp && t.text == "(" && p.t[p.i+1].kind != tEOF &&
+		!(p.t[p.i+1].kind == tIdent && (p.t[p.i+1].up == "SELECT" || p.t[p.i+1].up == "WITH")) {
+		if err := p.enter(); err != nil {
+			return err
+		}
+		defer func() { p.depth-- }()
+		p.i++
+		if err := p.fromItem(s, first); err != nil {
+			return err
+		}
+		if err := p.expectOp(")"); err != nil {
+			return err
+		}
+	} else {
+		t, err := p.table()
+		if err != nil {
+			return err
+		}
+		if first {
+			s.From = t
+		} else {
+			return p.unsupported("a join to a table in parentheses")
+		}
+	}
+	for {
+		j, ok, err := p.join()
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return nil
+		}
+		s.Joins = append(s.Joins, j)
+	}
 }
 
 func (p *parser) table() (Table, error) {
@@ -771,7 +800,83 @@ func (p *parser) unary() (Expr, error) {
 	if p.op("+") {
 		return p.unary()
 	}
-	return p.primary()
+	x, err := p.primary()
+	if err != nil {
+		return nil, err
+	}
+	// Postgres writes casts as x::type, and writes them into every view
+	// definition it stores: 'cancelled'::text, NULL::numeric.
+	for p.op("::") {
+		typ, err := p.typeName()
+		if err != nil {
+			return nil, err
+		}
+		x = pgCast(x, typ)
+	}
+	return x, nil
+}
+
+// pgCast keeps the meaning of x::typ and drops the casts Postgres adds
+// that change nothing: a string to text, NULL to any type, a string to a
+// date (a date literal).
+func pgCast(x Expr, typ string) Expr {
+	l, ok := x.(Lit)
+	switch {
+	case ok && l.Kind == "null":
+		return l
+	case ok && l.Kind == "string" && textType(typ):
+		return l
+	case ok && l.Kind == "string" && typ == "DATE":
+		return Lit{Kind: "date", Text: l.Text}
+	case ok && l.Kind == "number" && numberType(typ):
+		return l
+	}
+	return Cast{X: x, Type: typ}
+}
+
+func textType(t string) bool {
+	switch t {
+	case "TEXT", "VARCHAR", "CHARACTER VARYING", "BPCHAR", "CHAR", "CHARACTER", "NAME", "CITEXT":
+		return true
+	}
+	return strings.HasPrefix(t, "VARCHAR(") || strings.HasPrefix(t, "CHARACTER VARYING(") || strings.HasPrefix(t, "CHAR(")
+}
+
+func numberType(t string) bool {
+	switch t {
+	case "INTEGER", "INT", "BIGINT", "SMALLINT", "NUMERIC", "DECIMAL", "REAL", "DOUBLE PRECISION", "FLOAT", "INT4", "INT8":
+		return true
+	}
+	return strings.HasPrefix(t, "NUMERIC(") || strings.HasPrefix(t, "DECIMAL(")
+}
+
+// typeName reads a type: one or more words, with an optional size.
+func (p *parser) typeName() (string, error) {
+	var typ []string
+	for p.peek().kind == tIdent && !reserved[p.peek().up] {
+		typ = append(typ, p.next().up)
+	}
+	if len(typ) == 0 {
+		return "", p.unsupported("a cast without a type")
+	}
+	if p.op("(") {
+		args := []string{}
+		for {
+			n := p.next()
+			if n.kind != tNumber && !(n.kind == tIdent && n.up == "MAX") {
+				return "", p.unsupported("a type size")
+			}
+			args = append(args, n.text)
+			if !p.op(",") {
+				break
+			}
+		}
+		if err := p.expectOp(")"); err != nil {
+			return "", err
+		}
+		typ[len(typ)-1] += "(" + strings.Join(args, ",") + ")"
+	}
+	return strings.Join(typ, " "), nil
 }
 
 var aggs = map[string]bool{"SUM": true, "COUNT": true, "AVG": true, "MIN": true, "MAX": true, "COUNT_BIG": true}
@@ -1088,3 +1193,59 @@ func Columns(e Expr) []Col {
 	})
 	return out
 }
+
+// Map rebuilds e from the inside out, replacing each part with f of it.
+func Map(e Expr, f func(Expr) Expr) Expr {
+	if e == nil {
+		return nil
+	}
+	m := func(x Expr) Expr { return Map(x, f) }
+	switch x := e.(type) {
+	case Agg:
+		x.Arg = m(x.Arg)
+		e = x
+	case Call:
+		args := make([]Expr, len(x.Args))
+		for i, a := range x.Args {
+			args[i] = m(a)
+		}
+		x.Args = args
+		e = x
+	case Bin:
+		x.L, x.R = m(x.L), m(x.R)
+		e = x
+	case Not:
+		x.X = m(x.X)
+		e = x
+	case Neg:
+		x.X = m(x.X)
+		e = x
+	case IsNull:
+		x.X = m(x.X)
+		e = x
+	case In:
+		list := make([]Expr, len(x.List))
+		for i, a := range x.List {
+			list[i] = m(a)
+		}
+		x.X, x.List = m(x.X), list
+		e = x
+	case Between:
+		x.X, x.Lo, x.Hi = m(x.X), m(x.Lo), m(x.Hi)
+		e = x
+	case Case:
+		whens := make([][2]Expr, len(x.Whens))
+		for i, w := range x.Whens {
+			whens[i] = [2]Expr{m(w[0]), m(w[1])}
+		}
+		x.Operand, x.Whens, x.Else = m(x.Operand), whens, m(x.Else)
+		e = x
+	case Cast:
+		x.X = m(x.X)
+		e = x
+	}
+	return f(e)
+}
+
+// TextType reports whether a cast's type is one of the text types.
+func TextType(t string) bool { return textType(t) }

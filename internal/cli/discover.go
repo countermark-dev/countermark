@@ -97,7 +97,7 @@ func (a *App) discoverCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return a.offer(ctx, cfg.Path(), conn.Discovery, f, yes, drops)
+			return a.offer(ctx, cfg.Path(), conn.Discovery, f, yes, drops, true)
 		},
 	}
 	fl := cmd.Flags()
@@ -205,14 +205,15 @@ func discoverProblem(d *platform.Discovery, err error) error {
 		return &ExitError{Code: ExitConfig, ErrCode: "config", Err: err, Problem: &ui.Problem{What: capital(ce.What), Fixes: []ui.Fix{{Label: "Fix", Text: ce.Fix}}}}
 	}
 	return &ExitError{Code: ExitUnreachable, ErrCode: "unreachable", Err: err, Problem: &ui.Problem{
-		What: "Couldn't read " + d.Label + "'s catalog",
+		What: "Couldn't read the tables and views in " + d.Label,
 		Why:  []string{sentence(platform.ErrText(err))},
 		Fixes: []ui.Fix{{Label: "Fix", Text: "check the connection and that the sign-in can read the tables:", Command: "countermark doctor"},
 			{Label: "Then", Text: "try again:", Command: "countermark discover"}}}}
 }
 
 // offer shows the proposals, asks once, and writes the ones kept.
-func (a *App) offer(ctx context.Context, path string, d *platform.Discovery, f *found, yes bool, drops map[int]bool) error {
+// next says whether to print the next command; init prints its own.
+func (a *App) offer(ctx context.Context, path string, d *platform.Discovery, f *found, yes bool, drops map[int]bool, next bool) error {
 	res := f.Result
 	sentences := make([]string, len(res.Proposals))
 	for i, pr := range res.Proposals {
@@ -285,7 +286,9 @@ func (a *App) offer(ctx context.Context, path string, d *platform.Discovery, f *
 	switch {
 	case len(written) > 0:
 		p.Line("%s Added %s to %s.", p.M.Ok(), count(len(written), "measure"), p.M.Blue(path))
-		p.Line("%s Next: %s", p.M.Arrow(), p.M.Bold("countermark gen"))
+		if next {
+			p.Line("%s Next: %s", p.M.Arrow(), p.M.Bold("countermark gen"))
+		}
 	case len(res.Proposals) == 0:
 		p.Line("%s Nothing to add.", p.M.Ok())
 	case !write && !interactive && !yes:

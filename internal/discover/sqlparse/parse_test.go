@@ -82,7 +82,7 @@ func TestParseRefusesWhatItCantReadWithCertainty(t *testing.T) {
 		"SELECT a FROM t WHERE b IN (SELECT b FROM u)",
 		"SELECT SUM(a) OVER (PARTITION BY b) FROM t",
 		"SELECT a INTO new_t FROM t",
-		"SELECT a::int FROM t",
+		"SELECT a FROM (t JOIN (u JOIN v ON u.a = v.a) ON t.a = u.a)",
 		"SELECT a FROM t WHERE b = 'it\\'s'",
 		"SELECT a FROM t JOIN u USING (id)",
 		"SELECT a FROM t NATURAL JOIN u",
@@ -148,3 +148,35 @@ END`)
 		t.Errorf("%q", sel[1])
 	}
 }
+
+// TestParsePostgresViewDefinitions reads view definitions as Postgres
+// stores them in pg_views: casts written ::type, joins in parentheses,
+// every condition in parentheses and columns named by their table.
+func TestParsePostgresViewDefinitions(t *testing.T) {
+	for in, want := range map[string]string{
+		" SELECT sum(orders.amount) AS revenue\n   FROM shop.orders\n  WHERE (orders.deleted_at IS NULL);":                                                      `SUM("amount") where "deleted_at" IS NULL`,
+		" SELECT sum(o.amount) AS revenue\n   FROM (shop.orders o\n     JOIN shop.order_lines l ON ((l.order_id = o.id)));":                                     `SUM("amount") join shop.order_lines`,
+		" SELECT sum(orders.net_amount) AS revenue\n   FROM shop.orders\n  WHERE (orders.status <> 'cancelled'::text);":                                         `SUM("net_amount") where "status" <> 'cancelled'`,
+		" SELECT sum(\nCASE\n    WHEN (orders.status = 'paid'::text) THEN orders.amount\n    ELSE NULL::numeric\nEND) AS paid\n   FROM shop.orders;":            `SUM(CASE WHEN "status" = 'paid' THEN "amount" ELSE NULL END)`,
+		" SELECT sum(orders.amount) AS r\n   FROM shop.orders\n  WHERE ((orders.order_date >= '2024-01-01'::date) AND ((orders.region)::text = 'EMEA'::text));": `SUM("amount") where "order_date" >= DATE '2024-01-01' AND CAST("region" AS TEXT) = 'EMEA'`,
+		" SELECT sum(((a.x)::numeric(12,2))) AS s\n   FROM ((shop.a\n     JOIN shop.b ON ((b.id = a.b_id)))\n     LEFT JOIN shop.c ON ((c.id = a.c_id)));":      `SUM(CAST("x" AS NUMERIC(12,2))) join shop.b join shop.c`,
+	} {
+		s, err := Parse(in)
+		if err != nil {
+			t.Errorf("%q: %v", in, err)
+			continue
+		}
+		got := Render(s.Items[0].Expr, ansi)
+		if s.Where != nil {
+			got += " where " + Render(s.Where, ansi)
+		}
+		for _, j := range s.Joins {
+			got += " join " + j.Table.Name
+		}
+		if got != want {
+			t.Errorf("%q:\n got %s\nwant %s", in, got, want)
+		}
+	}
+}
+
+func ansi(n string) string { return `"` + strings.ReplaceAll(n, `"`, `""`) + `"` }
