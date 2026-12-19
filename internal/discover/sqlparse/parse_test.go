@@ -180,3 +180,33 @@ func TestParsePostgresViewDefinitions(t *testing.T) {
 }
 
 func ansi(n string) string { return `"` + strings.ReplaceAll(n, `"`, `""`) + `"` }
+
+// TestDateTruncOnlyGroups: date_trunc is read where it groups rows, as in
+// a Postgres monthly report or view, and nowhere it could change which
+// rows count or what's added up.
+func TestDateTruncOnlyGroups(t *testing.T) {
+	for _, q := range []string{
+		"SELECT date_trunc('month', rental_date) AS month, COUNT(*) AS rentals FROM rental WHERE rental_date >= '2022-05-01' GROUP BY date_trunc('month', rental_date) ORDER BY month",
+		" SELECT date_trunc('month'::text, rental.return_date) AS month,\n    count(*) AS rentals\n   FROM rental\n  WHERE (rental.return_date >= '2022-01-01'::date)\n  GROUP BY (date_trunc('month'::text, rental.return_date));",
+	} {
+		s, err := Parse(q)
+		if err != nil {
+			t.Errorf("%q: %v", q, err)
+			continue
+		}
+		if len(s.Items) != 2 {
+			t.Errorf("%q: %d items", q, len(s.Items))
+		}
+	}
+	for _, q := range []string{
+		"SELECT COUNT(*) FROM rental WHERE date_trunc('month', rental_date) = '2022-05-01'",
+		"SELECT COUNT(DISTINCT date_trunc('day', rental_date)) FROM rental",
+		"SELECT SUM(CASE WHEN date_trunc('month', d) = '2022-05-01' THEN amount END) FROM t",
+		"SELECT COUNT(*) FROM t JOIN u ON date_trunc('day', t.d) = u.d",
+		"SELECT month, COUNT(*) FROM t GROUP BY month HAVING date_trunc('month', MAX(d)) = '2022-05-01'",
+	} {
+		if _, err := Parse(q); err == nil || !errors.Is(err, ErrUnsupported) {
+			t.Errorf("%q: %v, want it refused", q, err)
+		}
+	}
+}

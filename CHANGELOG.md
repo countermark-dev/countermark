@@ -8,7 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Breaking
 
-- Exit codes: an interrupted run, or a no to "Go on?", now exits 130, the code shells expect after Ctrl+C. It was 4. Exit 4 now means a bug in Countermark. A failed sign-in now exits 3, with can't reach, instead of 2. If a script checks for 4 after Ctrl+C, change it to 130.
+- Exit codes are now fixed, and won't change without a major version: 0 passed, 1 the score is below the gate or an answer failed a gate, 2 a problem in the config, the command or a permission, 3 can't reach or sign in to the platform or agent, 4 a bug in Countermark, 130 interrupted. Two of them moved: an interrupted run, or a no to "Go on?", now exits 130, the code shells expect after Ctrl+C. It was 4. Exit 4 now means a bug in Countermark. A failed sign-in now exits 3, with can't reach, instead of 2. If a script checks for 4 after Ctrl+C, change it to 130.
 - `doctor --json` is now an object: `{"schema": "countermark.doctor/1", "ok": true, "checks": [...]}`, with each check's `name`, `status` (ok, warn or fail), `detail`, `why`, `fix`, `command`, `note` and `code`. It was a bare list with capitalized keys.
 
 ### Added
@@ -26,7 +26,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
-- Usage data is only sent from a terminal, after its notice has been shown there once. In CI, from a pipe or a script, with `--yes`, or with `--json` before the notice has been seen, nothing is sent. The `ci` field is gone, since a CI run sends nothing. `countermark telemetry status` says why it's off. This is guarantee 8 in TRUST.md.
+- Usage data no longer comes from CI or pipes. It's only sent from a terminal, after its notice has been shown there once. In CI, from a pipe or a script, with `--yes`, or with `--json` before the notice has been seen, nothing is sent. The `ci` field is gone, since a CI run sends nothing. `countermark telemetry status` says why it's off. This is guarantee 8 in TRUST.md.
 - `doctor` shows each status as a word beside its symbol, for screen readers, and every failed check has a fix line.
 - A bug in Countermark prints what happened and where to report it. The stack trace is shown only with `--debug`.
 - Ctrl+C in any command says nothing is half-written and gives the command to run again. Countermark writes every file whole or not at all.

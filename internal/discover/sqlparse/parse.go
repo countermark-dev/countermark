@@ -232,6 +232,30 @@ func Parse(sql string) (*Select, error) {
 	if p.peek().kind != tEOF {
 		return nil, p.unsupported("more after the statement")
 	}
+	// A grouping function only groups rows. Anywhere it could change which
+	// rows count, or what's added up, it isn't read.
+	where := []Expr{s.Where, s.Having}
+	for _, it := range s.Items {
+		Walk(it.Expr, func(e Expr) {
+			if a, ok := e.(Agg); ok {
+				where = append(where, a.Arg)
+			}
+		})
+	}
+	for _, j := range s.Joins {
+		where = append(where, j.On)
+	}
+	for _, e := range where {
+		bad := ""
+		Walk(e, func(x Expr) {
+			if c, ok := x.(Call); ok && funcsGrouping[c.Name] {
+				bad = c.Name
+			}
+		})
+		if bad != "" {
+			return nil, p.unsupported("the function " + bad + " outside a grouping")
+		}
+	}
 	return s, nil
 }
 
@@ -888,6 +912,12 @@ var funcsKnown = map[string]bool{
 	"LOWER": true, "UPPER": true, "TRIM": true, "LTRIM": true, "RTRIM": true,
 }
 
+// funcsGrouping are functions read only where they group rows, in a plain
+// SELECT item, GROUP BY or ORDER BY: date_trunc('month', d) in a Postgres
+// report. Their meaning differs between dialects, so they never go into a
+// definition.
+var funcsGrouping = map[string]bool{"DATE_TRUNC": true}
+
 func (p *parser) primary() (Expr, error) {
 	if err := p.enter(); err != nil {
 		return nil, err
@@ -1014,7 +1044,7 @@ func (p *parser) call(name string) (Expr, error) {
 		}
 		return a, nil
 	}
-	if !funcsKnown[name] {
+	if !funcsKnown[name] && !funcsGrouping[name] {
 		return nil, p.unsupported("the function " + name)
 	}
 	c := Call{Name: name}
