@@ -100,7 +100,7 @@ Then open `countermark-report.html`. Start with the top cause under "Why it fail
 | Your own agent over HTTP | Any of the above, plus CSV, Excel, YAML or JSON test files | Generally available | |
 | MCP agents | Any of the above | Generally available | |
 | dbt (MetricFlow) | MetricFlow metrics | Generally available | Uses the MetricFlow CLI (mf query) locally. Tested on DuckDB only. Read-only. Questions cover full years, last quarter and last month. |
-| SQL Server and Azure SQL | Measures you list in countermark.yaml, or tables | Public preview | You list the measures by hand. Without them, table mode (grade C). |
+| SQL Server and Azure SQL | Measures you list in countermark.yaml, or tables | Generally available | You list the measures by hand. Without them, table mode (grade C). Checked on Azure SQL with Microsoft Entra sign-in, and on SQL Server 2022 with a SQL login. Read-only. |
 
 What each release stage means: [Release stages](https://countermark.sh/docs/release-stages).
 

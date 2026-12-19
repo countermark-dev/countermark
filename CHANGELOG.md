@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.12] - 2026-12-19
+
+### Changed
+
+- SQL Server and Azure SQL are now Generally available, from Public preview, after a live test: an HTTP agent on gpt-4.1-nano over an Azure SQL database with 10,943 orders, signed in with Microsoft Entra through the Azure CLI, with right answers from 4 measures. The released 0.2.11 was checked against the same database. Limits: you list the measures by hand, and without them it asks about the tables (grade C). It only reads.
+
 ## [0.2.11] - 2026-12-19
 
 ### Added
