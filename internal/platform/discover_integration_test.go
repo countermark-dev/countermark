@@ -690,7 +690,7 @@ func TestDiscoveryBudgetIntegration(t *testing.T) {
 	}
 	db := open("cm_budget")
 	defer db.Close()
-	const tables = 50
+	const tables, views = 50, 9 // a view on every fifth table
 	setup := []string{"CREATE SCHEMA shop", `CREATE TABLE shop.customers (id int PRIMARY KEY, region text, segment text)`,
 		`INSERT INTO shop.customers SELECT g, (ARRAY['North','South','East','West'])[1 + g % 4], (ARRAY['Retail','Business'])[1 + g % 2] FROM generate_series(1, 500) g`}
 	for i := 1; i < tables; i++ {
@@ -729,8 +729,8 @@ func TestDiscoveryBudgetIntegration(t *testing.T) {
 	}
 	took := time.Since(start)
 	t.Logf("discovery on %d tables: %v, %d queries, %d proposals", len(cat.Tables), took.Round(time.Millisecond), len(sent), len(res.Proposals))
-	if len(cat.Tables) != tables {
-		t.Errorf("read %d tables, want %d", len(cat.Tables), tables)
+	if len(cat.Tables) != tables+views {
+		t.Errorf("read %d tables and views, want %d", len(cat.Tables), tables+views)
 	}
 	if took > 30*time.Second {
 		t.Errorf("discovery on %d tables took %v; the budget is 30 seconds", tables, took)
