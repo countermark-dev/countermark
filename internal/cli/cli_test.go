@@ -164,8 +164,17 @@ func TestLoop(t *testing.T) {
 	if r := cm(t, "doctor"); r.code != 0 || !strings.Contains(r.out, "3 ready") {
 		t.Errorf("doctor: %d\n%s", r.code, r.out)
 	}
-	if r := cm(t, "doctor", "--json"); r.code != 0 || !strings.HasPrefix(strings.TrimSpace(r.out), "[") {
-		t.Errorf("doctor --json: %s", r.out)
+	var doc struct {
+		Schema string
+		OK     bool
+		Checks []struct{ Name, Status string }
+	}
+	if r := cm(t, "doctor", "--json"); r.code != 0 || json.Unmarshal([]byte(r.out), &doc) != nil || doc.Schema != DoctorSchema || !doc.OK || len(doc.Checks) != 3 || doc.Checks[0].Status != "ok" {
+		t.Errorf("doctor --json: %+v\n%s", doc, r.out)
+	}
+	var ver map[string]string
+	if r := cm(t, "version", "--json"); json.Unmarshal([]byte(r.out), &ver) != nil || ver["schema"] != VersionSchema {
+		t.Errorf("version --json: %s", r.out)
 	}
 	r := cm(t, "gen")
 	if r.code != 0 || !strings.Contains(lastLine(r.out), "tests=48") {
@@ -691,7 +700,8 @@ func TestConfirmAsk(t *testing.T) {
 		code int
 	}{{"y\n", false, 0}, {"\n", false, ExitInterrupted}, {"no\n", false, ExitInterrupted}, {"", true, 0}} {
 		var errb bytes.Buffer
-		a := &App{Err: &errb, Mode: &term, Stdin: answer(c.in)}
+		yes := true
+		a := &App{Err: &errb, Mode: &term, Stdin: answer(c.in), Interactive: &yes}
 		err := a.confirmAsk(12, 1, "Databricks Genie space", "Each test is one Genie question.", c.yes)
 		code := 0
 		if ee := (*ExitError)(nil); errors.As(err, &ee) {

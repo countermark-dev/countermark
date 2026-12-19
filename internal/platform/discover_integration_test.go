@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -657,5 +658,89 @@ func TestSQLQuotes(t *testing.T) {
 		if got := sqlQuotes(in); got != want {
 			t.Errorf("%s: %s, want %s", in, got, want)
 		}
+	}
+}
+
+// TestDiscoveryBudgetIntegration is the performance budget for discovery:
+// 50 tables on Postgres, with keys, views and 5,000 rows each, are read and
+// proposed in under 30 seconds, and no query discovery sends loads a whole
+// table: every one is a catalog read, an aggregate or a limited read.
+func TestDiscoveryBudgetIntegration(t *testing.T) {
+	addr := os.Getenv("COUNTERMARK_TEST_POSTGRES")
+	pass := os.Getenv("COUNTERMARK_TEST_POSTGRES_PASSWORD")
+	if addr == "" || pass == "" {
+		t.Skip("COUNTERMARK_TEST_POSTGRES isn't set")
+	}
+	ctx := context.Background()
+	open := func(db string) *sql.DB {
+		u := &url.URL{Scheme: "postgres", User: url.UserPassword("postgres", pass), Host: addr, Path: "/" + db, RawQuery: "sslmode=disable&timezone=UTC"}
+		d, err := sql.Open("pgx", u.String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	admin := open("postgres")
+	defer admin.Close()
+	waitFor(t, admin)
+	for _, s := range []string{"DROP DATABASE IF EXISTS cm_budget", "CREATE DATABASE cm_budget"} {
+		if _, err := admin.ExecContext(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db := open("cm_budget")
+	defer db.Close()
+	const tables = 50
+	setup := []string{"CREATE SCHEMA shop", `CREATE TABLE shop.customers (id int PRIMARY KEY, region text, segment text)`,
+		`INSERT INTO shop.customers SELECT g, (ARRAY['North','South','East','West'])[1 + g % 4], (ARRAY['Retail','Business'])[1 + g % 2] FROM generate_series(1, 500) g`}
+	for i := 1; i < tables; i++ {
+		tn := fmt.Sprintf("shop.t%02d", i)
+		setup = append(setup,
+			fmt.Sprintf(`CREATE TABLE %s (id int PRIMARY KEY, customer_id int REFERENCES shop.customers(id), order_date date, status text, amount numeric(12,2), qty int)`, tn),
+			fmt.Sprintf(`INSERT INTO %s SELECT g, 1 + g %% 500, DATE '2024-01-01' + (g %% 700), (ARRAY['shipped','returned','open'])[1 + g %% 3], (g %% 97) * 1.5, 1 + g %% 5 FROM generate_series(1, 5000) g`, tn))
+		if i%5 == 0 {
+			setup = append(setup, fmt.Sprintf(`CREATE VIEW shop.v%02d AS SELECT status, SUM(amount) AS revenue FROM %s WHERE status <> 'returned' GROUP BY status`, i, tn))
+		}
+	}
+	setup = append(setup, "ANALYZE")
+	for _, s := range setup {
+		if _, err := db.ExecContext(ctx, s); err != nil {
+			t.Fatalf("%.100s: %v", s, err)
+		}
+	}
+
+	bounded := regexp.MustCompile(`(?i)\b(LIMIT|COUNT\(|MIN\(|MAX\(|SUM\(|EXISTS|pg_|information_schema)`)
+	var sent []string
+	run := sqlm.DB(db, true)
+	e := &sqlm.Engine{D: sqlm.Postgres, Run: run}
+	exec := func(ctx context.Context, q string) (*model.ResultTable, error) {
+		sent = append(sent, q)
+		return e.Execute(ctx, q)
+	}
+	start := time.Now()
+	cat, err := dbread.Postgres(dbread.Of(sqlm.Postgres))(ctx, exec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pr := &dbread.Prober{D: dbread.Of(sqlm.Postgres), Run: exec}
+	res, err := discover.Propose(ctx, cat, pr, discover.Options{Quote: sqlm.Postgres.Ident})
+	if err != nil {
+		t.Fatal(err)
+	}
+	took := time.Since(start)
+	t.Logf("discovery on %d tables: %v, %d queries, %d proposals", len(cat.Tables), took.Round(time.Millisecond), len(sent), len(res.Proposals))
+	if len(cat.Tables) != tables {
+		t.Errorf("read %d tables, want %d", len(cat.Tables), tables)
+	}
+	if took > 30*time.Second {
+		t.Errorf("discovery on %d tables took %v; the budget is 30 seconds", tables, took)
+	}
+	for _, q := range sent {
+		if !bounded.MatchString(q) {
+			t.Errorf("a query could load a whole table: %s", q)
+		}
+	}
+	if len(res.Proposals) < tables {
+		t.Errorf("only %d proposals from %d tables", len(res.Proposals), tables)
 	}
 }

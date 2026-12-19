@@ -110,6 +110,13 @@ jobs:
           echo "countermark --help: ${ms} ms on average"
           [ "$ms" -lt 100 ]
 
+      - name: Performance budgets
+        if: runner.os == 'Linux'
+        # Timing means nothing under -race, so these run on their own.
+        # The discovery budgets (50 tables on Postgres, 50 files) run in the
+        # integration job, where the databases are.
+        run: go test -count=1 -v -run 'TestLongRepliesAreQuick' ./internal/score/
+
       - name: Demo end to end
         shell: bash
         run: |

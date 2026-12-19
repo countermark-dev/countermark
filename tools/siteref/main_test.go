@@ -36,7 +36,7 @@ func TestOutputIsStable(t *testing.T) {
 	if err := json.Unmarshal(raw, &ref); err != nil {
 		t.Fatal(err)
 	}
-	if len(ref.Commands) < 10 || len(ref.ExitCodes) != 5 || len(ref.Causes) < 10 {
+	if len(ref.Commands) < 10 || len(ref.ExitCodes) != 6 || len(ref.Causes) < 10 {
 		t.Errorf("reference is missing parts: %d commands, %d exit codes, %d causes", len(ref.Commands), len(ref.ExitCodes), len(ref.Causes))
 	}
 	if len(ref.Messages) < 100 {

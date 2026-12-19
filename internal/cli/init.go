@@ -93,7 +93,7 @@ func (a *App) initCmd() *cobra.Command {
 					name = n
 				}
 			}
-			interactive := !yes && a.mode().Animate && a.Stdin != nil
+			interactive := !yes && a.canAsk()
 			if interactive && (kind == "" || (name == "" && kind != config.KindDemo)) {
 				w := newWizard(kind, name, location)
 				final, err := tea.NewProgram(w, tea.WithInput(a.Stdin), tea.WithOutput(a.Out)).Run()

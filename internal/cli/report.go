@@ -137,7 +137,10 @@ func (a *App) diffCmd() *cobra.Command {
 			if a.JSON {
 				enc := json.NewEncoder(a.Out)
 				enc.SetIndent("", "  ")
-				return enc.Encode(d)
+				return enc.Encode(struct {
+					Schema string `json:"schema"`
+					ui.DiffView
+				}{DiffSchema, d})
 			}
 			ui.Diff(a.Out, a.mode(), d)
 			return nil
@@ -315,9 +318,7 @@ func (a *App) doctorCmd() *cobra.Command {
 				}
 			}
 			if a.JSON {
-				enc := json.NewEncoder(a.Out)
-				enc.SetIndent("", "  ")
-				if err := enc.Encode(checks); err != nil {
+				if err := writeDoctorJSON(a.Out, checks); err != nil {
 					return err
 				}
 			}
@@ -347,7 +348,11 @@ func (a *App) doctorCmd() *cobra.Command {
 				if code == "" {
 					code = "permission"
 				}
-				return &ExitError{Code: ExitConfig, ErrCode: code}
+				exit := ExitConfig
+				if code == "auth" || code == "unreachable" {
+					exit = ExitUnreachable // can't reach or sign in, as opposed to a setting to fix
+				}
+				return &ExitError{Code: exit, ErrCode: code}
 			}
 			return nil
 		},
@@ -483,7 +488,7 @@ func (a *App) versionCmd() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			b := a.Build
-			info := map[string]string{"version": b.Version, "commit": b.Commit, "date": b.Date, "go": goVersion(), "os": goOS() + "/" + goArch()}
+			info := map[string]string{"schema": VersionSchema, "version": b.Version, "commit": b.Commit, "date": b.Date, "go": goVersion(), "os": goOS() + "/" + goArch()}
 			if a.JSON {
 				enc := json.NewEncoder(a.Out)
 				enc.SetIndent("", "  ")

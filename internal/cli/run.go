@@ -200,7 +200,7 @@ func (a *App) runCmd() *cobra.Command {
 				var ae *entra.AuthError
 				var te *entra.TimeoutError
 				if errors.As(err, &ae) || errors.As(err, &te) {
-					return &ExitError{Code: ExitConfig, ErrCode: "auth", Err: err, Problem: &ui.Problem{
+					return &ExitError{Code: ExitUnreachable, ErrCode: "auth", Err: err, Problem: &ui.Problem{
 						What: "Couldn't sign in", Why: []string{capital(strings.TrimSuffix(err.Error(), ".")) + "."},
 						Fixes: []ui.Fix{{Label: "Fix", Text: "check the sign-in:", Command: "countermark doctor"}}}}
 				}
@@ -308,7 +308,7 @@ func (a *App) confirmAsk(n, repeat int, label, note string, yes bool) error {
 			}
 		}
 	}
-	if yes || !m.Animate || a.Stdin == nil {
+	if yes || !a.canAsk() {
 		return nil
 	}
 	fmt.Fprint(a.Err, "Go on? [y/N] ")

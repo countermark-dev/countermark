@@ -43,6 +43,8 @@ type sqlSource struct {
 	close   func() error
 	// read reads the catalog for discovery; nil where there's none.
 	read dbread.Reader
+	// session, when set, keeps a connection open for discovery's queries.
+	session func(ctx context.Context) (func(), error)
 }
 
 // tableDefault caps table-mode questions when tables: has no max.
@@ -130,7 +132,8 @@ func openSQLSource(cfg *config.Config, s *sqlSource) (*Conn, error) {
 		Doctor:     func(ctx context.Context) []Check { return sqlDoctor(ctx, s, groups, auto) },
 	}
 	if s.read != nil {
-		c.Discovery = &Discovery{Engine: s.name, Label: s.label, Read: s.read, Run: s.engine.Execute, D: dbread.Of(s.engine.D), Measures: ms}
+		c.Discovery = &Discovery{Engine: s.name, Label: s.label, Read: s.read, Run: s.engine.Execute, D: dbread.Of(s.engine.D), Measures: ms,
+			Session: s.session}
 	}
 	return c, nil
 }

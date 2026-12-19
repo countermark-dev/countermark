@@ -11,8 +11,12 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"strings"
 	"time"
+
+	"github.com/spf13/cobra"
+	"golang.org/x/term"
 
 	"github.com/countermark-dev/countermark/internal/config"
 	"github.com/countermark-dev/countermark/internal/model"
@@ -23,12 +27,16 @@ import (
 
 // Exit codes, as documented at countermark.sh/docs/exit-codes.
 const (
-	ExitOK          = 0 // ran fine, score at or above the gate
-	ExitBelowGate   = 1 // score below the gate
-	ExitConfig      = 2 // config or permission problem
-	ExitUnreachable = 3 // platform or agent unreachable, or rate limited past retries
-	ExitInterrupted = 4 // interrupted; finished answers are saved
+	ExitOK          = 0   // ran fine, score at or above the gate
+	ExitBelowGate   = 1   // score below the gate
+	ExitConfig      = 2   // config, usage or permission problem
+	ExitUnreachable = 3   // can't reach or sign in to the platform or agent, or rate limited past retries
+	ExitInternal    = 4   // a bug in Countermark; please report it
+	ExitInterrupted = 130 // stopped with Ctrl+C or a no; finished answers are saved
 )
+
+// IssueURL is where a bug in Countermark gets reported.
+const IssueURL = "https://github.com/countermark-dev/countermark/issues/new?template=bug_report.yml"
 
 // Build is set by the linker for release builds.
 type Build struct {
@@ -44,6 +52,14 @@ type App struct {
 	Err    io.Writer
 	Stdout *os.File // for terminal detection; nil in tests
 	Stdin  *os.File // for the init wizard; nil means no prompts
+	// Interactive, when set, says whether Stdin is a terminal, for tests.
+	Interactive *bool
+	// extra are commands tests add, and parent a context they cancel.
+	extra  []*cobra.Command
+	parent context.Context
+	// ran is set once a command starts, so an error before it is a usage
+	// error and one after it isn't.
+	ran    bool
 	Getenv func(string) string
 	Now    func() time.Time
 
@@ -141,30 +157,49 @@ func (a *App) Run(args []string) int {
 	if a.OpenBrowser == nil {
 		a.OpenBrowser = openBrowser
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	parent := a.parent
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, stop := signal.NotifyContext(parent, os.Interrupt)
 	defer stop()
 
 	start := time.Now()
-	root := a.root()
-	root.SetArgs(args)
-	root.SetOut(a.Out)
-	root.SetErr(a.Err)
-	err := root.ExecuteContext(ctx)
+	err := a.execute(ctx, args)
 
 	code := ExitOK
 	var ee *ExitError
+	var pe *os.PathError
 	switch {
 	case err == nil:
+	case ctx.Err() != nil && !(errors.As(err, &ee) && ee.Code == ExitInterrupted):
+		// Ctrl+C, in a command with nothing of its own to say about it.
+		code = ExitInterrupted
+		a.event.ErrorCode = "interrupted"
+		again := "countermark " + strings.Join(args, " ")
+		a.printError(&ExitError{Code: ExitInterrupted, Problem: &ui.Problem{What: "Stopped", Warn: true,
+			Why:   []string{"Nothing is half-written: Countermark writes each file whole or not at all."},
+			Fixes: []ui.Fix{{Label: "Again", Text: "run it again when you're ready:", Command: strings.TrimSpace(again)}}}})
 	case errors.As(err, &ee):
 		code = ee.Code
 		a.event.ErrorCode = ee.ErrCode
 		a.printError(ee)
-	default:
-		// Flag and argument errors from cobra.
+	case !a.ran:
+		// Flag and argument errors from cobra, before the command ran.
 		code = ExitConfig
 		a.event.ErrorCode = "usage"
 		a.printError(&ExitError{Code: ExitConfig, Problem: &ui.Problem{What: strings.TrimSuffix(err.Error(), "."),
 			Fixes: []ui.Fix{{Label: "Help", Text: "see the commands and flags:", Command: "countermark --help"}}}})
+	case errors.As(err, &pe):
+		code = ExitConfig
+		a.event.ErrorCode = "file"
+		a.printError(&ExitError{Code: ExitConfig, Err: err, Problem: &ui.Problem{
+			What: fmt.Sprintf("Couldn't %s %s", pathOp(pe.Op), pe.Path), Why: []string{sentence(pe.Err.Error())},
+			Fixes: []ui.Fix{{Label: "Fix", Text: "check the folder exists and that you can read and write in it, then run the command again."}}}})
+	default:
+		code = ExitInternal
+		a.event.ErrorCode = "internal"
+		a.printError(internalProblem(err.Error(), ""))
 	}
 
 	if a.Telemetry != nil && a.event.Command != "" {
@@ -172,6 +207,62 @@ func (a *App) Run(args []string) int {
 		telemetry.Wait(a.Telemetry.Send(a.event))
 	}
 	return code
+}
+
+// execute runs the command, and turns a panic into a bug report instead of
+// a stack trace. The trace is shown only with --debug.
+func (a *App) execute(ctx context.Context, args []string) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			stack := ""
+			if a.Debug != "" {
+				stack = string(debug.Stack())
+			}
+			err = internalProblem(fmt.Sprint(r), stack)
+		}
+	}()
+	root := a.root()
+	root.SetArgs(args)
+	root.SetOut(a.Out)
+	root.SetErr(a.Err)
+	return root.ExecuteContext(ctx)
+}
+
+// internalProblem is a bug in Countermark: what happened, that it isn't the
+// user's doing, and where to report it.
+func internalProblem(what, stack string) *ExitError {
+	pr := &ui.Problem{What: "Countermark hit a bug: " + strings.TrimSuffix(what, "."),
+		Why:   []string{"This isn't caused by your config or your agent. Anything already saved is safe."},
+		Fixes: []ui.Fix{{Label: "Report it", Text: "with what you ran and the output of countermark version:", Command: IssueURL}}}
+	if stack == "" {
+		pr.Note = "Run the command again with --debug to see where it happened."
+	} else {
+		pr.Why = append(pr.Why, "Debug: "+stack)
+	}
+	return &ExitError{Code: ExitInternal, ErrCode: "internal", Problem: pr}
+}
+
+// pathOp is a file operation in words.
+func pathOp(op string) string {
+	switch op {
+	case "open", "read", "stat", "lstat", "readdir":
+		return "read"
+	case "mkdir", "write", "rename", "chmod", "create", "remove":
+		return "write"
+	}
+	return op
+}
+
+// canAsk reports whether Countermark may ask a question: output is a
+// terminal it animates, and input is a terminal too. Tests pass a reader.
+func (a *App) canAsk() bool {
+	if a.Stdin == nil || !a.mode().Animate {
+		return false
+	}
+	if a.Interactive != nil {
+		return *a.Interactive
+	}
+	return term.IsTerminal(int(a.Stdin.Fd()))
 }
 
 func (a *App) printError(e *ExitError) {

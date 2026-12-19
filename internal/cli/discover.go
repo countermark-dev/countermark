@@ -137,6 +137,11 @@ func (a *App) discover(ctx context.Context, d *platform.Discovery) (*found, erro
 	if !quiet {
 		p.Line("Reading %s: tables, keys, views, routines and query history", d.Label)
 	}
+	if d.Session != nil {
+		if done, err := d.Session(ctx); err == nil {
+			defer done()
+		}
+	}
 	cat, err := d.Read(ctx, d.Run)
 	if err != nil {
 		return nil, discoverProblem(d, err)
@@ -219,7 +224,7 @@ func (a *App) offer(ctx context.Context, path string, d *platform.Discovery, f *
 	for i, pr := range res.Proposals {
 		sentences[i] = discover.Sentence(pr)
 	}
-	interactive := !yes && !a.JSON && !a.Quiet && a.mode().Animate && a.Stdin != nil
+	interactive := !yes && !a.JSON && !a.Quiet && a.canAsk()
 	if !a.JSON && !a.Quiet {
 		a.showFound(f, sentences)
 	}

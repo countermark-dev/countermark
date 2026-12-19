@@ -133,6 +133,10 @@ type Discovery struct {
 	D      dbread.Dialect
 	// Measures are the measures already in countermark.yaml, which win.
 	Measures []sqlm.Measure
+	// Session, when set, keeps one connection open for the many small
+	// queries discovery sends, until the func it returns is called. If it
+	// fails, each query opens its own.
+	Session func(ctx context.Context) (func(), error)
 }
 
 // TruthSources returns the sources, loading them if needed.

@@ -68,8 +68,12 @@ func FileName(f Format) string {
 	return "countermark-report.html"
 }
 
+// JSONSchema names the layout of the JSON report.
+const JSONSchema = "countermark.report/1"
+
 // JSONReport is the --format json output. Format 1; fields are only ever added.
 type JSONReport struct {
+	Schema    string       `json:"schema"`
 	Format    int          `json:"format"`
 	Version   string       `json:"countermark_version"`
 	Agent     string       `json:"agent"`
@@ -172,7 +176,7 @@ type JSONTest struct {
 
 // JSONOf builds the JSON report.
 func JSONOf(v View) JSONReport {
-	j := JSONReport{Format: 1, Version: v.Version, Agent: v.Agent, StartedAt: v.StartedAt, Seconds: v.Duration.Seconds(),
+	j := JSONReport{Schema: JSONSchema, Format: 1, Version: v.Version, Agent: v.Agent, StartedAt: v.StartedAt, Seconds: v.Duration.Seconds(),
 		Sample: v.Sample, Score: v.Score, Gate: v.Gate, GatePass: v.GatePass, Tolerance: v.Tolerance, Counts: v.Counts,
 		Causes: []JSONCause{}, Conflicts: v.Conflicts, Ambiguous: []JSONAmbiguous{}, Tests: []JSONTest{}, Credit: v.Credit,
 		RunID: v.RunID, Provenance: v.Provenance}

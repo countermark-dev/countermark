@@ -93,14 +93,14 @@ func Doctor(w io.Writer, m Mode, agent string, checks []Check) (ready, warnings,
 		switch {
 		case c.OK:
 			ready++
-			p.Line("%s %s%s", m.Ok(), Pad(c.Name, 40), m.Grey(c.Detail))
+			p.Line("%s %s%s", m.Status("ok"), Pad(c.Name, 40), m.Grey(c.Detail))
 			if c.Note != "" {
 				notes = append(notes, c.Note)
 			}
 		default:
-			sym := m.FailSym()
+			sym := m.Status("fail")
 			if c.Warn {
-				sym = m.Warn()
+				sym = m.Status("warn")
 				warnings++
 			} else {
 				problems++
@@ -113,12 +113,16 @@ func Doctor(w io.Writer, m Mode, agent string, checks []Check) (ready, warnings,
 			if c.Why != "" {
 				p.Line("  %s", c.Why)
 			}
-			if c.Fix != "" || c.Command != "" {
+			switch {
+			case c.Fix != "" || c.Command != "":
 				fix := c.Fix
 				if c.Command != "" {
 					fix = strings.TrimSpace(fix + " " + m.Blue(c.Command))
 				}
 				p.Line("  %s Fix: %s", m.Arrow(), fix)
+			case !c.Warn:
+				// Every failure gets a fix line, even one with no known fix.
+				p.Line("  %s Fix: see the full error, then fix what it names: %s", m.Arrow(), m.Blue("countermark doctor --debug"))
 			}
 			if c.Note != "" {
 				notes = append(notes, c.Note)

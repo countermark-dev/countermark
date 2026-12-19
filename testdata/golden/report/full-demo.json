@@ -1,4 +1,5 @@
 {
+  "schema": "countermark.report/1",
   "format": 1,
   "countermark_version": "0.1.0",
   "agent": "SalesAgent",

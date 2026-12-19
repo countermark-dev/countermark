@@ -104,6 +104,26 @@ func (m Mode) Ok() string {
 	return "[ok]"
 }
 
+// Status is a check's state as a symbol and a word, so a screen reader
+// reads the word: "✓ ok" in colour, "[ok]" in plain text.
+func (m Mode) Status(state string) string {
+	switch state {
+	case "ok":
+		if m.Color {
+			return m.Green("✓ ok")
+		}
+	case "fail":
+		if m.Color {
+			return m.Red("✗ fail")
+		}
+	case "warn":
+		if m.Color {
+			return m.Amber("! warn")
+		}
+	}
+	return "[" + state + "]"
+}
+
 func (m Mode) FailSym() string {
 	if m.Color {
 		return m.Red("✗")
