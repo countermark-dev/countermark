@@ -129,6 +129,8 @@ func (c Cause) Short() string {
 		return "the query works nothing out"
 	case CauseUnclear:
 		return "nothing in the query explains it"
+	case CauseDefinition:
+		return fmt.Sprintf("another definition (%s, not %s)", c.Agent, c.Right)
 	case CauseMisreported:
 		return fmt.Sprintf("its query gives %s, the reply says %s", c.Right, c.Agent)
 	default:
@@ -173,6 +175,8 @@ func (c Cause) Long() string {
 		return "Unclear: the agent's query doesn't work out an answer"
 	case CauseUnclear:
 		return "Unclear: nothing in the agent's query explains the number"
+	case CauseDefinition:
+		return fmt.Sprintf("Another definition: the answer matches %s, the evidence supports %s", c.Agent, c.Right)
 	case CauseMisreported:
 		return "Misreported: the agent's query is right, the reply isn't"
 	default:

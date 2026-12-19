@@ -138,7 +138,7 @@ func (a *App) initCmd() *cobra.Command {
 			if data != "" && engine == "" {
 				return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{What: "--data needs --engine",
 					Why:   []string{"--data says where the data is in the database --engine names."},
-					Fixes: []ui.Fix{{Label: "Fix", Text: "for example:", Command: "countermark init --agent http --workspace http://localhost:8000/ask --engine postgres --data db.example.com/shop"}}}}
+					Fixes: []ui.Fix{{Label: "Fix", Text: "for example:", Command: "countermark init --agent http --workspace http://localhost:8000/ask --engine postgres --data sales.postgres.database.azure.com/shop"}}}}
 			}
 			if engine != "" {
 				cfg.Engine = map[string]map[string]any{engine: {}}
@@ -146,7 +146,7 @@ func (a *App) initCmd() *cobra.Command {
 					settings, err := dataSettings(engine, data)
 					if err != nil {
 						return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{What: capital(err.Error()),
-							Fixes: []ui.Fix{{Label: "Fix", Text: "for example:", Command: "countermark init --agent http --workspace http://localhost:8000/ask --engine postgres --data db.example.com/shop"}}}}
+							Fixes: []ui.Fix{{Label: "Fix", Text: "for example:", Command: "countermark init --agent http --workspace http://localhost:8000/ask --engine postgres --data sales.postgres.database.azure.com/shop"}}}}
 					}
 					cfg.Engine[engine] = settings
 					if len(cfg.Sources) == 0 && len(sources) == 0 {
@@ -223,7 +223,7 @@ func (a *App) initCmd() *cobra.Command {
 		flagDoc{Name: "workspace", When: "every agent but demo: a Fabric workspace, a Databricks URL, a Snowflake account, or your agent's URL or command", Example: "countermark init --agent genie:\"Sales Genie\" --workspace https://adb-1234567890123456.7.azuredatabricks.net"},
 		flagDoc{Name: "source", When: "you'd rather name the sources of truth than let init find them", Example: "countermark init --agent http --workspace http://localhost:8000/ask --source file=tests/questions.xlsx"},
 		flagDoc{Name: "endpoint", Platform: "Microsoft Foundry", When: "testing a Foundry agent: the project endpoint from the Foundry portal", Example: "countermark init --agent foundry:SalesAgent --endpoint https://<resource>.services.ai.azure.com/api/projects/<project> --engine powerbi"},
-		flagDoc{Name: "data", When: "with --engine sqlserver, postgres, bigquery or files, so init can connect and find measures", Example: "countermark init --agent http --workspace http://localhost:8000/ask --engine postgres --data db.example.com/shop"},
+		flagDoc{Name: "data", When: "with --engine sqlserver, postgres, bigquery or files, so init can connect and find measures", Example: "countermark init --agent http --workspace http://localhost:8000/ask --engine postgres --data sales.postgres.database.azure.com/shop"},
 		flagDoc{Name: "engine", When: "an HTTP, MCP or Foundry agent: names the platform that works out the right answers", Example: "countermark init --agent http --workspace http://localhost:8000/ask --engine powerbi"},
 		flagDoc{Name: "tenant", Platform: "Microsoft sign-in", When: "a personal Microsoft account, or a guest in another company's directory", Example: "countermark init --tenant contoso.onmicrosoft.com"},
 		flagDoc{Name: "auth", When: "anything but your own browser sign-in: a service principal in CI, a Snowflake key pair, the Azure CLI", Example: "countermark init --agent cortex:SALES.PUBLIC.ORDERS_SV --workspace myorg-myaccount --auth keypair"},

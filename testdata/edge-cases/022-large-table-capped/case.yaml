@@ -2,7 +2,7 @@
 id: 22
 slug: large-table-capped
 title: Very large tables
-description: A table has thousands of distinct values in one text column.
+description: One text column in a table has more distinct values than the cap of 1,000.
 trap: Counting every distinct value of every column on a big table is slow and costly.
 must: Stop counting a column's distinct values at the cap (1,000), so a big table costs no more than a small one, and don't offer the column as a dimension.
 kind: discovery

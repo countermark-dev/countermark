@@ -123,6 +123,7 @@ func TestFilteredWording(t *testing.T) {
 	}{
 		{model.Measure{Name: "Cancellations", Unit: model.UnitCurrency}, country, "What were cancellations in CA in 2025?"},
 		{model.Measure{Name: "Transactions", Unit: model.UnitCount}, country, "How many transactions were there in CA in 2025?"},
+		{model.Measure{Name: "Number of Orders", Unit: model.UnitCount}, country, "How many orders were there in CA in 2025?"},
 		{model.Measure{Name: "Units Sold", Unit: model.UnitCount}, country, "How many units did we sell in CA in 2025?"},
 		{model.Measure{Name: "Revenue", Unit: model.UnitCurrency}, country, "What was revenue in CA in 2025?"},
 		{model.Measure{Name: "Avg Order Value", Unit: model.UnitCurrency}, country, "What was the average order value in CA in 2025?"},

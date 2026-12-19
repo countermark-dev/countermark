@@ -61,11 +61,13 @@ func TestLongRepliesAreQuick(t *testing.T) {
 	}
 	for _, unit := range []string{"1,", "1.1 ", "$1", "9"} {
 		short, long := strings.Repeat(unit, 10000/len(unit)), strings.Repeat(unit, 100000/len(unit))
-		a, b := best(short, 5), best(long, 2)
+		a, b := best(short, 5), best(long, 3)
 		if a < time.Millisecond {
 			a = time.Millisecond // too quick to measure: compare with 1 ms
 		}
-		if ratio := float64(b) / float64(a); ratio > 30 {
+		// Linear is about 10; quadratic is about 100. 40 leaves room for
+		// garbage collection on a busy machine and still catches quadratic.
+		if ratio := float64(b) / float64(a); ratio > 40 {
 			t.Errorf("%q: 10 KB took %v and 100 KB %v, %.0f times as long", unit, a, b, ratio)
 		}
 	}

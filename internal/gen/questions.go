@@ -437,6 +437,17 @@ func capFirst(s string) string {
 	return string(r)
 }
 
+// countedThing is what a count measure counts: "number of orders" and
+// "count of orders" count orders, so the question says "How many orders".
+func countedThing(m string) string {
+	for _, p := range []string{"total number of ", "number of ", "count of ", "no. of ", "num of "} {
+		if rest, ok := strings.CutPrefix(strings.ToLower(m), p); ok && rest != "" {
+			return m[len(p):]
+		}
+	}
+	return m
+}
+
 // templates per kind: formal, short, casual. %[1]s measure, %[2]s period, %[3]s filter, %[4]s short period, %[5]s filter value.
 func (c candidate) phrasings() []string {
 	m := Spoken(c.measure)
@@ -455,10 +466,11 @@ func (c candidate) phrasings() []string {
 					fmt.Sprintf("how many %s %s", m, pb),
 				}
 			}
+			n := countedThing(m)
 			return []string{
-				fmt.Sprintf("How many %s did we have %s?", m, p),
+				fmt.Sprintf("How many %s did we have %s?", n, p),
 				fmt.Sprintf("%s %s?", capFirst(m), ps),
-				fmt.Sprintf("how many %s %s", m, pb),
+				fmt.Sprintf("how many %s %s", n, pb),
 			}
 		}
 		if isPluralMeasure(m) {
@@ -483,10 +495,11 @@ func (c candidate) phrasings() []string {
 					fmt.Sprintf("number of %s %s %s", m, f, pb),
 				}
 			}
+			n := countedThing(m)
 			return []string{
-				fmt.Sprintf("How many %s were there %s %s?", m, f, p),
+				fmt.Sprintf("How many %s were there %s %s?", n, f, p),
 				fmt.Sprintf("%s %s %s?", ps, v, m),
-				fmt.Sprintf("number of %s %s %s", m, f, pb),
+				fmt.Sprintf("number of %s %s %s", n, f, pb),
 			}
 		}
 		if isPluralMeasure(m) {
