@@ -85,7 +85,10 @@ type JSONReport struct {
 	Since     *JSONSince   `json:"since_last_run,omitempty"`
 	Causes    []JSONCause  `json:"causes"`
 	Conflicts []string     `json:"conflicts"`
-	Tests     []JSONTest   `json:"tests"`
+	// Ambiguous lists answers that match another definition the database
+	// also supports.
+	Ambiguous []JSONAmbiguous `json:"ambiguous"`
+	Tests     []JSONTest      `json:"tests"`
 	// Repeat and Consistency are set only when each question was asked
 	// more than once (run --repeat).
 	Repeat      int              `json:"repeat,omitempty"`
@@ -114,6 +117,16 @@ type JSONFlip struct {
 	ID       string   `json:"id"`
 	Question string   `json:"question"`
 	Answers  []string `json:"answers"`
+}
+
+// JSONAmbiguous is one answer that matches another definition of a measure.
+type JSONAmbiguous struct {
+	ID        string `json:"id"`
+	Question  string `json:"question"`
+	Got       string `json:"got"`
+	Expected  string `json:"expected"`
+	Used      string `json:"definition_used"`
+	Supported string `json:"definition_supported"`
 }
 
 // JSONSince is the change from the previous run.
@@ -157,7 +170,10 @@ type JSONTest struct {
 func JSONOf(v View) JSONReport {
 	j := JSONReport{Format: 1, Version: v.Version, Agent: v.Agent, StartedAt: v.StartedAt, Seconds: v.Duration.Seconds(),
 		Sample: v.Sample, Score: v.Score, Gate: v.Gate, GatePass: v.GatePass, Tolerance: v.Tolerance, Counts: v.Counts,
-		Causes: []JSONCause{}, Conflicts: v.Conflicts, Tests: []JSONTest{}, Credit: v.Credit}
+		Causes: []JSONCause{}, Conflicts: v.Conflicts, Ambiguous: []JSONAmbiguous{}, Tests: []JSONTest{}, Credit: v.Credit}
+	for _, a := range v.Ambiguous {
+		j.Ambiguous = append(j.Ambiguous, JSONAmbiguous{ID: a.ID, Question: a.Question, Got: a.Said, Expected: a.Right, Used: a.Used, Supported: a.Supported})
+	}
 	if c := v.Consistency; c != nil {
 		j.Repeat = c.Repeat
 		j.Consistency = &JSONConsistency{Repeat: c.Repeat, Asked: c.Asked, RightEvery: c.RightEvery, Flipped: c.Flipped,
@@ -228,6 +244,9 @@ func MarkdownText(v View) string {
 		fmt.Fprintf(&b, " (%s since %s)", signed(*v.Delta), v.SinceDate)
 	}
 	fmt.Fprintf(&b, ". %d pass, %d fail, %d unclear", v.Counts.Pass, v.Counts.Fail, v.Counts.Unclear)
+	if v.Counts.Ambiguous > 0 {
+		fmt.Fprintf(&b, ", %d ambiguous", v.Counts.Ambiguous)
+	}
 	if v.Gate > 0 {
 		if v.GatePass {
 			fmt.Fprintf(&b, ". Gate %d: passed", v.Gate)
@@ -261,6 +280,13 @@ func MarkdownText(v View) string {
 		b.WriteString("| Test | Question | Agent said | Right answer | Cause |\n|---|---|---:|---:|---|\n")
 		for _, f := range v.Failures {
 			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s |\n", f.ID, mdCell(f.Question), mdCell(f.Said), mdCell(f.Right), f.Cause)
+		}
+		b.WriteString("\n")
+	}
+	if len(v.Ambiguous) > 0 {
+		b.WriteString("| Ambiguous | Question | Agent said | Definition the agent used | Definition the evidence supports |\n|---|---|---:|---|---|\n")
+		for _, a := range v.Ambiguous {
+			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s |\n", a.ID, mdCell(a.Question), mdCell(a.Said), mdCell(a.Used), mdCell(a.Supported))
 		}
 		b.WriteString("\n")
 	}

@@ -153,6 +153,10 @@ type Score struct {
 	// questions whose runs gave different answers) is above it. Only with
 	// run.repeat above 1. Unset means no check; 0 allows no flips.
 	MinConsistency *int `yaml:"min_consistency,omitempty"`
+	// FailOnAmbiguous fails the run when an answer matches another
+	// definition of a measure (the ambiguous outcome) rather than the one
+	// in countermark.yaml.
+	FailOnAmbiguous bool `yaml:"fail_on_ambiguous,omitempty"`
 }
 
 // Run controls asking.

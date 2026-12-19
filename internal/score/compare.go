@@ -146,6 +146,10 @@ func Judge(t model.Test, r *model.Reply, tol Tolerance) model.Result {
 	res.Verdict = model.Fail
 	if alt, ok := matchAlternate(t, got, tol); ok {
 		res.Cause, res.CauseAgent, res.CauseRight = alt.Cause, alt.Agent, alt.Right
+		if alt.Cause == CauseDefinition {
+			// Right by another definition the database also supports.
+			res.Verdict = model.Ambiguous
+		}
 		if alt.Cause == CauseChangeCount {
 			// "How much did it change" can fairly be answered with a count.
 			res.Verdict = model.Unclear

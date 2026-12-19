@@ -71,6 +71,7 @@ engine:
     dataset: sales
 `
 	t.Run("measures", func(t *testing.T) { checkSQLSource(t, base+testMeasures("sales.orders", "COUNT(*)")) })
+	t.Run("definitions", func(t *testing.T) { checkSQLDefinitions(t, base+definitionMeasures("sales.orders")) })
 	// The emulator has no INFORMATION_SCHEMA, so table mode is checked
 	// against real BigQuery in the live test instead.
 

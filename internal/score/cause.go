@@ -45,6 +45,11 @@ const (
 	// question wasn't answered. The result is Errored, not Fail: the
 	// identity the agent runs as needs access, the agent isn't wrong.
 	CauseNoAccess = "no-access"
+	// CauseDefinition: the answer matches another definition of the
+	// measure that the database also supports, with less evidence. The
+	// result is Ambiguous, not Fail. Agent holds the definition the agent
+	// used, Right the one the evidence supports.
+	CauseDefinition = "definition"
 )
 
 // Named reports whether the cause says what went wrong, rather than
@@ -188,6 +193,8 @@ func (c Cause) Label() string {
 		return "different answers between runs"
 	case CauseNoAccess:
 		return "agent can't access the data"
+	case CauseDefinition:
+		return "another definition"
 	default:
 		return strings.ReplaceAll(c.Key, "-", " ")
 	}
@@ -234,6 +241,9 @@ func (c Cause) Explain() (why, fix string) {
 			"make the agent's instructions say exactly how to answer this kind of question, then ask it again with --repeat to check it gives one answer every time."
 	case CauseNoAccess:
 		return "The agent said it doesn't have access to the data it needs, so it didn't answer.", NoAccessFix + " Then ask again: countermark run --resume."
+	case CauseDefinition:
+		return fmt.Sprintf("The agent's number matches the measure %s. The evidence supports %s.", c.Agent, c.Right),
+			"decide which definition your team means, tell the agent, and keep that one in countermark.yaml."
 	case CauseNoAnswer:
 		return "The agent's query doesn't work out an answer, so there's nothing in it to compare.", "look at the reply: the agent may be missing data it needs."
 	case CauseUnclear:

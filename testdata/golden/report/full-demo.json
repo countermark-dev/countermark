@@ -12,6 +12,7 @@
     "pass": 133,
     "fail": 24,
     "unclear": 7,
+    "ambiguous": 0,
     "errors": 0,
     "grade_c": 12,
     "conflicts": 1,
@@ -52,6 +53,7 @@
   "conflicts": [
     "Example queries on SalesAgent and Sales semantic model give different answers to \"What was revenue last quarter?\": $2,543,832.60 and $2,480,483.69 (2.6% apart). Decide which one is right, then fix the other."
   ],
+  "ambiguous": [],
   "tests": [
     {
       "id": "t-0001",

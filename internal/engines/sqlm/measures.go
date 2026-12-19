@@ -40,7 +40,44 @@ type Measure struct {
 	FiscalStart int // 1 to 12; 0 or 1 means no fiscal calendar
 	Dimensions  []string
 	Unit        model.Unit
+	// Filter is a condition every row must meet, in the source's own SQL:
+	// status <> 'cancelled'.
+	Filter string
+	// Joins take the table to dimension tables, many rows to one. A
+	// dimension on a joined table is written table.column.
+	Joins []Join
+	// Evidence says where a discovered measure was found. Empty for a
+	// measure a person wrote.
+	Evidence string
+	// Grade is B for a measure found in views, routines or history, C for
+	// one from the schema only. Empty is a measure a person wrote: A.
+	Grade model.Grade
+	// Alts are other definitions with less evidence. Each one's right
+	// answer is worked out too; an agent that gives one is ambiguous.
+	Alts []Alt
+	// keyDate is the date column period filters name, when an alternative
+	// counts periods by another column.
+	keyDate string
 }
+
+// Join is one many-to-one join from a measure's table.
+type Join struct {
+	Table  string
+	On     [][2]string // pairs of this table's column, the joined table's column
+	Filter string      // a condition on the joined table, like is_current = 1
+}
+
+// Alt is another definition of a measure.
+type Alt struct {
+	Label      string
+	Expr       string // empty: the measure's own
+	Filter     string // the whole filter for this definition; empty is none
+	DateColumn string // empty: the measure's own
+}
+
+// AltSep joins a measure's name and an alternative's number, counted
+// from 1: revenue~1 is the first alternative.
+const AltSep = "~"
 
 // SettingError is a problem in the measures list.
 type SettingError struct{ What, Fix string }
@@ -77,13 +114,32 @@ func ParseMeasures(engine string, raw any) ([]Measure, error) {
 		}
 		for k := range m {
 			switch k {
-			case "name", "expr", "table", "date_column", "fiscal_start_month", "dimensions", "unit":
+			case "name", "expr", "table", "date_column", "fiscal_start_month", "dimensions", "unit",
+				"filter", "joins", "evidence", "grade", "alternatives":
 			default:
 				return nil, &SettingError{What: fmt.Sprintf("%s has %s, which isn't a measure setting", at, k),
-					Fix: "use name, expr, table, date_column, fiscal_start_month, dimensions and unit"}
+					Fix: "use name, expr, table, date_column, fiscal_start_month, dimensions, unit, filter, joins, evidence, grade and alternatives"}
 			}
 		}
-		me := Measure{Name: str("name"), Expr: str("expr"), Table: str("table"), DateColumn: str("date_column")}
+		me := Measure{Name: str("name"), Expr: str("expr"), Table: str("table"), DateColumn: str("date_column"),
+			Filter: str("filter"), Evidence: str("evidence")}
+		switch g := str("grade"); g {
+		case "":
+		case "B", "C":
+			if me.Evidence == "" && g == "B" {
+				return nil, &SettingError{What: at + " has grade B but no evidence", Fix: "a measure you wrote is grade A: take grade out"}
+			}
+			me.Grade = model.Grade(g)
+		case "A":
+		default:
+			return nil, &SettingError{What: fmt.Sprintf("%s.grade is %s", at, g), Fix: "take grade out for a measure you wrote, or use B or C for a discovered one"}
+		}
+		if err := parseJoins(at, m["joins"], &me); err != nil {
+			return nil, err
+		}
+		if err := parseAlts(at, m["alternatives"], &me); err != nil {
+			return nil, err
+		}
 		for _, req := range []struct{ k, v string }{{"name", me.Name}, {"expr", me.Expr}, {"table", me.Table}, {"date_column", me.DateColumn}} {
 			if req.v == "" {
 				return nil, &SettingError{What: at + " has no " + req.k, Fix: "every measure needs name, expr, table and date_column"}
@@ -91,6 +147,12 @@ func ParseMeasures(engine string, raw any) ([]Measure, error) {
 		}
 		if me.Name != "" && !nameRE.MatchString(me.Name) {
 			return nil, &SettingError{What: fmt.Sprintf("%s.name is %q", at, me.Name), Fix: "start it with a letter and use letters, digits, spaces and _"}
+		}
+		for _, d := range dimsOf(m["dimensions"]) {
+			if i := strings.Index(d, "."); i > 0 && !joined(me, d[:i]) {
+				return nil, &SettingError{What: fmt.Sprintf("%s has the dimension %s, but no join to %s", at, d, d[:i]),
+					Fix: "add the table under joins:, or use a column of " + me.Table}
+			}
 		}
 		key := strings.ToLower(me.Name)
 		if seen[key] {
@@ -128,6 +190,105 @@ func ParseMeasures(engine string, raw any) ([]Measure, error) {
 		out = append(out, me)
 	}
 	return out, nil
+}
+
+func dimsOf(raw any) []string {
+	list, _ := raw.([]any)
+	var out []string
+	for _, x := range list {
+		out = append(out, strings.TrimSpace(fmt.Sprint(x)))
+	}
+	return out
+}
+
+// joined says whether the measure joins a table whose last name part is short.
+func joined(m Measure, short string) bool {
+	for _, j := range m.Joins {
+		if strings.EqualFold(lastPart(j.Table), short) {
+			return true
+		}
+	}
+	return false
+}
+
+func lastPart(name string) string {
+	if i := strings.LastIndex(name, "."); i >= 0 {
+		return name[i+1:]
+	}
+	return name
+}
+
+func parseJoins(at string, raw any, me *Measure) error {
+	if raw == nil {
+		return nil
+	}
+	list, ok := raw.([]any)
+	if !ok {
+		return &SettingError{What: at + ".joins isn't a list", Fix: "write each join as - { table: sales.customers, on: [[customer_id, id]] }"}
+	}
+	for i, x := range list {
+		jat := fmt.Sprintf("%s.joins[%d]", at, i)
+		m, ok := x.(map[string]any)
+		if !ok {
+			return &SettingError{What: jat + " isn't a map", Fix: "write it as { table: sales.customers, on: [[customer_id, id]] }"}
+		}
+		j := Join{Table: strings.TrimSpace(fmt.Sprint(m["table"])), Filter: strings.TrimSpace(fmt.Sprint(orEmpty(m["filter"])))}
+		for k := range m {
+			if k != "table" && k != "on" && k != "filter" && k != "inferred" {
+				return &SettingError{What: fmt.Sprintf("%s has %s, which isn't a join setting", jat, k), Fix: "use table, on and filter"}
+			}
+		}
+		pairs, _ := m["on"].([]any)
+		for _, p := range pairs {
+			pp, ok := p.([]any)
+			if !ok || len(pp) != 2 {
+				return &SettingError{What: jat + ".on isn't a list of pairs", Fix: "write it as on: [[customer_id, id]]: this table's column, then the joined table's"}
+			}
+			j.On = append(j.On, [2]string{strings.TrimSpace(fmt.Sprint(pp[0])), strings.TrimSpace(fmt.Sprint(pp[1]))})
+		}
+		if j.Table == "" || j.Table == "<nil>" || len(j.On) == 0 {
+			return &SettingError{What: jat + " needs a table and on", Fix: "write it as { table: sales.customers, on: [[customer_id, id]] }"}
+		}
+		me.Joins = append(me.Joins, j)
+	}
+	return nil
+}
+
+func orEmpty(v any) any {
+	if v == nil {
+		return ""
+	}
+	return v
+}
+
+func parseAlts(at string, raw any, me *Measure) error {
+	if raw == nil {
+		return nil
+	}
+	list, ok := raw.([]any)
+	if !ok {
+		return &SettingError{What: at + ".alternatives isn't a list", Fix: "write each one as - { label: with no filter, filter: \"\" }"}
+	}
+	for i, x := range list {
+		m, ok := x.(map[string]any)
+		if !ok {
+			return &SettingError{What: fmt.Sprintf("%s.alternatives[%d] isn't a map", at, i), Fix: "write it as { label: with no filter, filter: \"\" }"}
+		}
+		s := func(k string) string { return strings.TrimSpace(fmt.Sprint(orEmpty(m[k]))) }
+		for k := range m {
+			switch k {
+			case "label", "expr", "filter", "date_column":
+			default:
+				return &SettingError{What: fmt.Sprintf("%s.alternatives[%d] has %s", at, i, k), Fix: "use label, expr, filter and date_column"}
+			}
+		}
+		a := Alt{Label: s("label"), Expr: s("expr"), Filter: s("filter"), DateColumn: s("date_column")}
+		if a.Label == "" {
+			return &SettingError{What: fmt.Sprintf("%s.alternatives[%d] has no label", at, i), Fix: "say in a few words how it differs, like: with no filter"}
+		}
+		me.Alts = append(me.Alts, a)
+	}
+	return nil
 }
 
 var (
@@ -170,6 +331,7 @@ type Group struct {
 	Fiscal   int
 	Dims     []string
 	Measures []Measure
+	Grade    model.Grade
 }
 
 // Groups splits measures into groups, in the order they were listed.
@@ -179,10 +341,14 @@ func Groups(ms []Measure) []*Group {
 	for _, m := range ms {
 		dims := append([]string{}, m.Dimensions...)
 		sort.Strings(dims)
-		key := fmt.Sprintf("%s|%s|%d|%s", strings.ToLower(m.Table), strings.ToLower(m.DateColumn), fiscalOf(m.FiscalStart), strings.Join(dims, ","))
+		grade := m.Grade
+		if grade == "" {
+			grade = model.GradeA
+		}
+		key := fmt.Sprintf("%s|%s|%d|%s|%s", strings.ToLower(m.Table), strings.ToLower(m.DateColumn), fiscalOf(m.FiscalStart), strings.Join(dims, ","), grade)
 		g, ok := idx[key]
 		if !ok {
-			g = &Group{Key: key, Table: m.Table, Date: m.DateColumn, Fiscal: fiscalOf(m.FiscalStart), Dims: dims}
+			g = &Group{Key: key, Table: m.Table, Date: m.DateColumn, Fiscal: fiscalOf(m.FiscalStart), Dims: dims, Grade: grade}
 			idx[key] = g
 			out = append(out, g)
 		}
@@ -208,6 +374,10 @@ func (g *Group) Catalog() *model.Catalog {
 	}
 	for _, d := range g.Dims {
 		noun := strings.ToLower(strings.ReplaceAll(d, "_", " "))
+		if i := strings.Index(noun, "."); i > 0 {
+			// customers.segment is the customer segment.
+			noun = singular(noun[:i]) + " " + noun[i+1:]
+		}
 		cat.Dimensions = append(cat.Dimensions, model.Dimension{Table: g.Table, Column: d, Noun: noun, Plural: pluralOf(noun)})
 	}
 	cal := &model.Calendar{Table: g.Table, DateColumn: g.Date,
@@ -221,6 +391,18 @@ func (g *Group) Catalog() *model.Catalog {
 	return cat
 }
 
+func singular(noun string) string {
+	switch {
+	case strings.HasSuffix(noun, "ies") && len(noun) > 3:
+		return noun[:len(noun)-3] + "y"
+	case strings.HasSuffix(noun, "ses"), strings.HasSuffix(noun, "xes"):
+		return noun[:len(noun)-2]
+	case strings.HasSuffix(noun, "s") && !strings.HasSuffix(noun, "ss"):
+		return noun[:len(noun)-1]
+	}
+	return noun
+}
+
 func pluralOf(noun string) string {
 	switch {
 	case strings.HasSuffix(noun, "s"):
@@ -229,4 +411,14 @@ func pluralOf(noun string) string {
 		return noun[:len(noun)-1] + "ies"
 	}
 	return noun + "s"
+}
+
+// Describe names a measure's definition for a report, like
+// "revenue in countermark.yaml: SUM(net_amount) on orders where status <> 'cancelled'".
+func Describe(m Measure) string {
+	s := m.Name + " in countermark.yaml: " + m.Expr + " on " + m.Table
+	if m.Filter != "" {
+		s += " where " + m.Filter
+	}
+	return s
 }

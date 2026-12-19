@@ -326,6 +326,9 @@ type Test struct {
 	Status     Status    `json:"status,omitempty" yaml:"status,omitempty"`
 	ConflictOf string    `json:"conflict_with,omitempty" yaml:"conflict_with,omitempty"`
 	Notes      string    `json:"notes,omitempty" yaml:"notes,omitempty"`
+	// Evidence says where a discovered measure's definition was found:
+	// "Found in 3 views and 412 of your team's queries".
+	Evidence string `json:"evidence,omitempty" yaml:"evidence,omitempty"`
 	// Hash of what the test was built from, so gen can tell what changed.
 	SourceHash string `json:"source_hash,omitempty" yaml:"source_hash,omitempty"`
 	// Alternates are the answers common mistakes give. A wrong answer that
@@ -388,7 +391,10 @@ const (
 	Pass    Verdict = "pass"
 	Fail    Verdict = "fail"
 	Unclear Verdict = "unclear"
-	Errored Verdict = "error"
+	// Ambiguous: the answer matched another definition of the measure, one
+	// with less evidence. Shown in its own section, not in the score.
+	Ambiguous Verdict = "ambiguous"
+	Errored   Verdict = "error"
 )
 
 // Result is one asked question.
@@ -443,6 +449,7 @@ type Counts struct {
 	Pass      int `json:"pass"`
 	Fail      int `json:"fail"`
 	Unclear   int `json:"unclear"`
+	Ambiguous int `json:"ambiguous"`
 	Errors    int `json:"errors"`
 	GradeC    int `json:"grade_c"`
 	Conflicts int `json:"conflicts"`

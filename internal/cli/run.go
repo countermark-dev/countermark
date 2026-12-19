@@ -24,7 +24,7 @@ import (
 func (a *App) runCmd() *cobra.Command {
 	var gate, concurrency, sample, repeat, minConsistency int
 	var only string
-	var resume, badge, noOpen, yes bool
+	var resume, badge, noOpen, yes, failAmbiguous bool
 	cmd := &cobra.Command{
 		Use:   "run",
 		Short: "Asks the agent, scores, writes the report",
@@ -47,6 +47,9 @@ func (a *App) runCmd() *cobra.Command {
 			}
 			if cmd.Flags().Changed("min-consistency") {
 				cfg.Score.MinConsistency = &minConsistency
+			}
+			if cmd.Flags().Changed("fail-on-ambiguous") {
+				cfg.Score.FailOnAmbiguous = failAmbiguous
 			}
 			if cfg.Run.Repeat < 1 || cfg.Run.Repeat > score.MaxRepeat {
 				return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
@@ -238,7 +241,8 @@ func (a *App) runCmd() *cobra.Command {
 				Headline: cfg.Score.HeadlineGrades, Tolerance: cfg.Score.Tolerance, Gate: cfg.Score.Gate, Currency: conn.Currency,
 				Store: st, Report: cfg.Report.Out, Badge: badgePath, Open: !noOpen, ID: id, StartedAt: started,
 				ResumeHint: "countermark run --resume", Repeat: cfg.Run.Repeat, MaxFlipRate: maxFlip,
-				NoCredit: !cfg.Report.ShowCredit(),
+				FailOnAmbiguous: cfg.Score.FailOnAmbiguous,
+				NoCredit:        !cfg.Report.ShowCredit(),
 			})
 			if conn.LeftBehind != nil && !a.JSON {
 				if left := conn.LeftBehind(); left != "" {
@@ -254,6 +258,7 @@ func (a *App) runCmd() *cobra.Command {
 	f.IntVar(&concurrency, "concurrency", 4, "questions asked at the same time")
 	f.IntVar(&repeat, "repeat", 1, fmt.Sprintf("ask each question N times, 1 to %d; a question passes only when every run is right", score.MaxRepeat))
 	f.IntVar(&minConsistency, "min-consistency", 0, "with --repeat: fail (exit 1) when the flip rate, the percent of questions that gave different answers, is above this")
+	f.BoolVar(&failAmbiguous, "fail-on-ambiguous", false, "fail (exit 1) when an answer matches another definition of a measure instead of the one in countermark.yaml")
 	f.StringVar(&only, "only", "", "failed: ask only the tests that failed or were unclear last time")
 	f.BoolVar(&resume, "resume", false, "pick up an interrupted run")
 	f.BoolVar(&badge, "badge", false, "also write countermark-badge.svg")
@@ -265,6 +270,7 @@ func (a *App) runCmd() *cobra.Command {
 		flagDoc{Name: "concurrency", When: "lower it when the agent says too many requests (429)", Example: "countermark run --concurrency 1"},
 		flagDoc{Name: "repeat", When: "to find questions the agent answers differently each time", Example: "countermark run --repeat 3"},
 		flagDoc{Name: "min-consistency", When: "in CI with --repeat, so too many changing answers fail the job", Example: "countermark run --repeat 3 --min-consistency 5"},
+		flagDoc{Name: "fail-on-ambiguous", When: "in CI, once your team has settled which definition each measure uses", Example: "countermark run --fail-on-ambiguous"},
 		flagDoc{Name: "only", When: "after a fix, to ask again only what went wrong", Example: "countermark run --only failed"},
 		flagDoc{Name: "resume", When: "a run stopped part way: Ctrl+C, a lost connection, exit 3 or 4", Example: "countermark run --resume"},
 		flagDoc{Name: "badge", When: "you show the score in your README", Example: "countermark run --badge"},

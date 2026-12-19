@@ -243,6 +243,7 @@ engine:
 	}
 	t.Run("csv", func(t *testing.T) {
 		checkSQLSource(t, base("{ orders: orders.csv }")+testMeasures("orders", "COUNT(*)"))
+		checkSQLDefinitions(t, base("{ orders: orders.csv }")+definitionMeasures("orders"))
 	})
 	t.Run("parquet", func(t *testing.T) {
 		checkSQLSource(t, base("{ orders: orders.parquet }")+testMeasures("orders", "COUNT(*)"))

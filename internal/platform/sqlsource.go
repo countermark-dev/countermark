@@ -16,6 +16,7 @@ import (
 	"github.com/countermark-dev/countermark/internal/engines/sqlm"
 	"github.com/countermark-dev/countermark/internal/model"
 	"github.com/countermark-dev/countermark/internal/readonly"
+	"github.com/countermark-dev/countermark/internal/score"
 	"github.com/countermark-dev/countermark/internal/sources"
 	"github.com/countermark-dev/countermark/internal/sources/file"
 )
@@ -95,7 +96,8 @@ func openSQLSource(cfg *config.Config, s *sqlSource) (*Conn, error) {
 			}
 		}
 		for i, g := range groups {
-			srcs = append(srcs, &sources.Model{KindName: s.name + "-measures", Label: s.name + ":" + groupLabel(g, groups), Read: read(i)})
+			srcs = append(srcs, &sources.Model{KindName: s.name + "-measures", Label: s.name + ":" + groupLabel(g, groups), Read: read(i),
+				GradeOf: g.Grade, Decorate: definitions(g)})
 		}
 	} else if auto {
 		if only != nil {
@@ -124,6 +126,40 @@ func openSQLSource(cfg *config.Config, s *sqlSource) (*Conn, error) {
 		Close:      s.close,
 		Doctor:     func(ctx context.Context) []Check { return sqlDoctor(ctx, s, groups, auto) },
 	}, nil
+}
+
+// definitions adds each discovered measure's evidence to its tests, and its
+// other definitions as candidate answers: an agent that gives one of them is
+// ambiguous, not wrong.
+func definitions(g *sqlm.Group) func([]model.Test) []model.Test {
+	return func(ts []model.Test) []model.Test {
+		byName := map[string]sqlm.Measure{}
+		for _, m := range g.Measures {
+			byName[m.Name] = m
+		}
+		for i := range ts {
+			t := &ts[i]
+			if t.Query == nil {
+				continue
+			}
+			m, ok := byName[t.Query.Measure]
+			if !ok {
+				continue
+			}
+			t.Evidence = m.Evidence
+			if t.Unit == model.UnitList || len(m.Alts) == 0 {
+				continue
+			}
+			var alts []model.Alternate
+			for k, a := range m.Alts {
+				q := *t.Query
+				q.Measure = m.Name + sqlm.AltSep + strconv.Itoa(k+1)
+				alts = append(alts, model.Alternate{Cause: score.CauseDefinition, Agent: a.Label, Right: sqlm.Describe(m), Query: &q})
+			}
+			t.Alternates = append(alts, t.Alternates...)
+		}
+		return ts
+	}
 }
 
 // groupLabel names a group of measures by its table, and its date column

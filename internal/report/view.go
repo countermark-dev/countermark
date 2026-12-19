@@ -56,7 +56,12 @@ type View struct {
 	Weakest   []MeasureRow
 	Failures  []Failure
 	Conflicts []string
-	Tests     []TestRow
+	// Ambiguous lists answers that match another definition of the measure
+	// the database also supports. They are not failures and not in the score.
+	Ambiguous []AmbiguousRow
+	// AmbiguousGate is set when run --fail-on-ambiguous made them fail the run.
+	AmbiguousGate bool
+	Tests         []TestRow
 
 	// Repeat is how many times each question was asked; 1 for most runs.
 	Repeat int
@@ -135,6 +140,16 @@ type Failure struct {
 	Prompt        string
 	// Runs is each run's answer when the question was asked more than once.
 	Runs []string
+}
+
+// AmbiguousRow is one answer that matches another definition of a measure.
+type AmbiguousRow struct {
+	ID, Question string
+	Said         string
+	Right        string
+	// Used is the definition the agent's number matches; Supported the one
+	// the evidence supports.
+	Used, Supported string
 }
 
 // TestRow is one line in the full test list.
@@ -270,6 +285,10 @@ func Build(in Input) View {
 			switch res.Verdict {
 			case model.Fail:
 				row.Note = causeOf(res).Label()
+			case model.Ambiguous:
+				row.Note = "matches " + res.CauseAgent
+				v.Ambiguous = append(v.Ambiguous, AmbiguousRow{ID: t.ID, Question: t.Question, Said: row.Said, Right: row.Right,
+					Used: res.CauseAgent, Supported: res.CauseRight})
 			case model.Unclear:
 				row.Note = unclearNote(res)
 				row.Reply = UnclearReply(res.Reply, in.FullReplies)

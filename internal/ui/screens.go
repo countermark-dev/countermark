@@ -452,21 +452,25 @@ type Cause struct {
 
 // Result is the result block at the end of a run.
 type Result struct {
-	Agent      string
-	Score      int
-	Delta      *int // change since the last run
-	Since      string
-	Pass       int
-	Fail       int
-	Unclear    int
-	Causes     []Cause
-	GradeC     int
-	Conflicts  int
-	Skipped    int
-	ReportPath string
-	Opened     bool
-	Gate       int
-	Files      []string // plain mode: every file written
+	Agent   string
+	Score   int
+	Delta   *int // change since the last run
+	Since   string
+	Pass    int
+	Fail    int
+	Unclear int
+	// Ambiguous answers match another definition of a measure; with
+	// FailOnAmbiguous they fail the run.
+	Ambiguous       int
+	FailOnAmbiguous bool
+	Causes          []Cause
+	GradeC          int
+	Conflicts       int
+	Skipped         int
+	ReportPath      string
+	Opened          bool
+	Gate            int
+	Files           []string // plain mode: every file written
 	// Repeat is set only when each question was asked more than once.
 	Repeat *Repeat
 }
@@ -525,6 +529,13 @@ func ResultBlock(w io.Writer, m Mode, r Result) {
 	}
 	p.Line("%s Score %s / 100%s", bar, m.Number(fmt.Sprint(r.Score)), delta)
 	p.Line("%s %s %d pass   %s %d fail   %s %d unclear", bar, m.Ok(), r.Pass, m.FailSym(), r.Fail, m.Unclear(), r.Unclear)
+	if r.Ambiguous > 0 {
+		note := "matches another definition, see the report"
+		if r.FailOnAmbiguous {
+			note = "fails the run (--fail-on-ambiguous)"
+		}
+		p.Line("%s %s %d ambiguous   %s", bar, m.Unclear(), r.Ambiguous, m.Grey(note))
+	}
 	if rp := r.Repeat; rp != nil {
 		rate := fmt.Sprintf("%d%%", rp.FlipRate)
 		switch {
@@ -603,6 +614,14 @@ func resultPlain(p Printer, r Result) {
 		}
 	}
 	line := fmt.Sprintf("score=%d pass=%d fail=%d unclear=%d gate=%d", r.Score, r.Pass, r.Fail, r.Unclear, r.Gate)
+	if r.Ambiguous > 0 {
+		if r.FailOnAmbiguous {
+			p.Raw("[fail] %d ambiguous: answers match another definition of a measure", r.Ambiguous)
+		} else {
+			p.Raw("[note] %d ambiguous: answers match another definition of a measure", r.Ambiguous)
+		}
+		line += fmt.Sprintf(" ambiguous=%d", r.Ambiguous)
+	}
 	if rp := r.Repeat; rp != nil {
 		p.Raw("asked %d times each: right every time %d of %d, flip rate %d%%", rp.Runs, rp.RightEvery, rp.Asked, rp.FlipRate)
 		for _, f := range rp.Flips {

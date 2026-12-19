@@ -22,13 +22,24 @@ type Model struct {
 	KindName string // "powerbi-model", "metric-view", "semantic-view", "sample-model"
 	Label    string // "semantic-model:Sales"
 	Read     Discover
+	// GradeOf is the grade of every test; empty is A. Discovered measures
+	// are B (found in views, routines or history) or C (schema only).
+	GradeOf model.Grade
+	// Decorate, when set, finishes each test: evidence and the other
+	// definitions of its measure.
+	Decorate func([]model.Test) []model.Test
 }
 
 func (s *Model) Kind() string { return s.KindName }
 
 // Name is the source label, like "semantic-model:Sales".
 func (s *Model) Name() string                                         { return s.Label }
-func (s *Model) Grade() model.Grade                                   { return model.GradeA }
+func (s *Model) Grade() model.Grade {
+	if s.GradeOf != "" {
+		return s.GradeOf
+	}
+	return model.GradeA
+}
 func (s *Model) Discover(ctx context.Context) (*model.Catalog, error) { return s.Read(ctx) }
 
 // Tests writes questions from the model.
@@ -37,7 +48,16 @@ func (s *Model) Tests(ctx context.Context, cat *model.Catalog, opt model.GenOpti
 	if taken == nil {
 		taken = map[string]bool{}
 	}
-	return gen.ModelQuestions(cat, s.Label, opt, taken), nil
+	ts := gen.ModelQuestions(cat, s.Label, opt, taken)
+	if s.GradeOf != "" {
+		for i := range ts {
+			ts[i].Grade = s.GradeOf
+		}
+	}
+	if s.Decorate != nil {
+		ts = s.Decorate(ts)
+	}
+	return ts, nil
 }
 
 // Examples are example or verified queries (grade A): Fabric data agent example
