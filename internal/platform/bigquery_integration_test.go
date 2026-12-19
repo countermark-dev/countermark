@@ -68,7 +68,8 @@ engine:
     dataset: sales
 `
 	t.Run("measures", func(t *testing.T) { checkSQLSource(t, base+testMeasures("sales.orders", "COUNT(*)")) })
-	t.Run("table mode", func(t *testing.T) { checkSQLTables(t, base) })
+	// The emulator has no INFORMATION_SCHEMA, so table mode is checked
+	// against real BigQuery in the live test instead.
 
 	t.Run("doctor names a missing column", func(t *testing.T) {
 		c, err := openData(context.Background(), parseConfig(t, base+strings.Replace(testMeasures("sales.orders", "COUNT(*)"), "[region, channel]", "[region, country]", 1)), "an HTTP agent")
