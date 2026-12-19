@@ -206,9 +206,7 @@ jobs:
           persist-credentials: false
 
       - name: CITATION.cff is valid
-        uses: citation-file-format/cffconvert-github-action@d62c0d527eb61f1728d71be1a6621fc5b424efd2 # v1 (cffconvert 2.0.0)
-        with:
-          args: --validate
+        run: pipx run --spec cffconvert==2.0.0 cffconvert --validate -i CITATION.cff
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
