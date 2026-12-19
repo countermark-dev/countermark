@@ -88,6 +88,7 @@
 </tbody></table></div>
 
 <p class="foot">Made by countermark {{.V.Version}}. Tolerance {{.V.Tolerance}}. Grades {{.V.Headline}} count toward the score. Other tests are checked but not scored.</p>
+{{if .V.Proof}}<p class="foot">{{.V.Proof}}</p>{{end}}
 {{if .V.Credit}}<p class="credit"><a href="https://countermark.sh">Tested with Countermark</a></p>{{end}}
 </main></div>
 <pre id="cm-json" hidden>{{.JSON}}</pre>

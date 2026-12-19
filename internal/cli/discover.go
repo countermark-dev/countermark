@@ -231,10 +231,10 @@ func (a *App) offer(ctx context.Context, path string, d *platform.Discovery, f *
 		if err != nil && ctx.Err() != nil {
 			return ctx.Err()
 		}
-		switch ans := strings.ToLower(strings.TrimSpace(line)); {
-		case ans == "" || ans == "y" || ans == "yes":
+		switch ans := strings.ToLower(strings.TrimSpace(line)); ans {
+		case "", "y", "yes":
 			write = true
-		case ans == "n" || ans == "no":
+		case "n", "no":
 			write = false
 		default:
 			more, err := parseDrops(ans)

@@ -665,7 +665,6 @@ func (d *discoverer) fact(t *Table, dateCols, nums []Column) error {
 	}
 
 	// Group the usages on this table by measure, then by filter set.
-	type measureKey struct{ agg, arg string }
 	byMeasure := map[string][]usage{}
 	var order []string
 	for _, u := range d.uses {

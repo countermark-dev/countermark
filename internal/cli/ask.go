@@ -52,6 +52,8 @@ type askJob struct {
 	FailOnAmbiguous bool
 	// NoCredit leaves the "Tested with Countermark" link out of the report.
 	NoCredit bool
+	// Provenance is what the run was made from, saved with it.
+	Provenance *model.Provenance
 }
 
 func (a *App) ask(ctx context.Context, j askJob) (*model.Run, error) {
@@ -99,6 +101,7 @@ func (a *App) ask(ctx context.Context, j askJob) (*model.Run, error) {
 		ID: j.ID, Version: a.Build.Version, Agent: *j.Info, StartedAt: j.StartedAt, Duration: a.Now().Sub(started).Round(time.Millisecond),
 		Headline: j.Headline, Tolerance: j.Tolerance, Gate: j.Gate, Repeat: j.Repeat, Score: sc, Counts: counts,
 		Tests: j.Tests, Results: results, Finished: !o.Interrupted && o.Unreachable == nil && len(unanswered) == 0,
+		Provenance: j.Provenance,
 	}
 	if j.Currency != "" {
 		// Saved so `countermark report` can show money the same way later.

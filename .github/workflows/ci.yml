@@ -170,7 +170,7 @@ jobs:
         run: docker run -d --name bigquery -p 9050:9050 ghcr.io/goccy/bigquery-emulator:latest --project=test --dataset=sales
 
       - name: Integration tests
-        run: go test -count=1 -v -run 'Integration' ./internal/platform/
+        run: go test -count=1 -v -run 'Integration' ./internal/platform/ ./internal/cli/
 
       - name: BigQuery emulator log
         if: failure()

@@ -188,7 +188,7 @@ func fixtureSQL(f flavor, c *edgecases.Case) (stmts []string, injected map[strin
 			for i := range fk.Cols {
 				a, b = append(a, f.d.Ident(fk.Cols[i])), append(b, f.d.Ident(fk.RefCols[i]))
 			}
-			name := f.d.Ident(fmt.Sprintf("fk_%d_%d", c.ID, n))
+			name := f.d.Ident(fmt.Sprintf("fk_%d_%s_%d", c.ID, strings.ToLower(strings.NewReplacer(".", "_", " ", "_").Replace(td.Name)), n))
 			switch f.name {
 			case "postgres":
 				stmts = append(stmts, fmt.Sprintf("ALTER TABLE %s ADD CONSTRAINT %s FOREIGN KEY (%s) REFERENCES %s (%s) NOT VALID",
@@ -482,7 +482,7 @@ func TestDiscoveryIntegrationSQLServer(t *testing.T) {
 				}
 			}
 			created := createViews(t, db, tsqlFlavor, c)
-			run := sqlm.DB(db, true)
+			run := sqlm.DB(db, false)
 			e := &sqlm.Engine{D: sqlm.TSQL, Run: run}
 			cat, err := dbread.SQLServer(dbread.Of(sqlm.TSQL))(ctx, e.Execute)
 			if err != nil {
@@ -591,7 +591,7 @@ func duckExec(ctx context.Context, command, file string, readOnly bool, script s
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("duckdb: %v: %s", err, strings.TrimSpace(errb.String()+out.String()))
+		return nil, fmt.Errorf("duckdb: %w: %s", err, strings.TrimSpace(errb.String()+out.String()))
 	}
 	return out.Bytes(), nil
 }

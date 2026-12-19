@@ -477,6 +477,35 @@ type Run struct {
 	Results    []Result          `json:"results"`
 	Finished   bool              `json:"finished"`
 	SourceInfo map[string]string `json:"sources,omitempty"`
+	// Provenance says what the run was made from, so countermark verify
+	// can show nothing changed since.
+	Provenance *Provenance `json:"provenance,omitempty"`
+}
+
+// Provenance is what a run was made from: the Countermark version, the
+// config and test files, and the data, each as a fingerprint.
+type Provenance struct {
+	Version      string `json:"countermark_version"`
+	ConfigSHA256 string `json:"config_sha256"`
+	TestsSHA256  string `json:"tests_sha256"`
+	// Data has one fingerprint per table the tests read.
+	Data []DataPrint `json:"data"`
+}
+
+// DataPrint fingerprints one table: the whole-table value of each measure
+// on it, worked out when the run started, and a hash of them all.
+type DataPrint struct {
+	Table  string         `json:"table"`
+	Values []MeasureValue `json:"values"`
+	SHA256 string         `json:"sha256"`
+}
+
+// MeasureValue is one measure's value over a whole table. Value is nil when
+// the query failed or gave no number, and Error says why.
+type MeasureValue struct {
+	Measure string   `json:"measure"`
+	Value   *float64 `json:"value"`
+	Error   string   `json:"error,omitempty"`
 }
 
 // TruthSource reads one source of truth.

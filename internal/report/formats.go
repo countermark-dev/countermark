@@ -96,6 +96,10 @@ type JSONReport struct {
 	// Credit says whether the "Tested with Countermark" link is on
 	// (report.credit), for tools that write their own comment.
 	Credit bool `json:"credit"`
+	// RunID names the run saved in .countermark/runs. Provenance is what
+	// the run was made from; countermark verify checks both.
+	RunID      string            `json:"run_id,omitempty"`
+	Provenance *model.Provenance `json:"provenance,omitempty"`
 }
 
 // JSONConsistency says how often repeated questions got the same answer.
@@ -170,7 +174,8 @@ type JSONTest struct {
 func JSONOf(v View) JSONReport {
 	j := JSONReport{Format: 1, Version: v.Version, Agent: v.Agent, StartedAt: v.StartedAt, Seconds: v.Duration.Seconds(),
 		Sample: v.Sample, Score: v.Score, Gate: v.Gate, GatePass: v.GatePass, Tolerance: v.Tolerance, Counts: v.Counts,
-		Causes: []JSONCause{}, Conflicts: v.Conflicts, Ambiguous: []JSONAmbiguous{}, Tests: []JSONTest{}, Credit: v.Credit}
+		Causes: []JSONCause{}, Conflicts: v.Conflicts, Ambiguous: []JSONAmbiguous{}, Tests: []JSONTest{}, Credit: v.Credit,
+		RunID: v.RunID, Provenance: v.Provenance}
 	for _, a := range v.Ambiguous {
 		j.Ambiguous = append(j.Ambiguous, JSONAmbiguous{ID: a.ID, Question: a.Question, Got: a.Said, Expected: a.Right, Used: a.Used, Supported: a.Supported})
 	}
@@ -302,6 +307,9 @@ func MarkdownText(v View) string {
 	}
 	if len(kept) > 0 {
 		fmt.Fprintf(&b, "Kept out of the score: %s.\n", strings.Join(kept, ", "))
+	}
+	if v.Proof != "" {
+		b.WriteString("\n<sub>" + v.Proof + "</sub>\n")
 	}
 	if v.Credit {
 		b.WriteString("\n<sub>Tested with [Countermark](" + SiteURL + ")</sub>\n")

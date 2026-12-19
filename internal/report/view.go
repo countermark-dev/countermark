@@ -69,6 +69,11 @@ type View struct {
 	Consistency *Consistency
 	// Credit shows the "Tested with Countermark" link.
 	Credit bool
+	// RunID names the saved run; Provenance is what it was made from.
+	RunID      string
+	Provenance *model.Provenance
+	// Proof is one line saying what the run was made from, for the footer.
+	Proof string
 }
 
 // Consistency says how often questions asked more than once got the same
@@ -177,6 +182,7 @@ func Build(in Input) View {
 		Agent: r.Agent.Name, Version: r.Version, StartedAt: r.StartedAt, Duration: r.Duration, Sample: in.Sample,
 		Score: r.Score, Gate: r.Gate, GatePass: (r.Gate == 0 || r.Score >= r.Gate) && r.Counts.Errors == 0, Counts: r.Counts,
 		Scored: r.Counts.Scored(), Tolerance: r.Tolerance, Repeat: max(r.Repeat, 1), Credit: !in.NoCredit,
+		RunID: r.ID, Provenance: r.Provenance, Proof: proofLine(r),
 	}
 	var hs []string
 	for _, g := range r.Headline {
@@ -299,6 +305,30 @@ func Build(in Input) View {
 		v.Tests = append(v.Tests, row)
 	}
 	return v
+}
+
+// proofLine says what the run was made from, so anyone with the files and
+// the data can check it: countermark verify.
+func proofLine(r *model.Run) string {
+	p := r.Provenance
+	if p == nil {
+		return ""
+	}
+	short := func(h string) string {
+		if len(h) > 12 {
+			return h[:12]
+		}
+		if h == "" {
+			return "none"
+		}
+		return h
+	}
+	tables := fmt.Sprintf("%d tables", len(p.Data))
+	if len(p.Data) == 1 {
+		tables = "1 table"
+	}
+	return fmt.Sprintf("Run %s. Config sha256 %s, tests sha256 %s, data fingerprints for %s. Check them with countermark verify.",
+		r.ID, short(p.ConfigSHA256), short(p.TestsSHA256), tables)
 }
 
 func band(p int) string {

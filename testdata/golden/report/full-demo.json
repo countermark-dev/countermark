@@ -1987,5 +1987,75 @@
       "got": "36"
     }
   ],
-  "credit": true
+  "credit": true,
+  "run_id": "20270203-090000-demo-full",
+  "provenance": {
+    "countermark_version": "0.1.0",
+    "config_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "tests_sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+    "data": [
+      {
+        "table": "Customer",
+        "values": [
+          {
+            "measure": "rows",
+            "value": 9000
+          }
+        ],
+        "sha256": "6cf6546d12db76f85e5d866e116fd70d5726bc0cb7443d0b43f4c7922bd7a046"
+      },
+      {
+        "table": "Product",
+        "values": [
+          {
+            "measure": "rows",
+            "value": 36
+          }
+        ],
+        "sha256": "21666005c999eb28af89e9e1d38527410858042c121f3a1df543a73bae4fe584"
+      },
+      {
+        "table": "Sales",
+        "values": [
+          {
+            "measure": "Avg Order Value",
+            "value": 634.87
+          },
+          {
+            "measure": "Customers",
+            "value": 8954
+          },
+          {
+            "measure": "Gross Margin %",
+            "value": 0.391459
+          },
+          {
+            "measure": "Orders",
+            "value": 48719
+          },
+          {
+            "measure": "Returns Rate",
+            "value": 0.025491
+          },
+          {
+            "measure": "Revenue",
+            "value": 30930316.65
+          },
+          {
+            "measure": "Sales Amount",
+            "value": 31509710.56
+          },
+          {
+            "measure": "Units Sold",
+            "value": 146598
+          },
+          {
+            "measure": "rows",
+            "value": 97175
+          }
+        ],
+        "sha256": "e668fa1e75ca5761f20e891a50dcef03fc97eec155877577c9cdc84b0cc96b0d"
+      }
+    ]
+  }
 }

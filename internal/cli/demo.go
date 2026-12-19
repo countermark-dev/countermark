@@ -15,6 +15,7 @@ import (
 	"github.com/countermark-dev/countermark/internal/model"
 	"github.com/countermark-dev/countermark/internal/run"
 	"github.com/countermark-dev/countermark/internal/score"
+	"github.com/countermark-dev/countermark/internal/trust"
 )
 
 // DemoReport is where the demo writes its report.
@@ -59,6 +60,7 @@ func (a *App) demoCmd() *cobra.Command {
 				Headline: demo.Headline, Tolerance: score.DefaultTolerance.String(), Currency: "$", Sample: true,
 				Store: st, Report: out, Open: !noOpen, ID: id, StartedAt: demo.Clock,
 				ResumeHint: "countermark demo",
+				Provenance: &model.Provenance{Version: a.Build.Version, Data: trust.Fingerprint(ctx, demo.NewEngine(), p.Tests)},
 			})
 			if err != nil {
 				return err

@@ -42,4 +42,6 @@ _Sample data from `countermark demo`._
 
 Kept out of the score: 12 grade C tests, 1 source conflict.
 
+<sub>Run 20270203-090000-demo-full. Config sha256 cccccccccccc, tests sha256 777777777777, data fingerprints for 3 tables. Check them with countermark verify.</sub>
+
 <sub>Tested with [Countermark](https://countermark.sh)</sub>

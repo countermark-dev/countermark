@@ -27,7 +27,7 @@ func WriteAtomic(path string, data []byte) error {
 		_ = os.Remove(tmp)
 		return err
 	}
-	if err := os.Chmod(tmp, 0o644); err != nil {
+	if err := os.Chmod(tmp, 0o644); err != nil { // #nosec G302 -- config, tests and reports are shared in the repo, like any file an editor writes
 		_ = os.Remove(tmp)
 		return err
 	}

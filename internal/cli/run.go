@@ -243,6 +243,7 @@ func (a *App) runCmd() *cobra.Command {
 				ResumeHint: "countermark run --resume", Repeat: cfg.Run.Repeat, MaxFlipRate: maxFlip,
 				FailOnAmbiguous: cfg.Score.FailOnAmbiguous,
 				NoCredit:        !cfg.Report.ShowCredit(),
+				Provenance:      a.provenance(ctx, cfg, conn.Engine, tests),
 			})
 			if conn.LeftBehind != nil && !a.JSON {
 				if left := conn.LeftBehind(); left != "" {

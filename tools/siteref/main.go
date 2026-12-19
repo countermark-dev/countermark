@@ -272,6 +272,7 @@ func demoRun(out string) error {
 		return err
 	}
 	delete(v, "duration_seconds") // changes every run
+	delete(v, "run_id")           // made from the clock
 	if err := writeJSON(filepath.Join(out, "demo-full.json"), v); err != nil {
 		return err
 	}
