@@ -4,13 +4,14 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
+	"github.com/countermark-dev/countermark/internal/fsx"
 	"github.com/countermark-dev/countermark/internal/model"
 	"github.com/countermark-dev/countermark/internal/report"
 	"github.com/countermark-dev/countermark/internal/run"
@@ -167,7 +168,7 @@ func (a *App) ask(ctx context.Context, j askJob) (*model.Run, error) {
 		files = append(files, j.Report)
 	}
 	if j.Badge != "" {
-		if err := os.WriteFile(j.Badge, report.Badge(sc), 0o644); err != nil {
+		if err := fsx.WriteAtomic(j.Badge, report.Badge(sc)); err != nil {
 			return r, &ExitError{Code: ExitConfig, ErrCode: "write", Err: err}
 		}
 		files = append(files, j.Badge)
@@ -298,17 +299,16 @@ func mergeResults(prior, fresh []model.Result, tests []model.Test) []model.Resul
 }
 
 func writeReport(path string, f report.Format, in report.Input) error {
-	fh, err := os.Create(path)
-	if err != nil {
+	var buf bytes.Buffer
+	if err := report.Write(&buf, f, in); err != nil {
+		return err
+	}
+	if err := fsx.WriteAtomic(path, buf.Bytes()); err != nil {
 		return &ExitError{Code: ExitConfig, ErrCode: "write", Err: err, Problem: &ui.Problem{
 			What: "Can't write " + path, Why: []string{err.Error()},
 			Fixes: []ui.Fix{{Label: "Fix", Text: "write it somewhere else, with report.out in countermark.yaml"}}}}
 	}
-	if err := report.Write(fh, f, in); err != nil {
-		fh.Close()
-		return err
-	}
-	return fh.Close()
+	return nil
 }
 
 // displayPath shows a relative path the way people type it: ./countermark-report.html.

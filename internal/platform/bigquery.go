@@ -12,6 +12,8 @@ import (
 
 	"github.com/countermark-dev/countermark/internal/bigquery"
 	"github.com/countermark-dev/countermark/internal/config"
+	"github.com/countermark-dev/countermark/internal/discover"
+	"github.com/countermark-dev/countermark/internal/discover/dbread"
 	"github.com/countermark-dev/countermark/internal/engines/sqlm"
 	"github.com/countermark-dev/countermark/internal/model"
 )
@@ -86,6 +88,7 @@ func openBigQuery(ctx context.Context, cfg *config.Config) (*Conn, error) {
 		label:  "BigQuery",
 		where:  where + ", with Google Application Default Credentials",
 		engine: e,
+		read:   bigQueryReader(c),
 		signIn: func(ctx context.Context) Check {
 			ch := Check{Name: "Signed in to Google"}
 			if _, err := tokens.Token(ctx); err != nil {
@@ -99,6 +102,22 @@ func openBigQuery(ctx context.Context, cfg *config.Config) (*Conn, error) {
 		explain: explainBigQuery,
 		ping:    "SELECT 1 AS v",
 	})
+}
+
+// bigQueryReader reads the dataset for discovery. Without a dataset there
+// is nothing to read.
+func bigQueryReader(c *bigquery.Client) dbread.Reader {
+	return func(ctx context.Context, run dbread.Exec) (*discover.Catalog, error) {
+		if c.Dataset == "" {
+			return nil, &config.Error{What: "engine.bigquery has no dataset, so discovery has nothing to read",
+				Fix: "add dataset: <name>, the dataset that holds your tables"}
+		}
+		ds := c.Dataset
+		if !strings.Contains(ds, ".") {
+			ds = c.Project + "." + ds
+		}
+		return dbread.BigQuery(ds, c.Location)(ctx, run)
+	}
 }
 
 var bqNumeric = map[string]bool{"int64": true, "integer": true, "float64": true, "float": true, "numeric": true, "bignumeric": true}

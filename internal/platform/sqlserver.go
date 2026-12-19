@@ -18,6 +18,7 @@ import (
 	"github.com/microsoft/go-mssqldb/msdsn"
 
 	"github.com/countermark-dev/countermark/internal/config"
+	"github.com/countermark-dev/countermark/internal/discover/dbread"
 	"github.com/countermark-dev/countermark/internal/engines/sqlm"
 	"github.com/countermark-dev/countermark/internal/entra"
 	"github.com/countermark-dev/countermark/internal/model"
@@ -164,6 +165,7 @@ func openSQLServer(ctx context.Context, cfg *config.Config) (*Conn, error) {
 		label:   "SQL Server",
 		where:   fmt.Sprintf("%s, database %s, %s", server, database, who),
 		engine:  e,
+		read:    dbread.SQLServer(dbread.Of(e.D)),
 		signIn:  signIn,
 		explain: explainSQLServer,
 		ping:    "SELECT 1 AS v",

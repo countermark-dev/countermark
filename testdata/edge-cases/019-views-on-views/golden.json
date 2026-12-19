@@ -1,7 +1,7 @@
 {
   "proposals": [
     {
-      "sentence": "Number of orders: the number of rows in orders. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "sentence": "Number of orders: the number of rows in orders, by region, channel or status. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
       "name": "number_of_orders",
       "table": "shop.orders",
       "expr": "COUNT(*)",
@@ -26,7 +26,7 @@
       "grade": "C"
     },
     {
-      "sentence": "Amount: the sum of amount on orders. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "sentence": "Amount: the sum of amount on orders, by region, channel or status. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
       "name": "amount",
       "table": "shop.orders",
       "expr": "SUM(amount)",
@@ -51,7 +51,7 @@
       "grade": "C"
     },
     {
-      "sentence": "Number of v valid orders: the number of rows in v_valid_orders. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "sentence": "Number of v valid orders: the number of rows in v_valid_orders, by region, channel or status. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
       "name": "number_of_v_valid_orders",
       "table": "shop.v_valid_orders",
       "expr": "COUNT(*)",
@@ -76,7 +76,7 @@
       "grade": "C"
     },
     {
-      "sentence": "Revenue: the sum of amount on v_valid_orders. Found in the view shop.v_revenue.",
+      "sentence": "Revenue: the sum of amount on v_valid_orders, by region, channel or status. Found in the view shop.v_revenue.",
       "name": "revenue",
       "table": "shop.v_valid_orders",
       "expr": "SUM(amount)",

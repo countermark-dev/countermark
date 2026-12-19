@@ -1,7 +1,7 @@
 {
   "proposals": [
     {
-      "sentence": "Orders number of orders: the number of rows in orders. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "sentence": "Orders number of orders: the number of rows in orders, by region, channel or status. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
       "name": "orders_number_of_orders",
       "table": "archive.orders",
       "expr": "COUNT(*)",
@@ -26,7 +26,7 @@
       "grade": "C"
     },
     {
-      "sentence": "Orders amount: the sum of amount on orders. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "sentence": "Orders amount: the sum of amount on orders, by region, channel or status. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
       "name": "orders_amount",
       "table": "archive.orders",
       "expr": "SUM(amount)",
@@ -51,7 +51,7 @@
       "grade": "C"
     },
     {
-      "sentence": "Orders number of orders 2: the number of rows in orders. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "sentence": "Orders number of orders 2: the number of rows in orders, by region, channel or status. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
       "name": "orders_number_of_orders_2",
       "table": "sales.orders",
       "expr": "COUNT(*)",
@@ -76,7 +76,7 @@
       "grade": "C"
     },
     {
-      "sentence": "Orders amount 2: the sum of amount on orders. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "sentence": "Orders amount 2: the sum of amount on orders, by region, channel or status. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
       "name": "orders_amount_2",
       "table": "sales.orders",
       "expr": "SUM(amount)",

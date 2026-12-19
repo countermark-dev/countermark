@@ -1,7 +1,7 @@
 {
   "proposals": [
     {
-      "sentence": "Number of order: the number of rows in order. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "sentence": "Number of order: the number of rows in order, by Région. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
       "name": "number_of_order",
       "table": "shop.order",
       "expr": "COUNT(*)",
@@ -16,7 +16,7 @@
       "grade": "C"
     },
     {
-      "sentence": "Größe: the sum of Größe on order. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "sentence": "Größe: the sum of Größe on order, by Région. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
       "name": "Größe",
       "table": "shop.order",
       "expr": "SUM(\"Größe\")",
@@ -31,7 +31,7 @@
       "grade": "C"
     },
     {
-      "sentence": "Select: the sum of select on order. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "sentence": "Select: the sum of select on order, by Région. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
       "name": "select",
       "table": "shop.order",
       "expr": "SUM(\"select\")",

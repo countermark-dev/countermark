@@ -1,7 +1,7 @@
 {
   "proposals": [
     {
-      "sentence": "Number of returns: the number of rows in returns. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "sentence": "Number of returns: the number of rows in returns, by product category. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
       "name": "number_of_returns",
       "table": "shop.returns",
       "expr": "COUNT(*)",
@@ -27,7 +27,7 @@
       "grade": "C"
     },
     {
-      "sentence": "Refund: the sum of refund on returns. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "sentence": "Refund: the sum of refund on returns, by product category. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
       "name": "refund",
       "table": "shop.returns",
       "expr": "SUM(refund)",
@@ -53,7 +53,7 @@
       "grade": "C"
     },
     {
-      "sentence": "Number of sales: the number of rows in sales. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "sentence": "Number of sales: the number of rows in sales, by product category. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
       "name": "number_of_sales",
       "table": "shop.sales",
       "expr": "COUNT(*)",
@@ -79,7 +79,7 @@
       "grade": "C"
     },
     {
-      "sentence": "Amount: the sum of amount on sales. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "sentence": "Amount: the sum of amount on sales, by product category. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
       "name": "amount",
       "table": "shop.sales",
       "expr": "SUM(amount)",

@@ -230,6 +230,11 @@ func (d *discoverer) mine() {
 				d.skip("SQL outside what Countermark reads with certainty")
 				continue
 			}
+			if def.Kind == "history" && ownQuery(sel) {
+				// Countermark's own questions aren't evidence of anything.
+				d.skip("a query Countermark sent")
+				continue
+			}
 			before := len(d.uses)
 			if why := d.usages(sel, ev); why != "" {
 				d.uses = d.uses[:before]
@@ -239,6 +244,18 @@ func (d *discoverer) mine() {
 			d.res.Parsed++
 		}
 	}
+}
+
+// ownQuery reports whether a query from history is one Countermark sent:
+// its answers are always named v, after k for a ranked list.
+func ownQuery(sel *sqlparse.Select) bool {
+	switch len(sel.Items) {
+	case 1:
+		return strings.EqualFold(sel.Items[0].Alias, "v")
+	case 2:
+		return strings.EqualFold(sel.Items[0].Alias, "k") && strings.EqualFold(sel.Items[1].Alias, "v")
+	}
+	return false
 }
 
 // usages adds the aggregates in sel. It returns why it skipped sel, if it

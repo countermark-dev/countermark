@@ -33,7 +33,7 @@ type Model struct {
 func (s *Model) Kind() string { return s.KindName }
 
 // Name is the source label, like "semantic-model:Sales".
-func (s *Model) Name() string                                         { return s.Label }
+func (s *Model) Name() string { return s.Label }
 func (s *Model) Grade() model.Grade {
 	if s.GradeOf != "" {
 		return s.GradeOf

@@ -146,7 +146,7 @@ type Prober interface {
 	// Included says whether every non-null value of child's cols appears in
 	// parent's cols.
 	Included(ctx context.Context, child *Table, cols []string, parent *Table, pcols []string) (bool, error)
-	// MonthsWhere gives the smallest and largest calendar month and day of
+	// FirstPeriod gives the smallest and largest calendar month and day of
 	// date where col = 1.
 	FirstPeriod(ctx context.Context, t *Table, date, col string) (minMonth, maxMonth, minDay, maxDay int, err error)
 }

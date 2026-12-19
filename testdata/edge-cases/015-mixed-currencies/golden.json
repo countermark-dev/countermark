@@ -1,7 +1,7 @@
 {
   "proposals": [
     {
-      "sentence": "Number of orders: the number of rows in orders. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "sentence": "Number of orders: the number of rows in orders, by region, channel, status or currency. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
       "name": "number_of_orders",
       "table": "shop.orders",
       "expr": "COUNT(*)",

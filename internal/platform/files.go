@@ -19,6 +19,8 @@ import (
 	"strings"
 
 	"github.com/countermark-dev/countermark/internal/config"
+	"github.com/countermark-dev/countermark/internal/discover"
+	"github.com/countermark-dev/countermark/internal/discover/dbread"
 	"github.com/countermark-dev/countermark/internal/engines/sqlm"
 	"github.com/countermark-dev/countermark/internal/model"
 )
@@ -346,6 +348,7 @@ func openFiles(ctx context.Context, cfg *config.Config) (*Conn, error) {
 		label:   "Files",
 		where:   strings.Join(names, ", "),
 		engine:  e,
+		read:    filesReader(d, e, tables),
 		signIn:  func(ctx context.Context) Check { return duckVersionCheck(ctx, d) },
 		explain: explainFiles,
 		connect: func(ctx context.Context) []Check { return fileChecks(ctx, e, tables) },
@@ -443,6 +446,30 @@ func fileColumns(ctx context.Context, d *duckDB, tables []fileTable) ([]model.Ta
 		out = append(out, mt)
 	}
 	return out, numeric, nil
+}
+
+// filesReader reads the files listed for discovery: their columns, as
+// DuckDB describes them, and their row counts.
+func filesReader(d *duckDB, e *sqlm.Engine, tables []fileTable) dbread.Reader {
+	return func(ctx context.Context, run dbread.Exec) (*discover.Catalog, error) {
+		var files []dbread.File
+		for _, t := range tables {
+			raw, err := FilesRunner(ctx, d.command, d.setup()+"DESCRIBE SELECT * FROM "+t.read()+";\n")
+			if err != nil {
+				return nil, err
+			}
+			var desc []map[string]any
+			if err := json.Unmarshal(bytes.TrimSpace(raw), &desc); err != nil {
+				return nil, fmt.Errorf("duckdb printed something Countermark can't read: %w", err)
+			}
+			f := dbread.File{Name: t.Name}
+			for _, c := range desc {
+				f.Columns = append(f.Columns, [2]string{fmt.Sprint(c["column_name"]), fmt.Sprint(c["column_type"])})
+			}
+			files = append(files, f)
+		}
+		return dbread.Files(dbread.Of(e.D), files)(ctx, run)
+	}
 }
 
 var filesNoDuckDB = Check{Name: "DuckDB command line", Code: "config",

@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/countermark-dev/countermark/internal/config"
+	"github.com/countermark-dev/countermark/internal/discover/dbread"
+	"github.com/countermark-dev/countermark/internal/engines/sqlm"
 	"github.com/countermark-dev/countermark/internal/model"
 	"github.com/countermark-dev/countermark/internal/netx"
 	"github.com/countermark-dev/countermark/internal/score"
@@ -116,6 +118,21 @@ type Conn struct {
 	// for platforms whose agents take longer than the general default.
 	Timeout time.Duration
 	Close   func() error
+	// Discovery reads the database for countermark discover. Nil where
+	// discovery doesn't work: it needs a database Countermark reads directly.
+	Discovery *Discovery
+}
+
+// Discovery is what countermark discover needs from a connection.
+type Discovery struct {
+	// Engine is the engine: key the measures go under, like postgres.
+	Engine string
+	Label  string // "Postgres"
+	Read   dbread.Reader
+	Run    dbread.Exec
+	D      dbread.Dialect
+	// Measures are the measures already in countermark.yaml, which win.
+	Measures []sqlm.Measure
 }
 
 // TruthSources returns the sources, loading them if needed.

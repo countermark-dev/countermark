@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/countermark-dev/countermark/internal/config"
+	"github.com/countermark-dev/countermark/internal/discover/dbread"
 	"github.com/countermark-dev/countermark/internal/engines/sqlm"
 	"github.com/countermark-dev/countermark/internal/entra"
 	"github.com/countermark-dev/countermark/internal/model"
@@ -149,6 +150,7 @@ func openPostgres(ctx context.Context, cfg *config.Config) (*Conn, error) {
 		label:   "Postgres",
 		where:   fmt.Sprintf("%s, database %s, %s", host, database, who),
 		engine:  e,
+		read:    dbread.Postgres(dbread.Of(e.D)),
 		signIn:  signIn,
 		explain: explainPostgres,
 		ping:    "SELECT 1 AS v",

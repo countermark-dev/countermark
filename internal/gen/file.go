@@ -13,6 +13,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/countermark-dev/countermark/internal/fsx"
 	"github.com/countermark-dev/countermark/internal/model"
 )
 
@@ -90,28 +91,7 @@ func WriteTests(path string, tests []model.Test) error {
 
 // WriteFileAtomic writes to a temporary file, then renames it into place,
 // so a crash never leaves half a file behind.
-func WriteFileAtomic(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	f, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		os.Remove(tmp)
-		return err
-	}
-	if err := f.Close(); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	return nil
-}
+func WriteFileAtomic(path string, data []byte) error { return fsx.WriteAtomic(path, data) }
 
 // Describe is a short label for a test's source, for people: "Sales semantic model".
 func Describe(source string) string {

@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/countermark-dev/countermark/internal/config"
+	"github.com/countermark-dev/countermark/internal/fsx"
 	"github.com/countermark-dev/countermark/internal/ui"
 )
 
@@ -237,7 +238,7 @@ func (a *App) ciCmd() *cobra.Command {
 			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 				return err
 			}
-			if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			if err := fsx.WriteAtomic(path, []byte(body)); err != nil {
 				return err
 			}
 			w := a.Out

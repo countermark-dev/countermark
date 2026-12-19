@@ -43,7 +43,33 @@ func Sentence(p Proposal) string {
 	if f := filterPlain(p.filterSQL, &Table{Name: p.Table}); f != "" {
 		what += ", " + f
 	}
+	if len(p.Dims) > 0 {
+		what += ", by " + dimsPlain(p.Dims)
+	}
 	return Title(p.Name) + ": " + what + ". " + EvidenceText(p.Evidence) + "."
+}
+
+// dimsPlain lists dimensions as people say them: "status, region or
+// customer segment".
+func dimsPlain(ds []Dim) string {
+	var out []string
+	for _, d := range ds {
+		n := strings.ReplaceAll(d.Name, "_", " ")
+		if i := strings.Index(n, "."); i > 0 {
+			t := n[:i]
+			if strings.HasSuffix(t, "ies") {
+				t = strings.TrimSuffix(t, "ies") + "y"
+			} else if strings.HasSuffix(t, "s") && !strings.HasSuffix(t, "ss") {
+				t = strings.TrimSuffix(t, "s")
+			}
+			n = t + " " + n[i+1:]
+		}
+		out = append(out, n)
+	}
+	if len(out) == 1 {
+		return out[0]
+	}
+	return strings.Join(out[:len(out)-1], ", ") + " or " + out[len(out)-1]
 }
 
 // EvidenceText says where a definition was found, in words.

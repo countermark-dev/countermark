@@ -106,6 +106,9 @@ func openData(ctx context.Context, cfg *config.Config, what string) (*Conn, erro
 			return nil, err
 		}
 		c.Agent, c.AskNote, c.MinInterval, c.LeftBehind = nil, "", 0, nil
+		if c.Discovery != nil {
+			c.Discovery.Engine = name
+		}
 		if kind == config.KindDemo {
 			c.Doctor = demoDataDoctor
 		} else if doc := c.Doctor; doc != nil {

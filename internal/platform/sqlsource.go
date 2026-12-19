@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/countermark-dev/countermark/internal/config"
+	"github.com/countermark-dev/countermark/internal/discover/dbread"
 	"github.com/countermark-dev/countermark/internal/engines/sqlm"
 	"github.com/countermark-dev/countermark/internal/model"
 	"github.com/countermark-dev/countermark/internal/readonly"
@@ -40,6 +41,8 @@ type sqlSource struct {
 	// connect, when set, checks the connection in place of ping.
 	connect func(ctx context.Context) []Check
 	close   func() error
+	// read reads the catalog for discovery; nil where there's none.
+	read dbread.Reader
 }
 
 // tableDefault caps table-mode questions when tables: has no max.
@@ -118,14 +121,18 @@ func openSQLSource(cfg *config.Config, s *sqlSource) (*Conn, error) {
 	if len(ms) == 0 {
 		computed = s.label + " (table mode)"
 	}
-	return &Conn{
+	c := &Conn{
 		Label:      s.label,
 		Engine:     s.engine,
 		ComputedBy: computed,
 		Sources:    srcs,
 		Close:      s.close,
 		Doctor:     func(ctx context.Context) []Check { return sqlDoctor(ctx, s, groups, auto) },
-	}, nil
+	}
+	if s.read != nil {
+		c.Discovery = &Discovery{Engine: s.name, Label: s.label, Read: s.read, Run: s.engine.Execute, D: dbread.Of(s.engine.D), Measures: ms}
+	}
+	return c, nil
 }
 
 // definitions adds each discovered measure's evidence to its tests, and its

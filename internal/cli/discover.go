@@ -1,0 +1,459 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package cli
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/spf13/cobra"
+	"gopkg.in/yaml.v3"
+
+	"github.com/countermark-dev/countermark/internal/config"
+	"github.com/countermark-dev/countermark/internal/discover"
+	"github.com/countermark-dev/countermark/internal/discover/dbread"
+	"github.com/countermark-dev/countermark/internal/platform"
+	"github.com/countermark-dev/countermark/internal/ui"
+)
+
+// DiscoverSchema names the layout of discover --json. Fields are only ever
+// added within one schema.
+const DiscoverSchema = "countermark.discover/1"
+
+// found is one discovery: what was read, what was proposed, and which
+// proposals a measure in countermark.yaml already covers.
+type found struct {
+	Result *discover.Result
+	// Kept are proposals left out because a measure a person wrote has the
+	// same name or definition.
+	Kept    []string
+	Queries int // prober queries sent
+}
+
+// discoverJSON is discover --json.
+type discoverJSON struct {
+	Schema    string              `json:"schema"`
+	Engine    string              `json:"engine"`
+	Read      discoverRead        `json:"read"`
+	Proposals []discover.Proposal `json:"proposals"`
+	Sentences []string            `json:"sentences"`
+	Declined  []discover.Decline  `json:"declined"`
+	Kept      []string            `json:"kept_yours"`
+	Written   []string            `json:"written"`
+}
+
+type discoverRead struct {
+	Tables   int            `json:"tables"`
+	Views    int            `json:"views"`
+	Routines int            `json:"routines"`
+	Queries  int            `json:"queries"`
+	Parsed   int            `json:"statements_read"`
+	Skipped  int            `json:"statements_skipped"`
+	Why      map[string]int `json:"skipped_because,omitempty"`
+	Unread   []string       `json:"unread"`
+	Denied   []string       `json:"denied"`
+	Probes   int            `json:"probe_queries"`
+}
+
+func (a *App) discoverCmd() *cobra.Command {
+	var yes bool
+	var drop string
+	cmd := &cobra.Command{
+		Use:   "discover",
+		Short: "Finds measures in your database, for countermark.yaml",
+		Long: "Reads your database's tables, keys, views, routines and, where your sign-in can\n" +
+			"already read it, query history, and proposes measures from what your team\n" +
+			"already wrote. It only reads, asks for no extra permission and uses no\n" +
+			"language model. Measures you wrote always win.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx := cmd.Context()
+			cfg, err := a.loadConfig()
+			if err != nil {
+				return err
+			}
+			drops, err := parseDrops(drop)
+			if err != nil {
+				return err
+			}
+			conn, err := a.connect(ctx, cfg)
+			if err != nil {
+				return err
+			}
+			defer func() { _ = conn.Close() }()
+			if conn.Discovery == nil {
+				return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
+					What:  "discover needs a database Countermark reads directly",
+					Why:   []string{"It works with SQL Server, Azure SQL, Postgres, BigQuery and files, named under engine: in " + cfg.Path() + "."},
+					Fixes: []ui.Fix{{Label: "Fix", Text: "for example:", Command: "countermark init --agent http --workspace http://localhost:8000/ask --engine postgres"}}}}
+			}
+			f, err := a.discover(ctx, conn.Discovery)
+			if err != nil {
+				return err
+			}
+			return a.offer(ctx, cfg.Path(), conn.Discovery, f, yes, drops)
+		},
+	}
+	fl := cmd.Flags()
+	fl.BoolVar(&yes, "yes", false, "add every proposal without asking, for scripts and CI")
+	fl.StringVar(&drop, "drop", "", "proposals to leave out, by number: 2,4")
+	document(fl,
+		flagDoc{Name: "yes", When: "in CI or a script, where nobody can answer", Example: "countermark discover --yes"},
+		flagDoc{Name: "drop", When: "with --yes, to leave out proposals you've already looked at", Example: "countermark discover --yes --drop 2,4"},
+	)
+	return withExamples(cmd,
+		Example{"See what Countermark finds, and choose what to keep", "countermark discover"},
+		Example{"Add every proposal, for CI", "countermark discover --yes"},
+		Example{"Print the proposals and their evidence as JSON, writing nothing", "countermark discover --json"},
+	)
+}
+
+// parseDrops reads --drop 2,4.
+func parseDrops(s string) (map[int]bool, error) {
+	out := map[int]bool{}
+	for _, f := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' }) {
+		n, err := strconv.Atoi(f)
+		if err != nil || n < 1 {
+			return nil, &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
+				What: fmt.Sprintf("--drop %s isn't a list of numbers", s), Why: []string{"Each proposal has a number, from 1."},
+				Fixes: []ui.Fix{{Label: "Fix", Text: "for example:", Command: "countermark discover --yes --drop 2,4"}}}}
+		}
+		out[n] = true
+	}
+	return out, nil
+}
+
+// discover reads the catalog and works out the proposals, with progress on
+// stderr.
+func (a *App) discover(ctx context.Context, d *platform.Discovery) (*found, error) {
+	p := ui.Printer{W: a.Err, M: a.mode()}
+	quiet := a.Quiet || a.JSON
+	if !quiet {
+		p.Line("Reading %s: tables, keys, views, routines and query history", d.Label)
+	}
+	cat, err := d.Read(ctx, d.Run)
+	if err != nil {
+		return nil, discoverProblem(d, err)
+	}
+	if !quiet {
+		p.Line("Found %s, %s, %s and %s. Checking them, one count at a time", count(len(cat.Tables), "table"),
+			count(countDefs(cat, "view"), "view"), count(countDefs(cat, "routine"), "routine"), count(countDefs(cat, "history"), "query"))
+	}
+	prober := &dbread.Prober{D: d.D, Run: d.Run}
+	res, err := discover.Propose(ctx, cat, prober, discover.Options{Quote: d.D.Ident})
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, err
+		}
+		return nil, discoverProblem(d, err)
+	}
+	f := &found{Result: res, Queries: prober.Queries}
+	var kept []discover.Proposal
+	for _, pr := range res.Proposals {
+		if mine := yours(d, pr); mine != "" {
+			f.Kept = append(f.Kept, mine)
+			continue
+		}
+		kept = append(kept, pr)
+	}
+	res.Proposals = kept
+	return f, nil
+}
+
+// yours names the measure in countermark.yaml that covers a proposal: the
+// same name, or the same table, expression and filter.
+func yours(d *platform.Discovery, p discover.Proposal) string {
+	norm := func(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
+	for _, m := range d.Measures {
+		if strings.EqualFold(m.Name, p.Name) {
+			return m.Name
+		}
+		if strings.EqualFold(lastName(m.Table), lastName(p.Table)) && norm(m.Expr) == norm(p.Expr) && norm(m.Filter) == norm(p.Filter) {
+			return m.Name
+		}
+	}
+	return ""
+}
+
+func lastName(t string) string {
+	if i := strings.LastIndex(t, "."); i >= 0 {
+		return t[i+1:]
+	}
+	return t
+}
+
+func countDefs(c *discover.Catalog, kind string) int {
+	n := 0
+	for _, d := range c.Defs {
+		if d.Kind == kind {
+			n++
+		}
+	}
+	return n
+}
+
+// discoverProblem says why reading the database failed, and the fix.
+func discoverProblem(d *platform.Discovery, err error) error {
+	var ce *config.Error
+	if errors.As(err, &ce) {
+		return &ExitError{Code: ExitConfig, ErrCode: "config", Err: err, Problem: &ui.Problem{What: capital(ce.What), Fixes: []ui.Fix{{Label: "Fix", Text: ce.Fix}}}}
+	}
+	return &ExitError{Code: ExitUnreachable, ErrCode: "unreachable", Err: err, Problem: &ui.Problem{
+		What: "Couldn't read " + d.Label + "'s catalog",
+		Why:  []string{sentence(platform.ErrText(err))},
+		Fixes: []ui.Fix{{Label: "Fix", Text: "check the connection and that the sign-in can read the tables:", Command: "countermark doctor"},
+			{Label: "Then", Text: "try again:", Command: "countermark discover"}}}}
+}
+
+// offer shows the proposals, asks once, and writes the ones kept.
+func (a *App) offer(ctx context.Context, path string, d *platform.Discovery, f *found, yes bool, drops map[int]bool) error {
+	res := f.Result
+	sentences := make([]string, len(res.Proposals))
+	for i, pr := range res.Proposals {
+		sentences[i] = discover.Sentence(pr)
+	}
+	interactive := !yes && !a.JSON && !a.Quiet && a.mode().Animate && a.Stdin != nil
+	if !a.JSON && !a.Quiet {
+		a.showFound(f, sentences)
+	}
+	write := yes
+	if interactive && len(res.Proposals) > 0 {
+		fmt.Fprintf(a.Out, "Add %s to %s? Press Enter for yes, n for no, or type the numbers to leave out (like 2 4): ",
+			allOf(len(res.Proposals)), path)
+		line, err := bufio.NewReader(a.Stdin).ReadString('\n')
+		if err != nil && ctx.Err() != nil {
+			return ctx.Err()
+		}
+		switch ans := strings.ToLower(strings.TrimSpace(line)); {
+		case ans == "" || ans == "y" || ans == "yes":
+			write = true
+		case ans == "n" || ans == "no":
+			write = false
+		default:
+			more, err := parseDrops(ans)
+			if err != nil {
+				return err
+			}
+			for k := range more {
+				drops[k] = true
+			}
+			write = true
+		}
+	}
+	for n := range drops {
+		if n > len(res.Proposals) {
+			return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
+				What: fmt.Sprintf("There's no proposal %d", n), Why: []string{fmt.Sprintf("Discovery made %s.", count(len(res.Proposals), "proposal"))},
+				Fixes: []ui.Fix{{Label: "Fix", Text: "see the numbers:", Command: "countermark discover"}}}}
+		}
+	}
+	var nodes []*yaml.Node
+	for i, pr := range res.Proposals {
+		if !drops[i+1] {
+			nodes = append(nodes, pr.YAML())
+		}
+	}
+	var written []string
+	if write && len(nodes) > 0 {
+		var err error
+		written, err = config.AddMeasures(path, d.Engine, nodes)
+		if err != nil {
+			return &ExitError{Code: ExitConfig, ErrCode: "write", Err: err, Problem: &ui.Problem{What: "Can't write " + path, Why: []string{sentence(err.Error())},
+				Fixes: []ui.Fix{{Label: "Fix", Text: "make sure the file can be written to, then try again:", Command: "countermark discover"}}}}
+		}
+	}
+	if a.JSON {
+		j := discoverJSON{Schema: DiscoverSchema, Engine: d.Engine, Proposals: nonNilP(res.Proposals), Sentences: sentences,
+			Declined: nonNilD(res.Declined), Kept: nonNilS(f.Kept), Written: nonNilS(written),
+			Read: discoverRead{Tables: res.Tables, Views: res.Views, Routines: res.Routines, Queries: res.Queries, Parsed: res.Parsed,
+				Skipped: res.Skipped, Why: res.Why, Unread: nonNilS(res.Unread), Denied: nonNilS(res.Denied), Probes: f.Queries}}
+		enc := json.NewEncoder(a.Out)
+		enc.SetIndent("", "  ")
+		return enc.Encode(j)
+	}
+	if a.Quiet {
+		ui.Printer{W: a.Out, M: ui.Plain}.Raw("proposals=%d written=%d declined=%d kept_yours=%d", len(res.Proposals), len(written), len(res.Declined), len(f.Kept))
+		return nil
+	}
+	p := a.printer()
+	switch {
+	case len(written) > 0:
+		p.Line("%s Added %s to %s.", p.M.Ok(), count(len(written), "measure"), p.M.Blue(path))
+		p.Line("%s Next: %s", p.M.Arrow(), p.M.Bold("countermark gen"))
+	case len(res.Proposals) == 0:
+		p.Line("%s Nothing to add.", p.M.Ok())
+	case !write && !interactive && !yes:
+		p.Line("%s Nothing written: there's no terminal to ask in.", p.M.Warn())
+		p.Line("%s To add them: %s", p.M.Arrow(), p.M.Bold("countermark discover --yes"))
+	default:
+		p.Line("%s Nothing written.", p.M.Ok())
+	}
+	p.Blank()
+	return nil
+}
+
+func allOf(n int) string {
+	switch n {
+	case 1:
+		return "this measure"
+	case 2:
+		return "both measures"
+	}
+	return fmt.Sprintf("all %d measures", n)
+}
+
+// showFound prints what was read, each proposal as one sentence, and what
+// was left out and why.
+func (a *App) showFound(f *found, sentences []string) {
+	res := f.Result
+	p := a.printer()
+	m := p.M
+	p.Blank()
+	read := fmt.Sprintf("Read %s, %s, %s and %s", count(res.Tables, "table"), count(res.Views, "view"),
+		count(res.Routines, "routine"), count(res.Queries, "query"))
+	if res.Skipped > 0 {
+		read += fmt.Sprintf(". %d SQL statements were skipped, not guessed at", res.Skipped)
+	}
+	p.Line("%s.", read)
+	for _, u := range res.Unread {
+		p.Line("%s Not read: %s", m.Warn(), u)
+	}
+	if len(res.Denied) > 0 {
+		p.Line("%s Can't read %s: %s", m.Warn(), count(len(res.Denied), "table"), strings.Join(firstN(res.Denied, 5), ", "))
+	}
+	for _, k := range f.Kept {
+		p.Line("%s Kept your measure %s, so discovery's version of it is left out.", m.Ok(), k)
+	}
+	p.Blank()
+	if len(sentences) == 0 {
+		p.Line("No measures to propose.")
+	} else {
+		p.Line("%s", m.Bold(fmt.Sprintf("Proposed (%d)", len(sentences))))
+	}
+	for i, s := range sentences {
+		pr := res.Proposals[i]
+		grade := "grade B, scored"
+		if pr.Grade == "C" {
+			grade = "grade C, not scored"
+		}
+		p.Line("%3d. %s %s", i+1, s, m.Grey("("+grade+")"))
+		for _, alt := range pr.Alternatives {
+			p.Line("     %s", m.Grey("Also possible: "+alt.Label+". An agent that gives this answer is marked ambiguous, not wrong."))
+		}
+		for _, n := range pr.Notes {
+			p.Line("     %s", m.Grey("Note: "+n))
+		}
+	}
+	if len(res.Declined) > 0 {
+		p.Blank()
+		p.Line("%s", m.Bold(fmt.Sprintf("Left out (%d)", len(res.Declined))))
+		shown := res.Declined
+		if len(shown) > 8 {
+			shown = shown[:8]
+		}
+		for _, d := range shown {
+			p.Line("  %s %s: %s", m.Unclear(), d.What, d.Why)
+		}
+		if len(res.Declined) > len(shown) {
+			p.Line("  %s", m.Grey(fmt.Sprintf("... %d more: countermark discover --json lists them all", len(res.Declined)-len(shown))))
+		}
+	}
+	p.Blank()
+}
+
+func firstN(s []string, n int) []string {
+	c := append([]string(nil), s...)
+	sort.Strings(c)
+	if len(c) > n {
+		return append(c[:n], fmt.Sprintf("and %d more", len(c)-n))
+	}
+	return c
+}
+
+func nonNilS(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}
+
+func nonNilP(s []discover.Proposal) []discover.Proposal {
+	if s == nil {
+		return []discover.Proposal{}
+	}
+	return s
+}
+
+func nonNilD(s []discover.Decline) []discover.Decline {
+	if s == nil {
+		return []discover.Decline{}
+	}
+	return s
+}
+
+// count writes "1 table", "3 tables", "1 query", "3 queries".
+func count(n int, one string) string {
+	many := one + "s"
+	if strings.HasSuffix(one, "y") {
+		many = strings.TrimSuffix(one, "y") + "ies"
+	}
+	return fmt.Sprintf("%d %s", n, plural(n, one, many))
+}
+
+// withDiscovered adds the measures discovery finds to the config in memory
+// and connects again with them. countermark.yaml isn't changed.
+func (a *App) withDiscovered(ctx context.Context, cfg *config.Config, conn *platform.Conn) (*platform.Conn, error) {
+	if conn.Discovery == nil {
+		_ = conn.Close()
+		return nil, &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
+			What:  "gen --discover needs a database Countermark reads directly",
+			Why:   []string{"Discovery works with SQL Server, Azure SQL, Postgres, BigQuery and files, named under engine:."},
+			Fixes: []ui.Fix{{Label: "Fix", Text: "leave out --discover"}}}}
+	}
+	d := conn.Discovery
+	f, err := a.discover(ctx, d)
+	if err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	if len(f.Result.Proposals) == 0 {
+		return conn, nil
+	}
+	settings := cfg.Engine[d.Engine]
+	if settings == nil {
+		settings = map[string]any{}
+	}
+	list, _ := settings["measures"].([]any)
+	list = append([]any(nil), list...)
+	for _, pr := range f.Result.Proposals {
+		var m map[string]any
+		if err := pr.YAML().Decode(&m); err != nil {
+			_ = conn.Close()
+			return nil, err
+		}
+		list = append(list, m)
+	}
+	next := *cfg
+	next.Engine = map[string]map[string]any{}
+	for k, v := range cfg.Engine {
+		next.Engine[k] = v
+	}
+	copied := map[string]any{}
+	for k, v := range settings {
+		copied[k] = v
+	}
+	copied["measures"] = list
+	next.Engine[d.Engine] = copied
+	_ = conn.Close()
+	if !a.Quiet && !a.JSON {
+		p := ui.Printer{W: a.Err, M: a.mode()}
+		p.Line("Using %s found by discovery, in memory only. %s is unchanged.", count(len(f.Result.Proposals), "measure"), cfg.Path())
+	}
+	return a.connect(ctx, &next)
+}
