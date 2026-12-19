@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
 
 // Package sqlparse reads one SELECT statement into a small tree: what it
 // selects, the table it reads, its joins, its filters and its GROUP BY.

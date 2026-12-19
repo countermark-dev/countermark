@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
 
 // Package trust records what a run was made from and checks it again
 // later: the config and test files by hash, the data by the whole-table

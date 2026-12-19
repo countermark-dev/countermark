@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
 
 // Package edgecases loads the edge-case catalogue in testdata/edge-cases:
 // one numbered folder per case, each with a case.yaml that says what the

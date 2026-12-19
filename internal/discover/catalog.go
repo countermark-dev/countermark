@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
 
 // Package discover proposes measures from what a database already says
 // about itself: its tables, keys and columns, the views and routines people

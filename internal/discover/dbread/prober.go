@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
 
 // Package dbread reads what discovery needs from a real database: the
 // catalog (tables, columns, keys, views, routines and, where the sign-in can

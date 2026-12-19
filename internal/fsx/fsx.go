@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
 
 // Package fsx writes files so that a crash or Ctrl+C never leaves half a
 // file behind.

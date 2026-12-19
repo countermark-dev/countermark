@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
 
 // Command agent is a stand-in HTTP agent for the Pagila discovery run in
 // testdata/pagila. It answers the questions in a tests file the way the

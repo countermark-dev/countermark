@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
 
 // Package memdb is a small in-memory database for discovery's tests: it
 // holds a fixture's rows and answers the prober's questions by counting
