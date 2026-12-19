@@ -5,6 +5,7 @@ package dbread
 import (
 	"context"
 	"errors"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -118,6 +119,9 @@ func TestProberQueriesOnlyRead(t *testing.T) {
 		for _, q := range r.sent {
 			if strings.Contains(q, "SELECT *") {
 				t.Errorf("%s: a query reads whole rows: %s", name, q)
+			}
+			if regexp.MustCompile(`TOP \(\d+\) DISTINCT`).MatchString(q) {
+				t.Errorf("%s: SQL Server refuses TOP before DISTINCT: %s", name, q)
 			}
 		}
 		if p.Queries != 6 {

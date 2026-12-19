@@ -20,7 +20,7 @@ func TestTrustPageNamesRealTests(t *testing.T) {
 	if n := len(regexp.MustCompile(`(?m)^## [1-9]\. `).FindAllString(doc, -1)); n != 7 {
 		t.Errorf("TRUST.md has %d numbered guarantees, want 7", n)
 	}
-	links := regexp.MustCompile(`\[` + "`?" + `([^\]` + "`" + `]+)` + "`?" + `\]\(([^)#]+)\)`).FindAllStringSubmatch(doc, -1)
+	links := regexp.MustCompile(`\[`+"`?"+`([^\]`+"`"+`]+)`+"`?"+`\]\(([^)#]+)\)`).FindAllStringSubmatch(doc, -1)
 	checked := 0
 	for _, l := range links {
 		name, target := l[1], l[2]

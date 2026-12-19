@@ -45,7 +45,12 @@ var _ discover.Prober = (*Prober)(nil)
 
 func (p *Prober) limit(sel string, n int) string {
 	if p.D.TopFirst {
-		return strings.Replace(sel, "SELECT ", fmt.Sprintf("SELECT TOP (%d) ", n), 1)
+		// T-SQL wants SELECT DISTINCT TOP (n), never SELECT TOP (n) DISTINCT.
+		head := "SELECT "
+		if strings.HasPrefix(sel, "SELECT DISTINCT ") {
+			head = "SELECT DISTINCT "
+		}
+		return head + fmt.Sprintf("TOP (%d) ", n) + strings.TrimPrefix(sel, head)
 	}
 	return fmt.Sprintf("%s LIMIT %d", sel, n)
 }
