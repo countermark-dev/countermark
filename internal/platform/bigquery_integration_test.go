@@ -16,6 +16,9 @@ import (
 	"time"
 
 	"github.com/countermark-dev/countermark/internal/bigquery"
+	"github.com/countermark-dev/countermark/internal/discover"
+	"github.com/countermark-dev/countermark/internal/discover/dbread"
+	"github.com/countermark-dev/countermark/internal/engines/sqlm"
 )
 
 type staticToken string
@@ -90,6 +93,34 @@ engine:
 		}
 		if bad == nil || bad.Name != "Measure revenue" || bad.Code != "config" {
 			t.Fatalf("checks: %+v", checks)
+		}
+	})
+
+	// Discovery's counts, each through the dry run and the byte limit. The
+	// emulator has no INFORMATION_SCHEMA, so the catalog is written here;
+	// the live test reads it from BigQuery.
+	t.Run("discovery prober", func(t *testing.T) {
+		c := &bigquery.Client{Endpoint: endpoint, Project: "test", Tokens: staticToken("test"), MaxBytes: 1 << 30}
+		cat := &discover.Catalog{Tables: []discover.Table{{Name: "sales.orders", Rows: 1200, PK: []string{"id"}, Columns: []discover.Column{
+			{Name: "id", Type: "INT64", Kind: discover.KindNumber}, {Name: "order_date", Type: "DATE", Kind: discover.KindDate},
+			{Name: "region", Type: "STRING", Kind: discover.KindText}, {Name: "channel", Type: "STRING", Kind: discover.KindText},
+			{Name: "amount", Type: "NUMERIC", Kind: discover.KindNumber}}}},
+			Defs: []discover.Def{{Kind: "history", SQL: "SELECT SUM(amount) AS revenue FROM sales.orders WHERE channel = 'Web'", Runs: 4},
+				{Kind: "history", SQL: "SELECT region, SUM(amount) AS revenue FROM sales.orders WHERE channel = 'Web' GROUP BY region", Runs: 2}}}
+		pr := &dbread.Prober{D: dbread.Of(sqlm.BigQuery), Run: c.Query}
+		res, err := discover.Propose(context.Background(), cat, pr, discover.Options{Quote: sqlm.BigQuery.Ident})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var found bool
+		for _, p := range res.Proposals {
+			t.Logf("%s", discover.Sentence(p))
+			if p.Expr == "SUM(amount)" && p.Filter == "channel = 'Web'" && p.Grade == "B" && len(p.Dims) == 2 {
+				found = true
+			}
+		}
+		if !found || pr.Queries == 0 {
+			t.Fatalf("no revenue for the Web channel with region and channel as dimensions, after %d queries: %+v", pr.Queries, res.Proposals)
 		}
 	})
 
