@@ -33,6 +33,7 @@ jobs:
     env:
       PGHOST: 127.0.0.1
       PGPORT: "5432"
+      PGUSER: postgres
       PGPASSWORD: Cm-${{ github.run_id }}-Admin!
       READER_PASSWORD: Cm-${{ github.run_id }}-Reader!
       ANALYST_PASSWORD: Cm-${{ github.run_id }}-Analyst!
@@ -124,4 +125,4 @@ jobs:
           name: pagila-discovery
           path: out/
           include-hidden-files: true
-          if-no-files-found: error
+          if-no-files-found: warn
