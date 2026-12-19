@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
+
 // Command countermark tests data agents against your own sources of truth.
 package main
 

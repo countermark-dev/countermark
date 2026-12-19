@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
+
 // Package readonly keeps Countermark to reading. Every query it sends to a
 // customer's platform goes through Check first, its own and the ones an
 // agent wrote (Cortex Analyst's SQL is run again to check it). A query that

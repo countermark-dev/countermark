@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
+
 // Package sources holds the sources of truth that every platform shares:
 // a semantic model, example or verified queries, and plain tables. Each
 // platform gives them a Discover function that reads its own API.

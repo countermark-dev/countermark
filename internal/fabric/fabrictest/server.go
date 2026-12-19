@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
+
 // Package fabrictest is a fake Fabric and Power BI service for tests. Its
 // requests and answers follow the shapes in the official REST references:
 // paged item lists, getDefinition as a long-running operation, Power BI

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
+
 // Package ui draws every terminal screen. Colour only ever means something:
 // green pass, red fail, amber unclear or warning, blue paths and links, grey
 // hints, bold white for the one number that matters. Plain mode turns on when

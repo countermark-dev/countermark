@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
+
 // Package foundrytest is a fake Microsoft Foundry project, built from the
 // shapes in the Foundry REST reference (read 2026-12-10), for tests.
 package foundrytest

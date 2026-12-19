@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
+
 // Package file reads question files: CSV, Excel, YAML or JSON with a
 // question and an answer on each row. Tests from files are grade B.
 package file

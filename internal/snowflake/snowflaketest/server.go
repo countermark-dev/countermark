@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
+
 // Package snowflaketest is a fake Snowflake account for tests. Its
 // requests and answers follow the shapes in the official docs: the SQL API
 // (POST /api/v2/statements, 200, 202 and 422 answers, values as text) and

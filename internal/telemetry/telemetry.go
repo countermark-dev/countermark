@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
+
 // Package telemetry is the only code in Countermark that sends usage data.
 //
 // What it sends is listed at https://countermark.sh/docs/usage-data and in

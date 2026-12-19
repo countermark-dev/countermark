@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
+
 // Package entra signs in to Microsoft Entra ID for Fabric, Power BI and the
 // Fabric SQL endpoints.
 //

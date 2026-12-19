@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
+
 // Package netx sorts out failed HTTP requests: which ones are worth
 // sending again, and which of those are safe to send again.
 //

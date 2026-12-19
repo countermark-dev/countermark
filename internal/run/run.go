@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
+
 // Package run asks an agent every question with a pool of workers, a rate
 // limit, retries with back-off, a timeout per question and clean stopping.
 package run

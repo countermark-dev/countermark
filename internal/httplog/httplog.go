@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
+
 // Package httplog writes HTTP requests and answers for --debug.
 //
 // By default the log is redacted: it keeps methods, URLs, status codes,

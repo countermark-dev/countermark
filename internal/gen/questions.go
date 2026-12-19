@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
+
 // Package gen writes test questions from sources of truth and gets their
 // expected answers from a query engine. It's deterministic: the same inputs
 // and seed give the same tests. No language model is involved.

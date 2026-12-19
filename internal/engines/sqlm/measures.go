@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
+
 // Package sqlm works out right answers from measures a person lists in
 // countermark.yaml, on a database Countermark reads directly: SQL Server and
 // Azure SQL, Postgres, BigQuery, files through DuckDB, and KQL.
