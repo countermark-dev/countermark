@@ -4,7 +4,6 @@
 package main
 
 import (
-	"github.com/countermark-dev/countermark/internal/telemetry"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/countermark-dev/countermark/internal/telemetry"
 )
 
 // These tests build the real binary, the way a source build and a release
@@ -32,12 +33,6 @@ func (c *capture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	c.bodies = append(c.bodies, string(b))
 	c.mu.Unlock()
 	w.WriteHeader(http.StatusOK)
-}
-
-func (c *capture) all() []string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return append([]string(nil), c.bodies...)
 }
 
 func (c *capture) count() int {
