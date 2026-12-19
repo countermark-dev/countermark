@@ -8,7 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Breaking
 
-- Exit codes are now fixed, and won't change without a major version: 0 passed, 1 the score is below the gate or an answer failed a gate, 2 a problem in the config, the command or a permission, 3 can't reach or sign in to the platform or agent, 4 a bug in Countermark, 130 interrupted. Two of them moved: an interrupted run, or a no to "Go on?", now exits 130, the code shells expect after Ctrl+C. It was 4. Exit 4 now means a bug in Countermark. A failed sign-in now exits 3, with can't reach, instead of 2. If a script checks for 4 after Ctrl+C, change it to 130.
+- Exit codes are now fixed, and won't change without a major version: 0 passed, 1 a gate failed (the score, consistency, or an ambiguous answer with `--fail-on-ambiguous`) or `verify` found a change, 2 a problem in the config, the command or a permission, 3 can't reach or sign in to the platform or agent, 4 a bug in Countermark, 130 interrupted. Two of them moved: an interrupted run, or a no to "Go on?", now exits 130, the code shells expect after Ctrl+C. It was 4. Exit 4 now means a bug in Countermark. A failed sign-in now exits 3, with can't reach, instead of 2. If a script checks for 4 after Ctrl+C, change it to 130.
 - `doctor --json` is now an object: `{"schema": "countermark.doctor/1", "ok": true, "checks": [...]}`, with each check's `name`, `status` (ok, warn or fail), `detail`, `why`, `fix`, `command`, `note` and `code`. It was a bare list with capitalized keys.
 
 ### Added
