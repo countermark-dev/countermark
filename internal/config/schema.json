@@ -94,7 +94,7 @@
             "port": {"type": "integer", "minimum": 1, "maximum": 65535, "default": 5432},
             "database": {"type": "string"},
             "sslmode": {"enum": ["disable", "allow", "prefer", "require", "verify-ca", "verify-full"], "default": "prefer"},
-            "auth": {"type": "object", "description": "method password (user and password: ${ENV}), or for Azure Database for PostgreSQL azure-cli, user, service-principal or env, with user set to the Entra role name."},
+            "auth": {"type": "object", "description": "method password (user and password: ${ENV}), or for Azure Database for PostgreSQL azure-cli, service-principal or env, with user set to the Entra role name."},
             "measures": {"$ref": "#/properties/engine/$defs/measures"}
           },
           "required": ["host", "database"]

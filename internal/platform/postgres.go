@@ -93,7 +93,10 @@ func openPostgres(ctx context.Context, cfg *config.Config) (*Conn, error) {
 			return nil, err
 		}
 		pc.Password = pass
-	case "user", "service-principal", "env", "azure-cli":
+	// Not user: browser sign-in goes through the Countermark app, which has
+	// no permission for Azure Database for PostgreSQL. The Azure CLI and a
+	// service principal bring their own app.
+	case "service-principal", "env", "azure-cli":
 		tokens := PostgresEnv.Tokens
 		var cred *entra.Credential
 		if tokens == nil {
@@ -130,7 +133,7 @@ func openPostgres(ctx context.Context, cfg *config.Config) (*Conn, error) {
 		}
 	default:
 		return nil, &config.Error{What: fmt.Sprintf("engine.postgres.auth.method %q doesn't work with Postgres", method),
-			Fix: "use password, or for Azure Database for PostgreSQL azure-cli, user, service-principal or env"}
+			Fix: "use password, or for Azure Database for PostgreSQL azure-cli, service-principal or env"}
 	}
 	pc.ConnectTimeout = 30 * time.Second
 	db := stdlib.OpenDB(*pc, opts...)

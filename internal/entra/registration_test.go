@@ -29,6 +29,9 @@ var notThisApp = map[string]string{
 	// databricks-cli OAuth client. Entra is used only for service principals
 	// and the Azure CLI, which bring their own app (platform/genie.go).
 	"2ff814a6-3304-4ab8-85cb-cd0e6f879c1d/.default": "Databricks signs people in without the Countermark app",
+	// Azure Database for PostgreSQL: only the Azure CLI, a service principal
+	// or env, which bring their own app (platform/postgres.go).
+	"https://ossrdbms-aad.database.windows.net/.default": "Postgres signs in without the Countermark app",
 }
 
 type registration struct {
