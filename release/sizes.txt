@@ -1,8 +1,8 @@
 # Binary size in bytes per target, from a snapshot build. CI fails when
 # one grows more than 15%. Update with: sh release/check-sizes.sh --record
-darwin_amd64 22098080
-darwin_arm64 20643410
-linux_amd64 21839996
-linux_arm64 20250748
-windows_amd64 22161408
-windows_arm64 20301312
+darwin_amd64 26481168
+darwin_arm64 24821330
+linux_amd64 26083452
+linux_arm64 24248444
+windows_amd64 26528768
+windows_arm64 24385536

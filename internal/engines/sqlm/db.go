@@ -41,6 +41,14 @@ func Scan(rows *sql.Rows) (*model.ResultTable, error) {
 		return nil, err
 	}
 	t := &model.ResultTable{Columns: cols}
+	// Some drivers return exact numbers as text: pgx gives numeric as a
+	// string. Text in a numeric column is read as a number.
+	numeric := make([]bool, len(cols))
+	if types, err := rows.ColumnTypes(); err == nil {
+		for i, ct := range types {
+			numeric[i] = numericType(ct.DatabaseTypeName())
+		}
+	}
 	for rows.Next() {
 		vals := make([]any, len(cols))
 		ptrs := make([]any, len(cols))
@@ -53,6 +61,11 @@ func Scan(rows *sql.Rows) (*model.ResultTable, error) {
 		row := make([]model.Value, len(cols))
 		for i, v := range vals {
 			row[i] = Value(v)
+			if numeric[i] && row[i].Num == nil && row[i].Text != "" {
+				if n, err := strconv.ParseFloat(strings.TrimSpace(row[i].Text), 64); err == nil {
+					row[i] = model.Value{Num: &n}
+				}
+			}
 		}
 		t.Rows = append(t.Rows, row)
 		if len(t.Rows) > MaxRows {
@@ -60,6 +73,14 @@ func Scan(rows *sql.Rows) (*model.ResultTable, error) {
 		}
 	}
 	return t, rows.Err()
+}
+
+func numericType(name string) bool {
+	switch strings.ToUpper(name) {
+	case "NUMERIC", "DECIMAL", "MONEY", "SMALLMONEY", "BIGNUMERIC", "INT8", "INT4", "INT2", "FLOAT4", "FLOAT8":
+		return true
+	}
+	return false
 }
 
 // Value turns what a driver returned into a number or text.
