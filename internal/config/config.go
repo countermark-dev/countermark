@@ -386,7 +386,7 @@ func (c *Config) Defaults() {
 // authKeys are every setting Countermark reads under auth:.
 var authKeys = []string{"tenant", "tenant_id", "client_id", "client_secret", "certificate", "certificate_password",
 	"token", "user", "username", "account", "private_key", "private_key_file", "private_key_path",
-	"private_key_passphrase", "passphrase", "profile"}
+	"private_key_passphrase", "passphrase", "profile", "password"}
 
 // agentKeys are the settings read under agent:, for some kind of agent.
 var agentKeys = []string{"kind", "name", "workspace", "endpoint", "application", "version", "protocol", "body", "answer",
@@ -509,9 +509,9 @@ func (c *Config) Validate() error {
 		return lineErr(0, fmt.Sprintf("run.concurrency is %d", c.Run.Concurrency), "use a number from 1 to 64")
 	}
 	switch c.Auth.Method {
-	case "user", "service-principal", "keypair", "token", "oauth", "env", "azure-cli", "databricks-cli":
+	case "user", "service-principal", "keypair", "token", "oauth", "env", "azure-cli", "databricks-cli", "password":
 	default:
-		return lineErr(0, fmt.Sprintf("auth.method %q isn't known", c.Auth.Method), "use user, service-principal, keypair, token, oauth, env, azure-cli or databricks-cli")
+		return lineErr(0, fmt.Sprintf("auth.method %q isn't known", c.Auth.Method), "use user, service-principal, keypair, token, oauth, env, azure-cli, databricks-cli or password")
 	}
 	for _, s := range c.Sources {
 		if s.Kind == "file" && s.File() == "" {

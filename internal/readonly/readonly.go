@@ -45,10 +45,52 @@ func (e *Error) Error() string {
 
 // Check returns an *Error unless query only reads.
 func Check(query string) error {
-	plain, err := strip(query)
+	plain, err := strip(query, true)
 	if err != nil {
 		return &Error{Query: query, Why: err.Error()}
 	}
+	return check(query, plain)
+}
+
+// CheckSelect is the stricter check for databases a person points
+// Countermark at directly: SQL Server, Postgres, BigQuery and files. The
+// query must be one SELECT (WITH may come first). SELECT ... INTO, which
+// makes a table, is refused. It reads the query twice, once with a backslash
+// escaping a quote and once without, since standard SQL has no backslash
+// escape, and refuses it if either reading finds a problem.
+func CheckSelect(query string) error {
+	for _, backslash := range []bool{true, false} {
+		plain, err := strip(query, backslash)
+		if err != nil {
+			return &Error{Query: query, Why: err.Error()}
+		}
+		if err := check(query, plain); err != nil {
+			return err
+		}
+		words := wordsOf(plain)
+		if words[0] != "SELECT" && words[0] != "WITH" {
+			return &Error{Query: query, Why: fmt.Sprintf("it starts with %s, not SELECT or WITH", words[0])}
+		}
+		for _, w := range words {
+			if selectOnly[w] {
+				return &Error{Query: query, Why: fmt.Sprintf("it has %s in it", w)}
+			}
+		}
+	}
+	return nil
+}
+
+// selectOnly are words CheckSelect also refuses: INTO makes a table from a
+// SELECT, and the others run code or reach other servers in SQL Server and
+// Postgres.
+var selectOnly = map[string]bool{
+	"INTO": true, "OPENROWSET": true, "OPENQUERY": true, "OPENDATASOURCE": true,
+	"DBLINK": true, "DBLINK_EXEC": true, "LO_IMPORT": true, "LO_EXPORT": true,
+	"PG_READ_FILE": true, "PG_READ_BINARY_FILE": true, "PG_TERMINATE_BACKEND": true,
+	"PG_CANCEL_BACKEND": true, "SET_CONFIG": true, "SETVAL": true, "NEXTVAL": true,
+}
+
+func check(query, plain string) error {
 	body := strings.TrimSpace(plain)
 	body = strings.TrimRight(body, "; \t\r\n")
 	if strings.Contains(body, ";") {
@@ -71,7 +113,9 @@ func Check(query string) error {
 
 // strip blanks out comments, strings and quoted names, so only the query's
 // own words are left.
-func strip(q string) (string, error) {
+// With backslash set, a backslash escapes the next character in a string,
+// as in Databricks and Snowflake SQL.
+func strip(q string, backslash bool) (string, error) {
 	var b strings.Builder
 	r := []rune(q)
 	for i := 0; i < len(r); i++ {
@@ -104,7 +148,7 @@ func strip(q string) (string, error) {
 					}
 					break
 				}
-				if r[j] == '\\' && c != '[' && j+1 < len(r) {
+				if backslash && r[j] == '\\' && c != '[' && j+1 < len(r) {
 					j++
 				}
 			}

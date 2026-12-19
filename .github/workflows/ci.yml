@@ -119,6 +119,34 @@ jobs:
           tail -1 out.txt | grep -qx "score=77 pass=37 fail=8 unclear=3 gate=0"
           test -s countermark-demo-report.html
 
+  # The databases Countermark reads directly, each in a service container.
+  # The tests set up their own data and check every right answer gen works
+  # out against the same rows in Go. The sa password lives only for this run.
+  integration:
+    name: integration (databases)
+    runs-on: ubuntu-latest
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: Cm-${{ github.run_id }}-Test!
+        ports: ["1433:1433"]
+    env:
+      COUNTERMARK_TEST_SQLSERVER: 127.0.0.1:1433
+      COUNTERMARK_TEST_SQLSERVER_PASSWORD: Cm-${{ github.run_id }}-Test!
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Integration tests
+        run: go test -count=1 -v -run 'Integration' ./internal/platform/
+
   lint:
     name: lint
     runs-on: ubuntu-latest

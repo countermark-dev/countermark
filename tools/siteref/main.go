@@ -737,6 +737,10 @@ func area(rel string) string {
 		return "Snowflake Cortex Analyst"
 	case strings.Contains(rel, "/foundry/") || strings.HasPrefix(base, "foundry"):
 		return "Microsoft Foundry"
+	case strings.HasPrefix(base, "sqlserver"):
+		return "SQL Server and Azure SQL"
+	case base == "sqlsource.go":
+		return "Databases you read directly"
 	case strings.Contains(rel, "/entra/"):
 		return "Microsoft sign-in"
 	case strings.Contains(rel, "/httpagent/") || base == "http.go":
@@ -775,6 +779,7 @@ var readmeIDs = map[string]string{
 	"Your own agent over HTTP":                     "http",
 	"MCP agents":                                   "mcp",
 	"dbt (MetricFlow)":                             "dbt",
+	"SQL Server and Azure SQL":                     "sqlserver",
 }
 
 // readmeStages are the only release stages the README may show.
