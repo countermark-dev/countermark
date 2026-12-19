@@ -10,6 +10,9 @@ name: discovery on Pagila
 
 on:
   workflow_dispatch:
+  push: # temporary, until the workflow is known to GitHub
+    branches: [discovery]
+    paths: [".github/workflows/discovery-pagila.yml", "testdata/pagila/**"]
 
 permissions:
   contents: read
