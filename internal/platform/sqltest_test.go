@@ -110,6 +110,9 @@ func checkSQLSource(t *testing.T, yml string) {
 		}
 		kinds[tt.Kind]++
 		want := oracle(t, rows, *tt.Query)
+		if tt.Query.Top != nil && sameTop(t, rows, *tt.Query, tt.Expected, want) {
+			continue
+		}
 		if !sameAnswer(tt.Expected, want) {
 			t.Errorf("%s\n  query %s\n  got %s, want %s", tt.Question, tt.Query.Key(), answerText(tt.Expected), answerText(want))
 		}
@@ -185,6 +188,30 @@ func sameAnswer(a, b model.Answer) bool {
 		}
 	}
 	return a.Num == nil && b.Num == nil
+}
+
+// sameTop accepts a top list whose values match the oracle's place by
+// place, so values that tie may come in either order: databases sort text
+// differently (SQL Server's collation ignores case, DuckDB's doesn't).
+func sameTop(t *testing.T, rows []orderRow, q model.Query, got, want model.Answer) bool {
+	t.Helper()
+	if len(got.List) != len(want.List) {
+		return false
+	}
+	valueOf := func(name string) float64 {
+		f := map[string]string{q.Top.By: name}
+		for k, v := range q.Filters {
+			f[k] = v
+		}
+		a := oracle(t, rows, model.Query{Measure: q.Measure, Filters: f})
+		return *a.Num
+	}
+	for i := range got.List {
+		if valueOf(got.List[i]) != valueOf(want.List[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 // oracle answers a query from the rows.

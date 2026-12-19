@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- CSV, Parquet and Excel files as a source of right answers, in Public preview: `engine: files` with a name and a file (or a glob) for each table under `tables:`. Countermark reads them with the DuckDB command line when it's on PATH, so the countermark binary stays one file with nothing to install. Excel files need DuckDB's excel extension: run `duckdb -c "INSTALL excel"` once. List measures for scored answers, grade A, or leave them out for table mode, grade C. Before each query, DuckDB is limited to the folders of the files listed and that setting is locked, and every query is one SELECT, checked before it's sent. `doctor` checks DuckDB, reads each file, checks each measure's columns and runs a test query.
+
 ## [0.2.12] - 2026-12-19
 
 ### Changed

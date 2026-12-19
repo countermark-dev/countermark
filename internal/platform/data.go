@@ -33,6 +33,7 @@ var engineKinds = map[string]string{
 	"demo":       config.KindDemo,
 	"dbt":        kindDBT,
 	"sqlserver":  kindSQLServer,
+	"files":      kindFiles,
 }
 
 // engineOpeners open the engine: platforms that have no agent to test.
