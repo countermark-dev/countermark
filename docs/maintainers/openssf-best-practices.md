@@ -95,7 +95,7 @@ The project isn't registered yet: registering needs the lead maintainer to sign 
 | static_analysis | Met | CodeQL, gosec, golangci-lint, govulncheck |
 | static_analysis_common_vulnerabilities | Met | CodeQL and gosec |
 | static_analysis_fixed | Met | gosec and lint findings fail the build; CodeQL findings are triaged under Security |
-| static_analysis_often | Met | Every pull request, and CodeQL weekly |
+| static_analysis_often | Met | Every pull request (CodeQL default setup, gosec, lint, govulncheck) |
 | dynamic_analysis | Met | Go fuzz tests, and the race detector on every CI test run |
 | dynamic_analysis_unsafe | N/A | Go is memory safe; no `unsafe` or cgo in Countermark's own code |
 | dynamic_analysis_enable_assertions | Met | Tests run with `-race` |
