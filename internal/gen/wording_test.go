@@ -65,6 +65,36 @@ func TestTwoValueFilter(t *testing.T) {
 	}
 }
 
+func TestTwoValueFilterNonValue(t *testing.T) {
+	// "customer type" describes customers, and "Non-Member" reads well in
+	// front of them.
+	d := model.Dimension{Table: "sales.orders", Column: "customer_type", Noun: "customer type"}
+	if f := twoValueFilter(d, "Member", "Non-Member"); f.long != "for Non-Member customers" || f.value != "non-Member" {
+		t.Errorf("no: %+v", f)
+	}
+	if f := twoValueFilter(d, "Member", "Member"); f.long != "for Member customers" {
+		t.Errorf("yes: %+v", f)
+	}
+}
+
+func TestFilterForLabels(t *testing.T) {
+	for _, c := range []struct {
+		d    model.Dimension
+		v    string
+		want string
+	}{
+		{model.Dimension{Column: "channel", Noun: "channel"}, "Partner", "for the Partner channel"},
+		{model.Dimension{Column: "sales_channel", Noun: "sales channel"}, "Online", "for the Online sales channel"},
+		{model.Dimension{Column: "category", Noun: "category"}, "Bikes", "for Bikes"},
+		{model.Dimension{Column: "region", Noun: "region"}, "Europe", "in Europe"},
+		{model.Dimension{Column: "country", Noun: "country"}, "Netherlands", "in the Netherlands"},
+	} {
+		if got := filterFor(c.d, c.v); got != c.want {
+			t.Errorf("filterFor(%s, %s) = %q, want %q", c.d.Noun, c.v, got, c.want)
+		}
+	}
+}
+
 func TestDoublesPlace(t *testing.T) {
 	country := model.Dimension{Table: "dbt", Column: "customer__customer_country", Noun: "customer country"}
 	category := model.Dimension{Table: "Product", Column: "Category", Noun: "category"}

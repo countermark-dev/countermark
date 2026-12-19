@@ -775,6 +775,7 @@ var readmeIDs = map[string]string{
 	"Your own agent over HTTP":                     "http",
 	"MCP agents":                                   "mcp",
 	"dbt (MetricFlow)":                             "dbt",
+	"SQL Server and Azure SQL":                     "sqlserver",
 }
 
 // readmeStages are the only release stages the README may show.

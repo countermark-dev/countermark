@@ -155,7 +155,7 @@ func candidates(cat *model.Catalog, kind string, opt model.GenOptions) []candida
 				}
 				vals := opt.Values[d.Ref()]
 				for _, v := range vals {
-					f := filterPhrase{value: v, long: prepFor(d) + " " + withArticle(v)}
+					f := filterPhrase{value: v, long: filterFor(d, v)}
 					if yes, ok := twoValues(vals); ok {
 						f = twoValueFilter(d, yes, v)
 					}
@@ -305,10 +305,35 @@ func twoValues(vals []string) (string, bool) {
 // it: "for Quick Buy transactions", "for transactions that weren't Quick Buy".
 func twoValueFilter(d model.Dimension, yes, v string) filterPhrase {
 	things := thingsOf(d, yes)
-	if strings.EqualFold(strings.TrimSpace(v), yes) {
+	v = strings.TrimSpace(v)
+	if strings.EqualFold(v, yes) {
 		return filterPhrase{value: yes, long: "for " + yes + " " + things}
 	}
+	// "Non-Member" reads well in front of a noun: "for Non-Member customers".
+	// "Not Quick Buy" doesn't: "for transactions that weren't Quick Buy".
+	if l := strings.ToLower(v); strings.HasPrefix(l, "non-") || strings.HasPrefix(l, "non ") {
+		return filterPhrase{value: "non-" + yes, long: "for " + v + " " + things}
+	}
 	return filterPhrase{value: "non-" + yes, long: "for " + things + " that weren't " + yes}
+}
+
+// labelWords name a kind of label, not a thing: "customer type" describes
+// customers, so its plural thing is "customers".
+var labelWords = map[string]bool{"type": true, "types": true, "status": true, "kind": true, "group": true, "segment": true, "flag": true, "category": true}
+
+// labelNouns are dimensions whose values are names of a kind, not things on
+// their own: "Partner" is a channel, so the filter reads "for the Partner
+// channel", not "for Partner".
+var labelNouns = []string{"channel", "segment", "tier", "plan", "method", "platform", "source"}
+
+func filterFor(d model.Dimension, v string) string {
+	noun := strings.ToLower(strings.TrimSpace(d.Noun))
+	for _, w := range labelNouns {
+		if noun == w || strings.HasSuffix(noun, " "+w) {
+			return "for the " + v + " " + noun
+		}
+	}
+	return prepFor(d) + " " + withArticle(v)
 }
 
 // thingsOf names what a dimension describes, in the plural: the noun without
@@ -320,7 +345,11 @@ func thingsOf(d model.Dimension, yes string) string {
 		drop[w] = true
 	}
 	var left []string
-	for _, w := range strings.Fields(strings.ToLower(strings.NewReplacer("_", " ", "-", " ").Replace(d.Noun))) {
+	words := strings.Fields(strings.ToLower(strings.NewReplacer("_", " ", "-", " ").Replace(d.Noun)))
+	for len(words) > 1 && labelWords[words[len(words)-1]] {
+		words = words[:len(words)-1]
+	}
+	for _, w := range words {
 		if !drop[w] {
 			left = append(left, w)
 		}
