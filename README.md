@@ -12,6 +12,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue" alt="Licence"></a>
   <a href="https://github.com/countermark-dev/countermark/actions/workflows/ci.yml"><img src="https://github.com/countermark-dev/countermark/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/countermark-dev/countermark"><img src="https://api.scorecard.dev/projects/github.com/countermark-dev/countermark/badge" alt="OpenSSF Scorecard"></a>
+  <a href="https://www.bestpractices.dev/projects/18403"><img src="https://www.bestpractices.dev/projects/18403/badge" alt="OpenSSF Best Practices"></a>
   <a href="https://countermark.sh/docs/quickstart"><img src="https://img.shields.io/badge/docs-countermark.sh-16181D" alt="Docs"></a>
 </p>
 
