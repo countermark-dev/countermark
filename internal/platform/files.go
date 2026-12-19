@@ -271,7 +271,7 @@ func runDuckDB(ctx context.Context, command, script string) ([]byte, error) {
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {
 		var nf *exec.Error
-		if errors.As(err, &nf) {
+		if errors.As(err, &nf) || errors.Is(err, os.ErrNotExist) {
 			return nil, &duckNotFound{command: command}
 		}
 		msg := strings.TrimSpace(errb.String())
