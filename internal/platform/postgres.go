@@ -73,7 +73,10 @@ func openPostgres(ctx context.Context, cfg *config.Config) (*Conn, error) {
 	}
 
 	method := cfg.Auth.Method
-	user, _ := authSetting(cfg, "user", "username")
+	user, err := authSetting(cfg, "user", "username")
+	if err != nil {
+		return nil, &config.Error{What: "engine.postgres." + err.Error(), Fix: "set it before running Countermark"}
+	}
 	if user == "" {
 		return nil, &config.Error{What: "engine.postgres.auth has no user", Fix: "add user: <role name>. With Microsoft Entra, it's the Entra user or group name"}
 	}

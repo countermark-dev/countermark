@@ -1042,3 +1042,38 @@ func TestInitSaysWhatIsMissing(t *testing.T) {
 		t.Fatalf("init: %d\n%s\n%s", r.code, r.out, r.err)
 	}
 }
+
+// TestInitDatabasePassword: with --auth password, init names the database
+// user and password by environment variable, so it can connect and find
+// measures at once, and says which variable isn't set when one is missing.
+func TestInitDatabasePassword(t *testing.T) {
+	for _, c := range []struct{ engine, data, user, pass string }{
+		{"postgres", "127.0.0.1/pagila", "PGUSER", "PGPASSWORD"},
+		{"sqlserver", "127.0.0.1/Sales", "SQLSERVER_USER", "SQLSERVER_PASSWORD"},
+	} {
+		t.Run(c.engine, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			t.Setenv(c.user, "")
+			os.Unsetenv(c.user)
+			r := cm(t, "init", "--yes", "--agent", "http", "--workspace", "http://127.0.0.1:1/ask", "--engine", c.engine, "--data", c.data, "--auth", "password")
+			if r.code != 0 {
+				t.Fatalf("init: %d\n%s\n%s", r.code, r.out, r.err)
+			}
+			if want := "Not ready yet: engine." + c.engine + ".auth.user: environment variable " + c.user + " isn't set"; !strings.Contains(r.out, want) {
+				t.Errorf("init output is missing %q:\n%s", want, r.out)
+			}
+			b, err := os.ReadFile("countermark.yaml")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{"method: password", "user: ${" + c.user + "}", "password: ${" + c.pass + "}"} {
+				if !strings.Contains(string(b), want) {
+					t.Errorf("countermark.yaml is missing %q:\n%s", want, b)
+				}
+			}
+			if strings.Contains(string(b), "\nauth:") {
+				t.Errorf("the password went into the agent's auth too:\n%s", b)
+			}
+		})
+	}
+}

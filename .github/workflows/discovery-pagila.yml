@@ -1,0 +1,124 @@
+name: discovery on Pagila
+
+# A discovery run on a real database, by hand only:
+#   gh workflow run discovery-pagila.yml
+# PostgreSQL 17 with pg_stat_statements, the Pagila sample database, three
+# views with business rules and 66 analyst queries (testdata/pagila). Then
+# init with discovery, gen, run against a stand-in agent, and verify. All of
+# it is uploaded as the pagila-discovery artifact. The passwords live only
+# for this run, and Countermark reads as a role that can only read.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: discovery-pagila
+  cancel-in-progress: false
+
+env:
+  COUNTERMARK_INTERNAL: "1" # our own runs, left out of the usage numbers
+  DO_NOT_TRACK: "1"
+
+jobs:
+  pagila:
+    name: discovery on Pagila (PostgreSQL 17)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: "5432"
+      PGPASSWORD: Cm-${{ github.run_id }}-Admin!
+      READER_PASSWORD: Cm-${{ github.run_id }}-Reader!
+      ANALYST_PASSWORD: Cm-${{ github.run_id }}-Analyst!
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: PostgreSQL 17 with pg_stat_statements
+        run: |
+          docker run -d --name pagila -p 5432:5432 -e POSTGRES_PASSWORD="$PGPASSWORD" \
+            postgres:17 -c shared_preload_libraries=pg_stat_statements
+          for i in $(seq 1 60); do
+            docker exec pagila pg_isready -U postgres -q && break
+            sleep 2
+          done
+          psql -d postgres -Atc "SELECT version()"
+
+      - name: Load Pagila, the views and the query history
+        run: bash testdata/pagila/setup.sh
+
+      - name: Build
+        run: |
+          go build -o cm ./cmd/countermark
+          go build -o pagila-agent ./testdata/pagila/agent
+          ./cm version
+          mkdir out
+
+      - name: init, with discovery
+        working-directory: out
+        env:
+          PGUSER: countermark_reader
+          PGPASSWORD: ${{ env.READER_PASSWORD }}
+        run: |
+          ../cm --no-color init --yes --agent http --workspace http://127.0.0.1:8000/ask \
+            --engine postgres --data 127.0.0.1/pagila --auth password 2>&1 | tee init.txt
+          ../cm --no-color discover --json > discover.json
+          ../cm --no-color doctor 2>&1 | tee doctor.txt || true
+
+      - name: gen
+        working-directory: out
+        env:
+          PGUSER: countermark_reader
+          PGPASSWORD: ${{ env.READER_PASSWORD }}
+        run: ../cm --no-color gen 2>&1 | tee gen.txt
+
+      - name: run, against the stand-in agent
+        working-directory: out
+        env:
+          PGUSER: countermark_reader
+          PGPASSWORD: ${{ env.READER_PASSWORD }}
+        run: |
+          ../pagila-agent -tests tests/countermark.tests.yaml > agent.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -fs -X POST -d '{"question":"ping"}' http://127.0.0.1:8000/ask > /dev/null && break
+            sleep 1
+          done
+          set +e
+          ../cm --no-color run --no-open --yes 2>&1 | tee run.txt
+          code=${PIPESTATUS[0]}
+          set -e
+          echo "run exited with $code" | tee -a run.txt
+          # 0: every gate passed, 1: answers failed. Anything else is a problem.
+          [ "$code" -le 1 ]
+          ../cm report --format md --out countermark-report.md
+          ../cm report --format json --out countermark-report.json
+          ../cm report --format junit --out countermark-report.xml
+
+      - name: verify
+        working-directory: out
+        env:
+          PGUSER: countermark_reader
+          PGPASSWORD: ${{ env.READER_PASSWORD }}
+        run: ../cm --no-color verify countermark-report.json 2>&1 | tee verify.txt
+
+      - name: Nothing was written to the database
+        run: |
+          psql -d pagila -Atc "SELECT 'rows: ' || (SELECT count(*) FROM rental) || ' rentals, ' || (SELECT count(*) FROM payment) || ' payments'" | tee out/rows-after.txt
+          grep -qx "rows: 16044 rentals, 16049 payments" out/rows-after.txt
+          psql -d pagila -Atc "SELECT calls, left(regexp_replace(query, '\s+', ' ', 'g'), 200) FROM pg_stat_statements s JOIN pg_roles r ON r.oid = s.userid WHERE r.rolname = 'analyst' ORDER BY calls DESC" > out/query-history.txt
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: pagila-discovery
+          path: out/
+          include-hidden-files: true
+          if-no-files-found: error

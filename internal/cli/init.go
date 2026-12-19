@@ -149,6 +149,15 @@ func (a *App) initCmd() *cobra.Command {
 							Fixes: []ui.Fix{{Label: "Fix", Text: "for example:", Command: "countermark init --agent http --workspace http://localhost:8000/ask --engine postgres --data sales.postgres.database.azure.com/shop"}}}}
 					}
 					cfg.Engine[engine] = settings
+					// A database password: name the user and password by
+					// environment variable, so init can connect and find
+					// measures now, with no secret in the file.
+					if env, ok := passwordEnv[engine]; ok && auth == "password" {
+						settings["auth"] = map[string]any{"method": "password", "user": "${" + env[0] + "}", "password": "${" + env[1] + "}"}
+						if cfg.Auth.Method == "password" {
+							cfg.Auth.Method = "user"
+						}
+					}
 					if len(cfg.Sources) == 0 && len(sources) == 0 {
 						cfg.Sources = []config.Source{{Auto: true}}
 					}
@@ -635,6 +644,13 @@ func quoteArg(s string) string {
 		return `"` + strings.ReplaceAll(s, `"`, `\"`) + `"`
 	}
 	return s
+}
+
+// passwordEnv names the environment variables init writes for a database
+// user and password, with --auth password.
+var passwordEnv = map[string][2]string{
+	"postgres":  {"PGUSER", "PGPASSWORD"},
+	"sqlserver": {"SQLSERVER_USER", "SQLSERVER_PASSWORD"},
 }
 
 // dataSettings turns --data into the engine's settings: server/database,

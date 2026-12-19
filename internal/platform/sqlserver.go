@@ -92,7 +92,10 @@ func openSQLServer(ctx context.Context, cfg *config.Config) (*Conn, error) {
 	who := ""
 	switch method {
 	case "password":
-		user, _ := authSetting(cfg, "user", "username")
+		user, err := authSetting(cfg, "user", "username")
+		if err != nil {
+			return nil, &config.Error{What: "engine.sqlserver." + err.Error(), Fix: "set it before running Countermark"}
+		}
 		if user == "" {
 			return nil, &config.Error{What: "engine.sqlserver.auth has method password but no user", Fix: "add user: <login name>"}
 		}
