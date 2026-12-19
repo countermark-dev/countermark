@@ -60,6 +60,9 @@ type Options struct {
 	Tolerance   score.Tolerance
 	// Explain labels the cause of a failure. Nil leaves causes as unknown.
 	Explain func(t model.Test, r model.Result) score.Cause
+	// Engine, when set, runs a failed answer's own SQL query read-only, to
+	// say whether the query or the reply was wrong.
+	Engine model.QueryEngine
 	// Repeat asks each question this many times, each in its own
 	// conversation, and combines the answers (score.Combine). 0 and 1 ask once.
 	Repeat int
@@ -233,6 +236,7 @@ func askOne(ctx context.Context, agent model.AgentClient, t model.Test, opt Opti
 				c := opt.Explain(t, res)
 				res.Cause, res.CauseAgent, res.CauseRight, res.Diff = c.Key, c.Agent, c.Right, c.Spans
 			}
+			score.CheckAgentQuery(ctx, opt.Engine, t, &res, tolFor(t, opt.Tolerance))
 			return res, retries, nil
 		}
 		if ctx.Err() != nil {

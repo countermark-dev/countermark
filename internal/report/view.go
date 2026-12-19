@@ -424,6 +424,9 @@ func compare(cur, prev *model.Run) *Since {
 func failure(t model.Test, res model.Result, g score.Group, tol score.Tolerance, currency, kind string) Failure {
 	c := causeOf(res)
 	why, fix := c.Explain()
+	if res.AgentQueryNote != "" && c.Key != score.CauseMisreported {
+		why += " " + res.AgentQueryNote
+	}
 	if kind == "fabric" && (strings.HasPrefix(fix, "tell the agent") || strings.HasPrefix(fix, "make the agent's instructions")) {
 		fix += " " + FabricWhere
 	}

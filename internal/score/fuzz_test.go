@@ -35,18 +35,38 @@ func FuzzExtract(f *testing.F) {
 	})
 }
 
-// TestLongRepliesAreQuick keeps extraction linear: a 100 KB reply made of
-// nothing but numbers and separators is read in well under the budget.
-// Before the fix, 10 KB of "1,1,1," took nearly three seconds.
+// raceDetector is set when the tests run with -race.
+var raceDetector bool
+
+// TestLongRepliesAreQuick keeps extraction linear: a reply ten times longer
+// takes about ten times as long, not a hundred. It compares times rather
+// than setting a limit, so it holds on a slow machine. CI runs it without
+// -race in the performance budgets step.
+// Before the fix, 10 KB of "1,1,1," took nearly three seconds and 20 KB
+// four times that.
 func TestLongRepliesAreQuick(t *testing.T) {
-	if testing.Short() {
-		t.Skip("timing")
+	if testing.Short() || raceDetector {
+		t.Skip("timing means nothing under -short or -race")
 	}
-	for _, s := range []string{strings.Repeat("1,", 50000), strings.Repeat("1.1 ", 25000), strings.Repeat("$1", 50000), strings.Repeat("9", 100000)} {
-		start := time.Now()
-		Extract(s)
-		if d := time.Since(start); d > 3*time.Second {
-			t.Errorf("%q... (%d bytes) took %v", s[:8], len(s), d)
+	best := func(s string, tries int) time.Duration {
+		var min time.Duration
+		for i := 0; i < tries; i++ {
+			start := time.Now()
+			Extract(s)
+			if d := time.Since(start); i == 0 || d < min {
+				min = d
+			}
+		}
+		return min
+	}
+	for _, unit := range []string{"1,", "1.1 ", "$1", "9"} {
+		short, long := strings.Repeat(unit, 10000/len(unit)), strings.Repeat(unit, 100000/len(unit))
+		a, b := best(short, 5), best(long, 2)
+		if a < time.Millisecond {
+			a = time.Millisecond // too quick to measure: compare with 1 ms
+		}
+		if ratio := float64(b) / float64(a); ratio > 30 {
+			t.Errorf("%q: 10 KB took %v and 100 KB %v, %.0f times as long", unit, a, b, ratio)
 		}
 	}
 }

@@ -114,6 +114,29 @@ type Expect struct {
 	Notes []string `yaml:"notes"`
 	// None says discovery must propose nothing at all.
 	None bool `yaml:"none"`
+	// On replaces these expectations on one database, by flavor name, for
+	// a case where that database's own rules change the right answer. A
+	// golden.<flavor>.json beside golden.json goes with it.
+	On map[string]Expect `yaml:"on"`
+}
+
+// For is the case as it runs on one database: its expectations there.
+func (c *Case) For(flavor string) *Case {
+	e, ok := c.Expect.On[flavor]
+	if !ok {
+		return c
+	}
+	cc := *c
+	cc.Expect = e
+	return &cc
+}
+
+// GoldenFile is the golden file for the case on one database.
+func (c *Case) GoldenFile(flavor string) string {
+	if _, ok := c.Expect.On[flavor]; ok {
+		return "golden." + flavor + ".json"
+	}
+	return "golden.json"
 }
 
 // MainDef names a definition.

@@ -12,7 +12,7 @@ form.
 
 ## 1. Countermark only reads
 
-Every query Countermark sends to a database goes through a guard first. The
+Every query Countermark sends to a database goes through a guard first, including a query the agent shares that Countermark runs to explain a miss. The
 guard lets through one read statement and refuses everything else: writes,
 schema changes, several statements at once, and anything it can't parse for
 certain. HTTP calls to agent platforms are checked the same way.
@@ -20,6 +20,7 @@ certain. HTTP calls to agent platforms are checked the same way.
 - [`TestCheckRefusesWrites`](internal/readonly/readonly_test.go), [`TestCheckSelectRefusesTheRest`](internal/readonly/readonly_test.go)
 - [`TestEveryHTTPCallOnlyReads`](internal/readonly/http_test.go), [`TestTheScanFindsAWrite`](internal/readonly/http_test.go)
 - [`TestReadersOnlyRead`](internal/discover/dbread/dbread_test.go), [`TestProberQueriesOnlyRead`](internal/discover/dbread/dbread_test.go): every query discovery sends, on every database
+- [`TestCheckAgentQuery`](internal/score/agentquery_test.go), [`TestAgentQueryIntegration`](internal/cli/agentquery_test.go): a query the agent shares is run only after the guard lets it through, and a write it shares is never run
 - The `read_only` subtests of [`TestPostgresIntegration`](internal/platform/postgres_integration_test.go), [`TestSQLServerIntegration`](internal/platform/sqlserver_integration_test.go) and [`TestBigQueryIntegration`](internal/platform/bigquery_integration_test.go), run against real databases
 
 ## 2. Countermark never asks for more access

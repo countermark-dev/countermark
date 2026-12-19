@@ -257,19 +257,36 @@ func fromCase(cat *discover.Catalog, c *edgecases.Case, injected map[string][]di
 // checks every proposal's value against the rows.
 func checkDiscovered(t *testing.T, c *edgecases.Case, res *discover.Result, f flavor, run sqlm.Runner) {
 	t.Helper()
-	edgecases.Check(t, c, res)
+	compared := res
+	if f.name == "sqlserver" {
+		// SQL Server quotes with brackets where the case has "".
+		cp := *res
+		cp.Proposals = make([]discover.Proposal, len(res.Proposals))
+		for i, p := range res.Proposals {
+			p.Expr, p.Filter = sqlQuotes(p.Expr), sqlQuotes(p.Filter)
+			alts := make([]discover.Alt, len(p.Alternatives))
+			for j, a := range p.Alternatives {
+				a.Expr, a.Filter = sqlQuotes(a.Expr), sqlQuotes(a.Filter)
+				alts[j] = a
+			}
+			p.Alternatives = alts
+			cp.Proposals[i] = p
+		}
+		compared = &cp
+	}
+	edgecases.Check(t, c.For(f.name), compared)
 	got, err := json.MarshalIndent(edgecases.Golden(res), "", "  ")
 	if err != nil {
 		t.Fatal(err)
 	}
 	g := string(got) + "\n"
 	if f.name == "sqlserver" {
-		// SQL Server quotes with brackets where the golden file has "".
+		// And the golden file has "" too.
 		g = bracketsToQuotes(g)
 	}
-	want, err := os.ReadFile(filepath.Join("../../testdata/edge-cases", c.Folder(), "golden.json"))
+	want, err := os.ReadFile(filepath.Join("../../testdata/edge-cases", c.Folder(), c.GoldenFile(f.name)))
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("%v; %s gives:\n%s", err, f.name, g)
 	}
 	if strings.ReplaceAll(string(want), "\r\n", "\n") != g {
 		t.Errorf("%s gives a different result from golden.json:\n%s", f.name, g)
@@ -594,4 +611,51 @@ func duckExec(ctx context.Context, command, file string, readOnly bool, script s
 		return nil, fmt.Errorf("duckdb: %w: %s", err, strings.TrimSpace(errb.String()+out.String()))
 	}
 	return out.Bytes(), nil
+}
+
+// sqlQuotes turns T-SQL's [name] into "name", leaving string literals alone.
+func sqlQuotes(s string) string {
+	var b strings.Builder
+	inStr, inName := false, false
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		switch {
+		case inStr:
+			b.WriteByte(ch)
+			if ch == '\'' {
+				inStr = false
+			}
+		case inName && ch == ']' && i+1 < len(s) && s[i+1] == ']':
+			b.WriteByte(']')
+			i++
+		case inName && ch == ']':
+			inName = false
+			b.WriteByte('"')
+		case inName && ch == '"':
+			b.WriteString(`""`)
+		case !inName && ch == '\'':
+			inStr = true
+			b.WriteByte(ch)
+		case !inName && ch == '[':
+			inName = true
+			b.WriteByte('"')
+		default:
+			b.WriteByte(ch)
+		}
+	}
+	return b.String()
+}
+
+func TestSQLQuotes(t *testing.T) {
+	for in, want := range map[string]string{
+		`SUM([select])`:              `SUM("select")`,
+		`[status] = 'a[b]'`:          `"status" = 'a[b]'`,
+		`[a]]b] <> [x"y]`:            `"a]b" <> "x""y"`,
+		`COUNT(DISTINCT [Größe])`:    `COUNT(DISTINCT "Größe")`,
+		`[o].[region] IN ('N', 'S')`: `"o"."region" IN ('N', 'S')`,
+	} {
+		if got := sqlQuotes(in); got != want {
+			t.Errorf("%s: %s, want %s", in, got, want)
+		}
+	}
 }

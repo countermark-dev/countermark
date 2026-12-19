@@ -226,7 +226,7 @@ func (a *App) runCmd() *cobra.Command {
 				explain = score.Explainer(nil)
 			}
 			opts := run.Options{Concurrency: cfg.Run.Concurrency, Timeout: cfg.Run.Timeout.Duration, Retries: cfg.Run.Retries,
-				Tolerance: cfg.Tolerance(), Explain: explain, MinInterval: conn.MinInterval, Repeat: cfg.Run.Repeat}
+				Tolerance: cfg.Tolerance(), Explain: explain, Engine: conn.Engine, MinInterval: conn.MinInterval, Repeat: cfg.Run.Repeat}
 			if cfg.Run.RatePerMinute > 0 {
 				if d := time.Minute / time.Duration(cfg.Run.RatePerMinute); d > opts.MinInterval {
 					opts.MinInterval = d

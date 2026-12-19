@@ -408,15 +408,20 @@ type Result struct {
 	AgentQuery string  `json:"agent_query,omitempty"`
 	// AgentDialect is the agent query's language: "dax", "snowflake-sql",
 	// "python". Empty when the agent didn't say.
-	AgentDialect string        `json:"agent_dialect,omitempty"`
-	Cause        string        `json:"cause,omitempty"`
-	CauseAgent   string        `json:"cause_agent,omitempty"` // what the agent used
-	CauseRight   string        `json:"cause_right,omitempty"` // what it should have used
-	CauseText    string        `json:"cause_detail,omitempty"`
-	Diff         []Span        `json:"diff,omitempty"` // parts of the agent's query that differ
-	OffBy        float64       `json:"off_by,omitempty"`
-	Error        string        `json:"error,omitempty"`
-	Duration     time.Duration `json:"duration_ns"`
+	AgentDialect string `json:"agent_dialect,omitempty"`
+	Cause        string `json:"cause,omitempty"`
+	CauseAgent   string `json:"cause_agent,omitempty"` // what the agent used
+	CauseRight   string `json:"cause_right,omitempty"` // what it should have used
+	CauseText    string `json:"cause_detail,omitempty"`
+	// AgentQueryValue is what the agent's own query returned when
+	// Countermark ran it on the data, read-only. AgentQueryNote says what
+	// that shows, or why it wasn't run.
+	AgentQueryValue *float64      `json:"agent_query_value,omitempty"`
+	AgentQueryNote  string        `json:"agent_query_note,omitempty"`
+	Diff            []Span        `json:"diff,omitempty"` // parts of the agent's query that differ
+	OffBy           float64       `json:"off_by,omitempty"`
+	Error           string        `json:"error,omitempty"`
+	Duration        time.Duration `json:"duration_ns"`
 	// Attempts holds every answer when the question was asked more than once
 	// (run --repeat). The fields above are then the combined result: a pass
 	// only when every attempt passed, otherwise the first attempt that didn't.

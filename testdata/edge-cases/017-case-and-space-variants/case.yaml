@@ -4,7 +4,7 @@ slug: case-and-space-variants
 title: Case and whitespace variants of dimension values
 description: Region holds 'North', 'north ' and 'NORTH' for the same place.
 trap: '"Revenue in the North" has three possible right answers, depending on which spelling the agent filters on.'
-must: Decline the column as a dimension and say why, so no question depends on it.
+must: Decline the column as a dimension and say why, so no question depends on it. On SQL Server, whose default collation ignores case and trailing spaces, the three spellings are one value in every query, so the column is kept there.
 kind: discovery
 tables:
 - name: shop.orders
@@ -37,3 +37,7 @@ expect:
   - capitals or spaces
   no_dimension:
   - region
+  on:
+    sqlserver:
+      dimensions:
+      - region

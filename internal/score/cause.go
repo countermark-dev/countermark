@@ -50,6 +50,10 @@ const (
 	// result is Ambiguous, not Fail. Agent holds the definition the agent
 	// used, Right the one the evidence supports.
 	CauseDefinition = "definition"
+	// CauseMisreported: the agent's own query, run on the data, gives the
+	// right answer, but the reply says something else. Agent holds the
+	// number in the reply, Right the number the query gives.
+	CauseMisreported = "misreported"
 )
 
 // Named reports whether the cause says what went wrong, rather than
@@ -125,6 +129,8 @@ func (c Cause) Short() string {
 		return "the query works nothing out"
 	case CauseUnclear:
 		return "nothing in the query explains it"
+	case CauseMisreported:
+		return fmt.Sprintf("its query gives %s, the reply says %s", c.Right, c.Agent)
 	default:
 		return "unknown"
 	}
@@ -167,6 +173,8 @@ func (c Cause) Long() string {
 		return "Unclear: the agent's query doesn't work out an answer"
 	case CauseUnclear:
 		return "Unclear: nothing in the agent's query explains the number"
+	case CauseMisreported:
+		return "Misreported: the agent's query is right, the reply isn't"
 	default:
 		return "Cause unknown: the agent didn't share its query"
 	}
@@ -195,6 +203,8 @@ func (c Cause) Label() string {
 		return "agent can't access the data"
 	case CauseDefinition:
 		return "another definition"
+	case CauseMisreported:
+		return "misreported result"
 	default:
 		return strings.ReplaceAll(c.Key, "-", " ")
 	}
@@ -248,6 +258,9 @@ func (c Cause) Explain() (why, fix string) {
 		return "The agent's query doesn't work out an answer, so there's nothing in it to compare.", "look at the reply: the agent may be missing data it needs."
 	case CauseUnclear:
 		return "Countermark read the agent's query and found nothing that explains the number.", "look at the reply, then add an example query for this question."
+	case CauseMisreported:
+		return fmt.Sprintf("The agent's own query, run on your data, gives %s, the right answer. The reply says %s.", c.Right, c.Agent),
+			"tell the agent to report the number its query returns, without rounding, converting or rewording it."
 	default:
 		return "The agent didn't share its query, so the cause can't be worked out.", "look at the reply, then add an example query for this question."
 	}
