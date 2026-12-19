@@ -72,15 +72,49 @@
         "databricks": {"type": "object", "description": "Databricks: workspace URL, warehouse ID, auth."},
         "snowflake": {"type": "object", "description": "Snowflake: account, warehouse, role, auth."},
         "dbt": {"type": "object", "description": "dbt MetricFlow: project_dir, command (mf by default), fiscal_start. Runs mf query, which only reads."},
+        "sqlserver": {
+          "type": "object",
+          "description": "SQL Server or Azure SQL: server, database, auth, measures. Sends one SELECT at a time, checked first, in a transaction that is rolled back.",
+          "properties": {
+            "server": {"type": "string", "description": "Host, host:port or host\\instance, like sales.database.windows.net."},
+            "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+            "database": {"type": "string"},
+            "encrypt": {"enum": ["true", "strict", "false", true, false], "default": "true"},
+            "trust_server_certificate": {"type": "boolean", "default": false, "description": "For a local server with its own certificate."},
+            "auth": {"type": "object", "description": "method password (user and password: ${ENV}), azure-cli, user, service-principal or env."},
+            "measures": {"$ref": "#/properties/engine/$defs/measures"}
+          },
+          "required": ["server", "database"]
+        },
         "demo": {"type": "object", "description": "The built-in sample data."}
       },
       "additionalProperties": false,
-      "maxProperties": 1
+      "maxProperties": 1,
+      "$defs": {
+        "measures": {
+          "type": "array",
+          "description": "Measures to ask about. With measures, answers are scored (grade A). Without them, table mode (grade C, shown not scored).",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "expr", "table", "date_column"],
+            "properties": {
+              "name": {"type": "string", "description": "How questions name it: revenue, order_count."},
+              "expr": {"type": "string", "description": "One aggregate in the source's own dialect, like SUM(amount)."},
+              "table": {"type": "string", "description": "One table or view, like dbo.orders."},
+              "date_column": {"type": "string", "description": "The date or time column questions about years, quarters and months filter on."},
+              "fiscal_start_month": {"type": "integer", "minimum": 1, "maximum": 12, "description": "The month the fiscal year starts in. Fiscal 2026 ends in 2026."},
+              "dimensions": {"type": "array", "items": {"type": "string"}, "description": "Columns of the same table that questions filter and rank by."},
+              "unit": {"enum": ["currency", "count", "percent", "number"], "description": "Guessed from the name when left out."}
+            }
+          }
+        }
+      }
     },
     "auth": {
       "type": "object",
       "properties": {
-        "method": {"enum": ["user", "service-principal", "keypair", "token", "oauth", "env", "azure-cli", "databricks-cli"], "default": "user", "description": "How to sign in. Each platform takes some of these, with its own settings next to method: tenant, client_id, client_secret, user, private_key, token and so on. Use ${ENV} for secrets."},
+        "method": {"enum": ["user", "service-principal", "keypair", "token", "oauth", "env", "azure-cli", "databricks-cli", "password"], "default": "user", "description": "How to sign in. Each platform takes some of these, with its own settings next to method: tenant, client_id, client_secret, user, private_key, token and so on. Use ${ENV} for secrets."},
         "tenant": {"type": "string", "description": "Microsoft Entra tenant ID or domain."},
         "tenant_id": {"type": "string", "description": "Same as tenant."},
         "client_id": {"type": "string", "description": "App or service principal client ID."},
@@ -92,7 +126,8 @@
         "private_key_path": {"type": "string", "description": "Same as private_key, as a file path."},
         "private_key_passphrase": {"type": "string", "description": "Passphrase of an encrypted private key. Use ${ENV}."},
         "token": {"type": "string", "description": "A Databricks personal access token, or a Snowflake programmatic access or OAuth token. Use ${ENV}."},
-        "profile": {"type": "string", "description": "databricks-cli: the profile to use."}
+        "profile": {"type": "string", "description": "databricks-cli: the profile to use."},
+        "password": {"type": "string", "pattern": "^\\$\\{[A-Za-z_][A-Za-z0-9_]*\\}$","description": "method password (SQL Server, Postgres): the password, only as ${ENV}."}
       }
     },
     "gen": {

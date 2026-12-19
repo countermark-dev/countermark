@@ -32,6 +32,7 @@ var engineKinds = map[string]string{
 	"snowflake":  config.KindCortex,
 	"demo":       config.KindDemo,
 	"dbt":        kindDBT,
+	"sqlserver":  kindSQLServer,
 }
 
 // engineOpeners open the engine: platforms that have no agent to test.

@@ -69,3 +69,41 @@ func FuzzCheck(f *testing.F) {
 		_ = Check(q) // never panics
 	})
 }
+
+func TestCheckSelectLetsSelectsThrough(t *testing.T) {
+	for _, q := range []string{
+		"SELECT SUM(amount) AS v FROM [dbo].[orders] WHERE [order_date] >= '2025-01-01'",
+		"WITH t AS (SELECT * FROM sales) SELECT COUNT(*) FROM t",
+		"SELECT \"into\", 'insert into' FROM t",
+		"select 1;",
+		`SELECT 'C:\path' AS p`,
+	} {
+		if err := CheckSelect(q); err != nil {
+			t.Errorf("CheckSelect(%q) = %v, want nil", q, err)
+		}
+	}
+}
+
+func TestCheckSelectRefusesTheRest(t *testing.T) {
+	for _, q := range []string{
+		"SHOW TABLES",
+		"DESCRIBE orders",
+		"EVALUATE ROW(\"v\", 1)",
+		"SELECT * INTO copy FROM orders",
+		"WITH t AS (SELECT 1 AS a) SELECT a INTO x FROM t",
+		"SELECT * FROM OPENROWSET('SQLNCLI', 'Server=x;', 'SELECT 1')",
+		"SELECT setval('orders_id_seq', 1)",
+		"SELECT pg_terminate_backend(42)",
+		"SELECT 1; DELETE FROM orders",
+		// Standard SQL has no backslash escape: the string ends at \' and
+		// the DELETE is a second statement.
+		`SELECT 'a\'; DELETE FROM orders; --'`,
+		"UPDATE orders SET amount = 0",
+		"",
+	} {
+		var e *Error
+		if err := CheckSelect(q); !errors.As(err, &e) {
+			t.Errorf("CheckSelect(%q) = %v, want *Error", q, err)
+		}
+	}
+}
