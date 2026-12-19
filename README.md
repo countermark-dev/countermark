@@ -102,6 +102,7 @@ Then open `countermark-report.html`. Start with the top cause under "Why it fail
 | dbt (MetricFlow) | MetricFlow metrics | Generally available | Uses the MetricFlow CLI (mf query) locally. Tested on DuckDB only. Read-only. Questions cover full years, last quarter and last month. |
 | SQL Server and Azure SQL | Measures you list in countermark.yaml, or tables | Generally available | You list the measures by hand. Without them, table mode (grade C). Checked on Azure SQL with Microsoft Entra sign-in, and on SQL Server 2022 with a SQL login. Read-only. |
 | Postgres | Measures you list in countermark.yaml, or tables | Generally available | You list the measures by hand. Without them, table mode (grade C). Checked on Azure Database for PostgreSQL 17 with Microsoft Entra sign-in, and on PostgreSQL 17 with a password. Read-only. |
+| BigQuery | Measures you list in countermark.yaml, or tables | Public preview | You list the measures by hand. Without them, table mode (grade C). Signs in with Google Application Default Credentials. |
 | CSV, Parquet and Excel files | Measures you list in countermark.yaml, or tables | Generally available | Needs the DuckDB command line, version 1.2 or later, and its excel extension for Excel files. You list the measures by hand. Without them, table mode (grade C). Checked with DuckDB 2.0.1 on CSV, Parquet and Excel files, on Windows and Linux. Read-only. |
 
 What each release stage means: [Release stages](https://countermark.sh/docs/release-stages).

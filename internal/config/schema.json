@@ -99,6 +99,19 @@
           },
           "required": ["host", "database"]
         },
+        "bigquery": {
+          "type": "object",
+          "description": "Google BigQuery: project, dataset, location, maximum_bytes_billed, measures. Signs in with Google's Application Default Credentials. Each query is checked, then BigQuery's dry run must say it's a SELECT before it runs.",
+          "properties": {
+            "project": {"type": "string", "description": "The Google Cloud project that runs the queries, like my-project."},
+            "dataset": {"type": "string", "description": "The dataset for table names with no dataset, and for table mode, like sales or my-project.sales."},
+            "location": {"type": "string", "description": "Where the dataset is, like US or EU. Optional."},
+            "maximum_bytes_billed": {"type": "integer", "minimum": 1, "default": 1000000000, "description": "The most bytes one query may bill. BigQuery fails a query that would read more, before it runs."},
+            "auth": {"type": "object", "description": "method google (the default): Application Default Credentials, from gcloud auth application-default login or GOOGLE_APPLICATION_CREDENTIALS."},
+            "measures": {"$ref": "#/properties/engine/$defs/measures"}
+          },
+          "required": ["project"]
+        },
         "files": {
           "type": "object",
           "description": "CSV, Parquet and Excel files, read with the DuckDB command line: tables, measures. DuckDB may read only the folders of the files listed.",
@@ -146,7 +159,7 @@
     "auth": {
       "type": "object",
       "properties": {
-        "method": {"enum": ["user", "service-principal", "keypair", "token", "oauth", "env", "azure-cli", "databricks-cli", "password"], "default": "user", "description": "How to sign in. Each platform takes some of these, with its own settings next to method: tenant, client_id, client_secret, user, private_key, token and so on. Use ${ENV} for secrets."},
+        "method": {"enum": ["user", "service-principal", "keypair", "token", "oauth", "env", "azure-cli", "databricks-cli", "password", "google"], "default": "user", "description": "How to sign in. Each platform takes some of these, with its own settings next to method: tenant, client_id, client_secret, user, private_key, token and so on. Use ${ENV} for secrets."},
         "tenant": {"type": "string", "description": "Microsoft Entra tenant ID or domain."},
         "tenant_id": {"type": "string", "description": "Same as tenant."},
         "client_id": {"type": "string", "description": "App or service principal client ID."},

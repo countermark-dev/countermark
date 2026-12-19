@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- BigQuery as a source of right answers, in Public preview: `engine: bigquery` with a project, and a dataset for table mode. It signs in with Google's Application Default Credentials, from `gcloud auth application-default login` or a key file in `GOOGLE_APPLICATION_CREDENTIALS`, with the read-only BigQuery scope. List measures for scored answers, grade A, or leave them out for table mode, grade C. Every query is one SELECT, checked before it's sent. Then BigQuery's dry run must say it's a SELECT before it runs, and `maximum_bytes_billed` (1 GB by default) caps what one query may bill. Countermark talks to BigQuery's REST API directly, with no Google SDK.
+- `auth.method: google`, for BigQuery.
+
 ## [0.2.16] - 2026-12-19
 
 ### Changed

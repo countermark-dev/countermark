@@ -739,6 +739,8 @@ func area(rel string) string {
 		return "Microsoft Foundry"
 	case strings.HasPrefix(base, "sqlserver"):
 		return "SQL Server and Azure SQL"
+	case strings.HasPrefix(base, "bigquery") || strings.Contains(rel, "/bigquery/"):
+		return "BigQuery"
 	case strings.HasPrefix(base, "postgres"):
 		return "Postgres"
 	case base == "files.go":
@@ -786,6 +788,7 @@ var readmeIDs = map[string]string{
 	"SQL Server and Azure SQL":                     "sqlserver",
 	"CSV, Parquet and Excel files":                 "files",
 	"Postgres":                                     "postgres",
+	"BigQuery":                                     "bigquery",
 }
 
 // readmeStages are the only release stages the README may show.

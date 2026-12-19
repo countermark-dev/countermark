@@ -509,9 +509,9 @@ func (c *Config) Validate() error {
 		return lineErr(0, fmt.Sprintf("run.concurrency is %d", c.Run.Concurrency), "use a number from 1 to 64")
 	}
 	switch c.Auth.Method {
-	case "user", "service-principal", "keypair", "token", "oauth", "env", "azure-cli", "databricks-cli", "password":
+	case "user", "service-principal", "keypair", "token", "oauth", "env", "azure-cli", "databricks-cli", "password", "google":
 	default:
-		return lineErr(0, fmt.Sprintf("auth.method %q isn't known", c.Auth.Method), "use user, service-principal, keypair, token, oauth, env, azure-cli, databricks-cli or password")
+		return lineErr(0, fmt.Sprintf("auth.method %q isn't known", c.Auth.Method), "use user, service-principal, keypair, token, oauth, env, azure-cli, databricks-cli, password or google")
 	}
 	for _, s := range c.Sources {
 		if s.Kind == "file" && s.File() == "" {
