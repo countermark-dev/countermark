@@ -415,10 +415,18 @@ func pluralOf(noun string) string {
 
 // Describe names a measure's definition for a report, like
 // "revenue in countermark.yaml: SUM(net_amount) on orders where status <> 'cancelled'".
+// When another definition counts periods by another date column, it says
+// which one this one uses: "... by rental_date".
 func Describe(m Measure) string {
 	s := m.Name + " in countermark.yaml: " + m.Expr + " on " + m.Table
 	if m.Filter != "" {
 		s += " where " + m.Filter
+	}
+	for _, a := range m.Alts {
+		if a.DateColumn != "" && !strings.EqualFold(a.DateColumn, m.DateColumn) && m.DateColumn != "" {
+			s += " by " + m.DateColumn
+			break
+		}
 	}
 	return s
 }
