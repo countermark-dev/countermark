@@ -121,7 +121,7 @@
             "database": {"type": "string", "description": "kusto: the KQL database to read, like Sales."},
             "workspace": {"type": "string", "description": "loganalytics: the workspace ID, a GUID from the workspace's Overview page in the Azure portal."},
             "scope": {"type": "string", "description": "kusto: the token scope, when it isn't the default https://kusto.kusto.windows.net/.default. Rarely needed."},
-            "auth": {"type": "object", "description": "method user (the default), azure-cli, service-principal or env: Microsoft Entra, as for Fabric."},
+            "auth": {"type": "object", "description": "method azure-cli (the default, after az login), service-principal or env: Microsoft Entra, as for Fabric. method user isn't available for KQL yet."},
             "measures": {"$ref": "#/properties/engine/$defs/measures"}
           }
         },

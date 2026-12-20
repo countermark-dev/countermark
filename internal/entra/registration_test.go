@@ -35,6 +35,10 @@ var notThisApp = map[string]string{
 	// Azure Database for PostgreSQL: only the Azure CLI, a service principal
 	// or env, which bring their own app (platform/postgres.go).
 	"https://ossrdbms-aad.database.windows.net/.default": "Postgres signs in without the Countermark app",
+	// Kusto and Log Analytics: only the Azure CLI, a service principal or
+	// env, until the app is registered for them (platform/kql.go).
+	"https://kusto.kusto.windows.net/.default": "KQL signs in without the Countermark app",
+	"https://api.loganalytics.io/.default":     "KQL signs in without the Countermark app",
 }
 
 type registration struct {
