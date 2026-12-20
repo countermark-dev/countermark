@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/countermark-dev/countermark/internal/config"
+	"github.com/countermark-dev/countermark/internal/discover"
 	"github.com/countermark-dev/countermark/internal/discover/dbread"
 	"github.com/countermark-dev/countermark/internal/engines/sqlm"
 	"github.com/countermark-dev/countermark/internal/model"
@@ -137,6 +138,12 @@ type Discovery struct {
 	// queries discovery sends, until the func it returns is called. If it
 	// fails, each query opens its own.
 	Session func(ctx context.Context) (func(), error)
+	// Prober, when set, makes the prober in place of a SQL one over D and
+	// Run, and proposals are worked out with SQL's quoting. KQL sets it.
+	Prober func() discover.Prober
+	// Finish, when set, rewrites the proposals for the source before they
+	// are shown: KQL writes them in KQL.
+	Finish func(*discover.Result)
 }
 
 // TruthSources returns the sources, loading them if needed.

@@ -94,7 +94,7 @@ func (a *App) discoverCmd() *cobra.Command {
 			if conn.Discovery == nil {
 				return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
 					What:  "discover needs a database Countermark reads directly",
-					Why:   []string{"It works with SQL Server, Azure SQL, Postgres, BigQuery and files, named under engine: in " + cfg.Path() + "."},
+					Why:   []string{"It works with SQL Server, Azure SQL, Postgres, BigQuery, KQL and files, named under engine: in " + cfg.Path() + "."},
 					Fixes: []ui.Fix{{Label: "Fix", Text: "for example:", Command: "countermark init --agent http --workspace http://localhost:8000/ask --engine postgres"}}}}
 			}
 			f, err := a.discover(ctx, conn.Discovery)
@@ -154,15 +154,22 @@ func (a *App) discover(ctx context.Context, d *platform.Discovery) (*found, erro
 		p.Line("Found %s, %s, %s and %s. Checking them, one count at a time", count(len(cat.Tables), "table"),
 			count(countDefs(cat, "view"), "view"), count(countDefs(cat, "routine"), "routine"), count(countDefs(cat, "history"), "query"))
 	}
-	prober := &dbread.Prober{D: d.D, Run: d.Run}
-	res, err := discover.Propose(ctx, cat, prober, discover.Options{Quote: d.D.Ident})
+	var prober discover.Prober = &dbread.Prober{D: d.D, Run: d.Run}
+	opt := discover.Options{Quote: d.D.Ident}
+	if d.Prober != nil {
+		prober, opt = d.Prober(), discover.Options{}
+	}
+	res, err := discover.Propose(ctx, cat, prober, opt)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, err
 		}
 		return nil, discoverProblem(d, err)
 	}
-	f := &found{Result: res, Queries: prober.Queries}
+	if d.Finish != nil {
+		d.Finish(res)
+	}
+	f := &found{Result: res, Queries: sent(prober)}
 	var kept []discover.Proposal
 	for _, pr := range res.Proposals {
 		if mine, graded := yours(d, pr); mine != "" {
@@ -177,6 +184,17 @@ func (a *App) discover(ctx context.Context, d *platform.Discovery) (*found, erro
 	}
 	res.Proposals = kept
 	return f, nil
+}
+
+// sent counts the queries a prober sent.
+func sent(p discover.Prober) int {
+	switch x := p.(type) {
+	case *dbread.Prober:
+		return x.Queries
+	case *dbread.KQLProber:
+		return x.Queries
+	}
+	return 0
 }
 
 // yours names the measure in countermark.yaml that covers a proposal: the
@@ -431,7 +449,7 @@ func (a *App) withDiscovered(ctx context.Context, cfg *config.Config, conn *plat
 		_ = conn.Close()
 		return nil, &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
 			What:  "gen --discover needs a database Countermark reads directly",
-			Why:   []string{"Discovery works with SQL Server, Azure SQL, Postgres, BigQuery and files, named under engine:."},
+			Why:   []string{"Discovery works with SQL Server, Azure SQL, Postgres, BigQuery, KQL and files, named under engine:."},
 			Fixes: []ui.Fix{{Label: "Fix", Text: "leave out --discover"}}}}
 	}
 	d := conn.Discovery

@@ -39,6 +39,7 @@ var engineKinds = map[string]string{
 	"files":      kindFiles,
 	"postgres":   kindPostgres,
 	"bigquery":   kindBigQuery,
+	"kql":        kindKQL,
 }
 
 // engineOpeners open the engine: platforms that have no agent to test.
