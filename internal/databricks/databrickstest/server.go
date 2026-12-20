@@ -3,8 +3,8 @@
 
 // Package databrickstest is a fake Databricks workspace for tests. Its
 // requests and answers follow the shapes in the official REST reference:
-// Genie spaces and conversations, SQL statements, SQL warehouses and the
-// workspace OAuth token endpoint.
+// Genie spaces and conversations, AI/BI dashboards (the Lakeview API), SQL
+// statements, SQL warehouses and the workspace OAuth token endpoint.
 //
 // Statements aren't run. A one-number query gets a number made from a hash
 // of its text, so the same question always has the same answer; a few query
@@ -77,6 +77,12 @@ type Server struct {
 	ThrottleDelete atomic.Int32
 	// Values overrides the hashed answer for a statement (whitespace collapsed).
 	Values map[string]float64
+	// DenyDashboard refuses the dashboard, as for someone it isn't shared with.
+	DenyDashboard bool
+	// DashboardJSON replaces the fake dashboard's definition.
+	DashboardJSON map[string]any
+	// DashboardReads counts reads of the dashboard.
+	DashboardReads atomic.Int32
 
 	mu         sync.Mutex
 	Statements []string
@@ -187,6 +193,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, 200, s.spaceJSON(setup))
+	case reDashboard.MatchString(p):
+		s.DashboardReads.Add(1)
+		s.dashboard(w, r, reDashboard.FindStringSubmatch(p)[1])
 	case reWh.MatchString(p):
 		st := s.WarehouseState
 		if st == "" {
@@ -438,6 +447,12 @@ func succeeded(id string, cols []column, rows [][]any) map[string]any {
 func (s *Server) run(id, q string) map[string]any {
 	if s.FailSQL != "" && strings.Contains(q, s.FailSQL) {
 		return failed(id, "[UNRESOLVED_COLUMN] A column with name `"+s.FailSQL+"` cannot be resolved. SQLSTATE: 42703")
+	}
+	if res, ok := probe(id, q); ok {
+		return res
+	}
+	if res, ok := s.topList(id, q); ok {
+		return res
 	}
 	if m := reDescribe.FindStringSubmatch(q); m != nil {
 		d, ok := s.describe(m[1])
