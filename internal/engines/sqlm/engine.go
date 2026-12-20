@@ -16,6 +16,7 @@ import (
 	"github.com/countermark-dev/countermark/internal/discover/sqlparse"
 	"github.com/countermark-dev/countermark/internal/model"
 	"github.com/countermark-dev/countermark/internal/readonly"
+	"github.com/countermark-dev/countermark/internal/retailcal"
 )
 
 // Dialect is how one database writes names, text, dates and limits.
@@ -97,9 +98,11 @@ func (e *Engine) measure(name string) (Measure, bool) {
 // from is what a measure reads: its table, or its table and the joins to
 // its dimension tables as one derived table, each joined column named
 // table_column. Every join is many-to-one, so it keeps every row once.
-func (e *Engine) from(m Measure) string {
+// A fiscal question on a calendar table adds an inner join to the
+// calendar, which has one row per day, on the day of the date column.
+func (e *Engine) from(m Measure, cal *retailcal.Filter) string {
 	d := e.D
-	if len(m.Joins) == 0 {
+	if len(m.Joins) == 0 && cal == nil {
 		return d.Table(m.Table)
 	}
 	var cols []string
@@ -120,6 +123,9 @@ func (e *Engine) from(m Measure) string {
 			on = append(on, e.qualify(j.Filter, alias))
 		}
 		joins = append(joins, " LEFT JOIN "+d.Table(j.Table)+" "+alias+" ON "+strings.Join(on, " AND "))
+	}
+	if cal != nil {
+		joins = append(joins, cal.SQL(d.Ident, d.Table))
 	}
 	sel := "f.*"
 	if len(cols) > 0 {
@@ -166,13 +172,13 @@ func (e *Engine) Compile(q model.Query) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("measure %q isn't in countermark.yaml", q.Measure)
 	}
-	where, rng, err := e.filters(m, q.Filters)
+	where, rng, cal, err := e.filters(m, q.Filters)
 	if err != nil {
 		return "", err
 	}
 	where = append(measureWhere(m), where...)
 	d := e.D
-	from := " FROM " + e.from(m)
+	from := " FROM " + e.from(m, cal)
 	switch {
 	case q.Top != nil:
 		t, col, ok := model.ParseRef(q.Top.By)
@@ -184,22 +190,26 @@ func (e *Engine) Compile(q model.Query) (string, error) {
 		w = append(w, c+" IS NOT NULL")
 		return e.limit("SELECT", c+" AS k, "+m.Expr+" AS v"+from+whereClause(w)+" GROUP BY "+c+" ORDER BY v DESC"+d.NullsLast+", k", q.Top.N), nil
 	case q.Change != nil:
-		_, toR, err := e.filters(m, map[string]string{q.Change.On: q.Change.To})
+		_, toR, toC, err := e.filters(m, map[string]string{q.Change.On: q.Change.To})
 		if err != nil {
 			return "", err
 		}
-		_, fromR, err := e.filters(m, map[string]string{q.Change.On: q.Change.From})
+		_, fromR, fromC, err := e.filters(m, map[string]string{q.Change.On: q.Change.From})
 		if err != nil {
 			return "", err
 		}
-		if toR == nil || fromR == nil {
+		if (toR == nil && toC == nil) || (fromR == nil && fromC == nil) {
 			return "", fmt.Errorf("a change needs a period, not %s", q.Change.On)
 		}
-		part := func(r *span) string {
+		part := func(r *span, c *retailcal.Filter) string {
 			w := append(append([]string{}, where...), rng.and(r).where(d, m.DateColumn)...)
-			return "(SELECT CAST(" + m.Expr + " AS " + d.Float + ") AS v" + from + whereClause(w) + ")"
+			f := from
+			if c != nil {
+				f = " FROM " + e.from(m, andCal(cal, c))
+			}
+			return "(SELECT CAST(" + m.Expr + " AS " + d.Float + ") AS v" + f + whereClause(w) + ")"
 		}
-		return "SELECT (a.v - b.v) / NULLIF(b.v, 0) AS v FROM " + part(toR) + " a CROSS JOIN " + part(fromR) + " b", nil
+		return "SELECT (a.v - b.v) / NULLIF(b.v, 0) AS v FROM " + part(toR, toC) + " a CROSS JOIN " + part(fromR, fromC) + " b", nil
 	}
 	w := append(append([]string{}, where...), rng.where(d, m.DateColumn)...)
 	return "SELECT " + m.Expr + " AS v" + from + whereClause(w), nil
@@ -256,9 +266,71 @@ func (s *span) where(d Dialect, col string) []string {
 	return []string{c + " >= " + d.Date(s.From), c + " < " + d.Date(s.To)}
 }
 
-// filters turns filters into conditions on dimensions and one range of days
-// for the calendar fields.
-func (e *Engine) filters(m Measure, f map[string]string) ([]string, *span, error) {
+// andCal is both calendar filters: every condition of each.
+func andCal(a, b *retailcal.Filter) *retailcal.Filter {
+	if a == nil {
+		return b
+	}
+	if b == nil {
+		return a
+	}
+	c := *a
+	c.Conds = append(append([]retailcal.Cond{}, a.Conds...), b.Conds...)
+	return &c
+}
+
+// CalendarFilter is the dialect-neutral part of a query on a measure with
+// a calendar table: the fiscal year, quarter, period and week its filters
+// name, as conditions on the calendar's columns. It's nil when the filters
+// name none, or the measure has no calendar. An engine that doesn't write
+// SQL, like KQL, calls it and writes the join its own way.
+func CalendarFilter(m Measure, f map[string]string) (*retailcal.Filter, error) {
+	if m.Calendar == nil {
+		return nil, nil
+	}
+	key := m.DateColumn
+	if m.keyDate != "" {
+		key = m.keyDate
+	}
+	var fy, fq, fp, fw int
+	for k, v := range f {
+		_, col, ok := model.ParseRef(k)
+		if !ok {
+			continue
+		}
+		var to *int
+		switch col {
+		case key + fiscalYearField:
+			to = &fy
+		case key + fiscalQtrField:
+			to = &fq
+		case key + fiscalPeriodField:
+			to = &fp
+		case key + fiscalWeekField:
+			to = &fw
+		default:
+			continue
+		}
+		n, err := strconv.Atoi(strings.TrimSpace(v))
+		if err != nil || n < 1 {
+			return nil, fmt.Errorf("%s needs a whole number, not %q", col, v)
+		}
+		*to = n
+	}
+	if fy == 0 && fq == 0 && fp == 0 && fw == 0 {
+		return nil, nil
+	}
+	return retailcal.NewFilter(*m.Calendar, m.DateColumn, fy, fq, fp, fw)
+}
+
+// filters turns filters into conditions on dimensions, one range of days
+// for the calendar fields, and the calendar table's conditions for fiscal
+// fields on a measure with one.
+func (e *Engine) filters(m Measure, f map[string]string) ([]string, *span, *retailcal.Filter, error) {
+	cal, err := CalendarFilter(m, f)
+	if err != nil {
+		return nil, nil, nil, err
+	}
 	var where []string
 	var year, qtr, fy, fq int
 	var month string
@@ -282,9 +354,18 @@ func (e *Engine) filters(m Measure, f map[string]string) ([]string, *span, error
 		v := f[k]
 		t, col, ok := model.ParseRef(k)
 		if !ok || !strings.EqualFold(t, m.Table) {
-			return nil, nil, fmt.Errorf("filter %s isn't a column of %s", k, m.Table)
+			return nil, nil, nil, fmt.Errorf("filter %s isn't a column of %s", k, m.Table)
 		}
 		var err error
+		switch col {
+		case key + fiscalYearField, key + fiscalQtrField, key + fiscalPeriodField, key + fiscalWeekField:
+			if m.Calendar != nil {
+				continue // in cal
+			}
+			if col == key+fiscalPeriodField || col == key+fiscalWeekField {
+				return nil, nil, nil, fmt.Errorf("a fiscal period or week needs a calendar table on %s", m.Name)
+			}
+		}
 		switch col {
 		case key + yearField:
 			year, err = num(col, v)
@@ -298,7 +379,7 @@ func (e *Engine) filters(m Measure, f map[string]string) ([]string, *span, error
 			fq, err = num(col, v)
 		default:
 			if !hasDim(m, col) {
-				return nil, nil, fmt.Errorf("%s isn't one of the dimensions of %s", col, m.Name)
+				return nil, nil, nil, fmt.Errorf("%s isn't one of the dimensions of %s", col, m.Name)
 			}
 			c := e.col(col)
 			if e.D.Text != nil {
@@ -307,7 +388,7 @@ func (e *Engine) filters(m Measure, f map[string]string) ([]string, *span, error
 			where = append(where, c+" = "+e.D.Lit(v))
 		}
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 	}
 	date := func(y, mo int) time.Time {
@@ -318,7 +399,7 @@ func (e *Engine) filters(m Measure, f map[string]string) ([]string, *span, error
 	case month != "":
 		t, err := time.Parse("2006-01", month)
 		if err != nil {
-			return nil, nil, fmt.Errorf("month needs the form 2006-01, not %q", month)
+			return nil, nil, nil, fmt.Errorf("month needs the form 2006-01, not %q", month)
 		}
 		r = &span{t, t.AddDate(0, 1, 0)}
 	case year != 0 && qtr != 0:
@@ -328,7 +409,7 @@ func (e *Engine) filters(m Measure, f map[string]string) ([]string, *span, error
 		r = &span{date(year, 1), date(year+1, 1)}
 	case fy != 0:
 		if fiscalOf(m.FiscalStart) == 0 {
-			return nil, nil, fmt.Errorf("a fiscal period needs fiscal_start_month on %s", m.Name)
+			return nil, nil, nil, fmt.Errorf("a fiscal period needs fiscal_start_month or a calendar table on %s", m.Name)
 		}
 		// Fiscal year N ends in calendar year N.
 		s := date(fy-1, m.FiscalStart)
@@ -339,9 +420,9 @@ func (e *Engine) filters(m Measure, f map[string]string) ([]string, *span, error
 			r = &span{s, s.AddDate(1, 0, 0)}
 		}
 	case qtr != 0 || fq != 0:
-		return nil, nil, errors.New("a quarter needs a year")
+		return nil, nil, nil, errors.New("a quarter needs a year")
 	}
-	return where, r, nil
+	return where, r, cal, nil
 }
 
 // Execute checks that the query only reads, then runs it.
@@ -372,7 +453,7 @@ func (e *Engine) SampleValues(ctx context.Context, dim model.Dimension, n int) (
 	}
 	c := e.col(dim.Column)
 	w := append(measureWhere(m), c+" IS NOT NULL")
-	q := e.limit("SELECT", c+" AS k, "+m.Expr+" AS v FROM "+e.from(m)+whereClause(w)+" GROUP BY "+c+" ORDER BY v DESC"+e.D.NullsLast+", k", n)
+	q := e.limit("SELECT", c+" AS k, "+m.Expr+" AS v FROM "+e.from(m, nil)+whereClause(w)+" GROUP BY "+c+" ORDER BY v DESC"+e.D.NullsLast+", k", n)
 	t, err := e.Execute(ctx, q)
 	if err != nil {
 		return nil, err
@@ -410,15 +491,60 @@ func (e *Engine) DateRange(ctx context.Context, g *Group) (time.Time, time.Time,
 }
 
 // ParseDay reads a date or time the way drivers return them.
-func ParseDay(s string) (time.Time, error) {
-	s = strings.TrimSpace(s)
-	for _, l := range []string{"2006-01-02", "2006-01-02 15:04:05", "2006-01-02T15:04:05", "2006-01-02 15:04:05.999999999",
-		"2006-01-02T15:04:05.999999999", time.RFC3339Nano, "2006-01-02 15:04:05.999999999-07:00", "2006-01-02 15:04:05.999999999 MST"} {
-		if t, err := time.Parse(l, s); err == nil {
-			return t.UTC(), nil
+func ParseDay(s string) (time.Time, error) { return retailcal.ParseDay(s) }
+
+// calDialect is the engine's dialect for the calendar's queries.
+func (e *Engine) calDialect() retailcal.Dialect {
+	return retailcal.Dialect{Ident: e.D.Ident, Table: e.D.Table, Count: e.D.Count, TopFirst: e.D.TopFirst}
+}
+
+// RetailCalendar reads a group's calendar table and checks it: a clean
+// 4-4-5, 4-5-4 or 5-4-4 calendar of 52 and 53-week years, with a row for
+// every day in the group's table. The error says why it isn't, in a
+// sentence. Each read is one SELECT, checked first.
+func (e *Engine) RetailCalendar(ctx context.Context, g *Group) (*model.RetailCalendar, error) {
+	c := g.Calendar
+	if c == nil {
+		return nil, errors.New("no calendar table")
+	}
+	d := e.calDialect()
+	t, err := e.Execute(ctx, retailcal.Query(d, *c))
+	if err != nil {
+		return nil, err
+	}
+	rows, err := retailcal.ParseRows(*c, t)
+	if err != nil {
+		return nil, err
+	}
+	rc, err := retailcal.Check(*c, rows)
+	if err != nil {
+		return nil, err
+	}
+	t, err = e.Execute(ctx, retailcal.MissingCount(d, g.Table, g.Date, *c))
+	if err != nil {
+		return nil, err
+	}
+	var n int64
+	if len(t.Rows) == 1 && len(t.Rows[0]) == 1 {
+		if v := t.Rows[0][0]; v.Num != nil {
+			n = int64(*v.Num)
+		} else if v.Text != "" {
+			n, _ = strconv.ParseInt(strings.TrimSpace(v.Text), 10, 64)
 		}
 	}
-	return time.Time{}, fmt.Errorf("not a date: %q", s)
+	if n > 0 {
+		t, err = e.Execute(ctx, retailcal.MissingList(d, g.Table, g.Date, *c, 5))
+		if err != nil {
+			return nil, err
+		}
+		first, err := retailcal.ParseList(t)
+		if err != nil {
+			return nil, err
+		}
+		return nil, &retailcal.Error{Reason: retailcal.MissingReason(g.Table, g.Date, *c, n, first) +
+			" Countermark uses a calendar table only when it has every date."}
+	}
+	return rc, nil
 }
 
 // Probe is a query that reads no rows but fails if the table or any of the
@@ -429,7 +555,7 @@ func (e *Engine) Probe(m Measure) string {
 		cols = append(cols, e.col(d))
 	}
 	w := append(measureWhere(m), "1 = 0")
-	return e.limit("SELECT", strings.Join(cols, ", ")+" FROM "+e.from(m)+whereClause(w), 1)
+	return e.limit("SELECT", strings.Join(cols, ", ")+" FROM "+e.from(m, nil)+whereClause(w), 1)
 }
 
 // Catalogs reads each group's dates. A group whose dates can't be read has
@@ -443,6 +569,12 @@ func (e *Engine) Catalogs(ctx context.Context, groups []*Group) []*model.Catalog
 			cat.Calendar = nil
 		} else {
 			cat.Calendar.First, cat.Calendar.Last = first, last
+			if g.Calendar != nil {
+				// countermark doctor says why a calendar can't be used.
+				if rc, err := e.RetailCalendar(ctx, g); err == nil {
+					cat.Calendar.Retail = rc
+				}
+			}
 		}
 		out[i] = cat
 	}
