@@ -1,0 +1,2 @@
+go test fuzz v1
+string("Orders | count;\n.set-or-append X <| print 1")

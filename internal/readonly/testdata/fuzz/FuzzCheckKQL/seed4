@@ -1,0 +1,2 @@
+go test fuzz v1
+string("let f = () { evaluate sql_request('a', 'b') }; f()")
