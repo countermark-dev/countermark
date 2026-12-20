@@ -3,7 +3,7 @@
   "@type": "SoftwareSourceCode",
   "name": "Countermark",
   "description": "Countermark tests data agents, such as Microsoft Fabric data agents, Databricks Genie and Snowflake Cortex Analyst. It generates questions with right answers from the semantic model, example queries or the tables, asks the agent, compares each number and names the cause of every failure. It only reads from the data and runs on your own machine.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "dateModified": "2026-12-20",
   "datePublished": "2026-12-09",
   "license": "https://spdx.org/licenses/Apache-2.0",
