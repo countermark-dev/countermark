@@ -107,6 +107,16 @@ type JSONReport struct {
 	// the run was made from; countermark verify checks both.
 	RunID      string            `json:"run_id,omitempty"`
 	Provenance *model.Provenance `json:"provenance,omitempty"`
+	// FromHistory is set when some tests came from query history.
+	FromHistory *JSONHistory `json:"from_history,omitempty"`
+}
+
+// JSONHistory counts the tests gen took from query history. It never holds
+// query text.
+type JSONHistory struct {
+	Marker  string `json:"marker"`
+	Tests   int    `json:"tests"`
+	Queries int64  `json:"queries"`
 }
 
 // JSONConsistency says how often repeated questions got the same answer.
@@ -213,6 +223,12 @@ type JSONTest struct {
 	// PhrasingSensitive whether any differs, set only with run --phrasings.
 	Phrasings         []JSONPhrasing `json:"phrasings,omitempty"`
 	PhrasingSensitive bool           `json:"phrasing_sensitive,omitempty"`
+	// Origin is "history" for a test from query history, HistoryQueries
+	// how many queries from history it's based on, and History says so in
+	// words.
+	Origin         string `json:"origin,omitempty"`
+	HistoryQueries int64  `json:"history_queries,omitempty"`
+	History        string `json:"history,omitempty"`
 }
 
 // JSONOf builds the JSON report.
@@ -221,6 +237,9 @@ func JSONOf(v View) JSONReport {
 		Sample: v.Sample, Score: v.Score, Gate: v.Gate, GatePass: v.GatePass, Tolerance: v.Tolerance, Counts: v.Counts,
 		Causes: []JSONCause{}, Conflicts: v.Conflicts, Ambiguous: []JSONAmbiguous{}, Tests: []JSONTest{}, Credit: v.Credit,
 		RunID: v.RunID, Provenance: v.Provenance}
+	if v.FromHistory > 0 {
+		j.FromHistory = &JSONHistory{Marker: HistoryMarker, Tests: v.FromHistory, Queries: v.HistoryQueries}
+	}
 	for _, a := range v.Ambiguous {
 		j.Ambiguous = append(j.Ambiguous, JSONAmbiguous{ID: a.ID, Question: a.Question, Got: a.Said, Expected: a.Right, Used: a.Used, Supported: a.Supported})
 	}
@@ -256,6 +275,9 @@ func JSONOf(v View) JSONReport {
 		jt := JSONTest{ID: t.ID, Grade: t.Grade, Source: t.Source, Question: t.Question, Verdict: t.Verdict, InScore: t.InScore,
 			Expected: t.Right, Note: t.Note, Reply: t.Reply, Runs: t.Runs, Agreed: t.Agreed,
 			Phrasings: jsonPhrasings(t.Phrasings), PhrasingSensitive: t.PhrasingSensitive}
+		if t.History != "" {
+			jt.Origin, jt.HistoryQueries, jt.History = model.OriginHistory, t.HistoryQueries, t.History
+		}
 		if t.Said != "-" {
 			jt.Got = t.Said
 		}
@@ -327,6 +349,9 @@ func MarkdownText(v View) string {
 	if v.Since != nil {
 		fmt.Fprintf(&b, "Since last run: %d fixed, %d newly broken, %d unchanged.\n\n", v.Since.Fixed, v.Since.Broken, v.Since.Unchanged)
 	}
+	if v.FromHistory > 0 {
+		fmt.Fprintf(&b, "%s: %s, %s.\n\n", HistoryMarker, plural(v.FromHistory, "test"), model.HistoryNote(v.HistoryQueries))
+	}
 	if c := v.Consistency; c != nil {
 		fmt.Fprintf(&b, "Each question asked %d times. **Right every time:** %d of %d. **Flip rate:** %d%% (%s gave different answers).\n\n",
 			c.Repeat, c.RightEvery, c.Asked, c.FlipRate, plural(c.Flipped, "question"))
@@ -367,7 +392,11 @@ func MarkdownText(v View) string {
 	if len(v.Failures) > 0 {
 		b.WriteString("| Test | Question | Agent said | Right answer | Cause |\n|---|---|---:|---:|---|\n")
 		for _, f := range v.Failures {
-			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s |\n", f.ID, mdCell(f.Question), mdCell(f.Said), mdCell(f.Right), f.Cause)
+			q := f.Question
+			if f.History != "" {
+				q += " (from query history)"
+			}
+			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s |\n", f.ID, mdCell(q), mdCell(f.Said), mdCell(f.Right), f.Cause)
 		}
 		b.WriteString("\n")
 	}
@@ -452,22 +481,33 @@ type junitSuites struct {
 }
 
 type junitSet struct {
-	Name      string      `xml:"name,attr"`
-	Tests     int         `xml:"tests,attr"`
-	Failures  int         `xml:"failures,attr"`
-	Errors    int         `xml:"errors,attr"`
-	Skipped   int         `xml:"skipped,attr"`
-	Timestamp string      `xml:"timestamp,attr,omitempty"`
-	Cases     []junitCase `xml:"testcase"`
+	Name       string      `xml:"name,attr"`
+	Tests      int         `xml:"tests,attr"`
+	Failures   int         `xml:"failures,attr"`
+	Errors     int         `xml:"errors,attr"`
+	Skipped    int         `xml:"skipped,attr"`
+	Timestamp  string      `xml:"timestamp,attr,omitempty"`
+	Properties *junitProps `xml:"properties"`
+	Cases      []junitCase `xml:"testcase"`
 }
 
 type junitCase struct {
-	Name      string     `xml:"name,attr"`
-	ClassName string     `xml:"classname,attr"`
-	Failure   *junitText `xml:"failure"`
-	Error     *junitText `xml:"error"`
-	Skipped   *junitText `xml:"skipped"`
-	SystemOut string     `xml:"system-out,omitempty"`
+	Name       string      `xml:"name,attr"`
+	ClassName  string      `xml:"classname,attr"`
+	Properties *junitProps `xml:"properties"`
+	Failure    *junitText  `xml:"failure"`
+	Error      *junitText  `xml:"error"`
+	Skipped    *junitText  `xml:"skipped"`
+	SystemOut  string      `xml:"system-out,omitempty"`
+}
+
+type junitProps struct {
+	List []junitProp `xml:"property"`
+}
+
+type junitProp struct {
+	Name  string `xml:"name,attr"`
+	Value string `xml:"value,attr"`
 }
 
 type junitText struct {
@@ -484,11 +524,19 @@ func WriteJUnit(w io.Writer, v View) error {
 		fails[f.ID] = f
 	}
 	set := junitSet{Name: "countermark: " + v.Agent}
+	if v.FromHistory > 0 {
+		set.Properties = &junitProps{List: []junitProp{{Name: "from_history", Value: fmt.Sprint(v.FromHistory)},
+			{Name: "history_queries", Value: fmt.Sprint(v.HistoryQueries)}}}
+	}
 	if !v.StartedAt.IsZero() {
 		set.Timestamp = v.StartedAt.UTC().Format("2006-01-02T15:04:05")
 	}
 	for _, t := range v.Tests {
 		c := junitCase{Name: t.ID + " " + t.Question, ClassName: t.Source}
+		if t.History != "" {
+			c.Properties = &junitProps{List: []junitProp{{Name: "origin", Value: model.OriginHistory},
+				{Name: "history", Value: HistoryMarker + ", " + t.History}}}
+		}
 		switch {
 		case !t.InScore || t.Verdict == "conflict" || t.Verdict == "not-run":
 			why := "kept out of the score"

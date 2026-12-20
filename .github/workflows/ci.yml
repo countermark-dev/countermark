@@ -152,6 +152,7 @@ jobs:
       COUNTERMARK_TEST_SQLSERVER_PASSWORD: Cm-${{ github.run_id }}-Test!
       COUNTERMARK_TEST_POSTGRES: 127.0.0.1:5432
       COUNTERMARK_TEST_POSTGRES_PASSWORD: Cm-${{ github.run_id }}-Test!
+      COUNTERMARK_TEST_POSTGRES_HISTORY: 127.0.0.1:5433
       COUNTERMARK_TEST_BIGQUERY: http://127.0.0.1:9050
       COUNTERMARK_TEST_DUCKDB: ${{ github.workspace }}/../duckdb/duckdb
     steps:
@@ -175,6 +176,15 @@ jobs:
 
       - name: BigQuery emulator
         run: docker run -d --name bigquery -p 9050:9050 ghcr.io/goccy/bigquery-emulator:latest --project=test --dataset=sales
+
+      # A second Postgres with pg_stat_statements loaded, which a service
+      # container can't be started with, for gen --from-history.
+      - name: Postgres with query history
+        env:
+          PGPASSWORD: ${{ env.COUNTERMARK_TEST_POSTGRES_PASSWORD }}
+        run: >-
+          docker run -d --name pghistory -p 5433:5432 -e POSTGRES_PASSWORD="$PGPASSWORD"
+          postgres:17 -c shared_preload_libraries=pg_stat_statements -c pg_stat_statements.track=all
 
       - name: Integration tests
         run: go test -count=1 -v -run 'Integration' ./internal/platform/ ./internal/cli/

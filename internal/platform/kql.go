@@ -18,9 +18,11 @@ import (
 	"github.com/countermark-dev/countermark/internal/discover/dbread"
 	"github.com/countermark-dev/countermark/internal/engines/kql"
 	"github.com/countermark-dev/countermark/internal/engines/sqlm"
+	"github.com/countermark-dev/countermark/internal/history"
 	"github.com/countermark-dev/countermark/internal/kusto"
 	"github.com/countermark-dev/countermark/internal/model"
 	"github.com/countermark-dev/countermark/internal/readonly"
+	"github.com/countermark-dev/countermark/internal/retailcal"
 	"github.com/countermark-dev/countermark/internal/sources"
 	"github.com/countermark-dev/countermark/internal/sources/file"
 )
@@ -242,10 +244,20 @@ func openKQLSource(cfg *config.Config, s *kqlSource) (*Conn, error) {
 	}
 	c := s.client
 	var read dbread.Reader
+	note := ""
 	if c.Kind == kusto.KindLogAnalytics {
 		read = dbread.LogAnalytics(func(ctx context.Context) (*dbread.Metadata, error) { return laMetadata(ctx, c) })
 	} else {
 		read = dbread.Kusto(c.Database, c.Show)
+		note = history.NoteFor(kindKQL)
+	}
+	// gen --from-history reads the history discovery reads: .show queries,
+	// sent only as readonly.CheckKQLShow allows, and parsed as KQL. Log
+	// Analytics keeps none, and its catalog says so.
+	var hist *History
+	if len(ms) > 0 {
+		hist = &History{Label: s.label, Measures: history.KQLMeasures(ms), Note: note, Source: history.SQL{
+			ReadCatalog: func(ctx context.Context) (*discover.Catalog, error) { return read(ctx, s.engine.Execute) }}}
 	}
 	return &Conn{
 		Label:      s.label,
@@ -256,6 +268,7 @@ func openKQLSource(cfg *config.Config, s *kqlSource) (*Conn, error) {
 		Discovery: &Discovery{Engine: kindKQL, Label: s.label, Read: read, Run: s.engine.Execute, D: dbread.KQLDialect, Measures: ms,
 			Prober: func() discover.Prober { return &dbread.KQLProber{Run: s.engine.Execute} },
 			Finish: func(r *discover.Result) { discover.ToKQL(r, kql.Ident) }},
+		History: hist,
 	}, nil
 }
 
@@ -432,8 +445,32 @@ func kqlDoctor(ctx context.Context, s *kqlSource, groups []*sqlm.Group, auto boo
 		for _, m := range g.Measures {
 			out = append(out, kqlMeasureCheck(ctx, s, m, first.Format("2006-01-02")+" to "+last.Format("2006-01-02"), dateErr))
 		}
+		if g.Calendar != nil && dateErr == nil {
+			out = append(out, kqlCalendarCheck(ctx, s, g))
+		}
 	}
 	return out
+}
+
+// kqlCalendarCheck reads a group's calendar table the way gen does, and
+// says why it can't be used when it can't.
+func kqlCalendarCheck(ctx context.Context, s *kqlSource, g *sqlm.Group) Check {
+	name := "Fiscal calendar for " + g.Table
+	rc, err := s.engine.RetailCalendar(ctx, g)
+	if err != nil {
+		c := Check{Name: name, Code: "config", Detail: ErrText(err),
+			Why: "Without it there are no questions about fiscal periods, quarters or weeks. Questions about calendar years still run.",
+			Fix: "Check calendar: under the measures on " + g.Table + ". See https://countermark.sh/docs/config#measures"}
+		var re *retailcal.Error
+		if errors.As(err, &re) {
+			c.Detail = g.Calendar.Table + " can't be used"
+			c.Why = re.Reason + " Without it there are no questions about fiscal periods, quarters or weeks."
+		} else {
+			explainKQL(&c, err)
+		}
+		return c
+	}
+	return Check{Name: name, OK: true, Detail: retailcal.Describe(*g.Calendar, rc)}
 }
 
 // kqlShowChecks says which of discovery's .show commands the sign-in may

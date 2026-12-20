@@ -34,8 +34,9 @@ type Case struct {
 	Trap        string `yaml:"trap" json:"trap"`
 	Must        string `yaml:"must" json:"must"`
 	// Kind is "discovery" (a fixture database), "answer" (agent replies),
-	// "period" (which periods questions ask about) or "dashboard" (an AI/BI
-	// dashboard's widgets made into questions).
+	// "period" (which periods questions ask about), "dashboard" (an AI/BI
+	// dashboard's widgets made into questions) or "history" (questions
+	// taken from query history).
 	Kind string `yaml:"kind" json:"kind"`
 	// Dialect is "kql" for a KQL database: views are materialized views,
 	// routines stored functions and history .show queries, all written in
@@ -54,6 +55,9 @@ type Case struct {
 	Period  *Period  `yaml:"period" json:"-"`
 	// Dashboard is a dashboard case's definition and what must come of it.
 	Dashboard *Dashboard `yaml:"dashboard" json:"-"`
+	// Measures are the measures in countermark.yaml a history case matches
+	// its history to, written as under engine:.
+	Measures any `yaml:"measures" json:"-"`
 	// Dir is the case's folder.
 	Dir string `yaml:"-" json:"dir"`
 	// Test is the test that runs it.
@@ -129,6 +133,8 @@ type Expect struct {
 	Notes []string `yaml:"notes"`
 	// None says discovery must propose nothing at all.
 	None bool `yaml:"none"`
+	// History is what gen --from-history must make of a history case.
+	History *HistoryExpect `yaml:"history"`
 	// On replaces these expectations on one database, by flavor name, for
 	// a case where that database's own rules change the right answer. A
 	// golden.<flavor>.json beside golden.json goes with it.
@@ -152,6 +158,21 @@ func (c *Case) GoldenFile(flavor string) string {
 		return "golden." + flavor + ".json"
 	}
 	return "golden.json"
+}
+
+// HistoryExpect is what gen --from-history must do with a history case.
+type HistoryExpect struct {
+	// Questions is how many questions must come from history.
+	Questions *int `yaml:"questions"`
+	// Values must each be in some question from history; NotValues in none.
+	Values    []string `yaml:"values"`
+	NotValues []string `yaml:"not_values"`
+	// LeftOut lists reasons that must each have left something out.
+	LeftOut []string `yaml:"left_out"`
+	// Max is the cap, when the case sets one.
+	Max int `yaml:"max"`
+	// Capped is how many the cap must leave out, when set.
+	Capped *int `yaml:"capped"`
 }
 
 // MainDef names a definition.
@@ -243,13 +264,13 @@ func Load(dir string) ([]*Case, error) {
 			}
 		}
 		switch c.Kind {
-		case "discovery", "answer", "period":
+		case "discovery", "answer", "period", "history":
 		case "dashboard":
 			if c.Dashboard == nil || c.Dashboard.Definition == nil {
 				return nil, fmt.Errorf("%s: a dashboard case with no dashboard definition", e.Name())
 			}
 		default:
-			return nil, fmt.Errorf("%s: kind is %q, not discovery, answer, period or dashboard", e.Name(), c.Kind)
+			return nil, fmt.Errorf("%s: kind is %q, not discovery, answer, period, dashboard or history", e.Name(), c.Kind)
 		}
 		if c.Dialect != "" && (c.Dialect != "kql" || c.Kind != "discovery") {
 			return nil, fmt.Errorf("%s: dialect is %q; only a discovery case may have one, and it must be kql", e.Name(), c.Dialect)

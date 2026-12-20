@@ -1,0 +1,20 @@
+{
+  "statements_read": 9,
+  "questions": [
+    {
+      "question": "What was revenue in UK-North in 2025?",
+      "kind": "filtered",
+      "notes": "based on 200 queries from history"
+    },
+    {
+      "question": "What was revenue for Q1-2025 in 2025?",
+      "kind": "filtered",
+      "notes": "based on 150 queries from history"
+    }
+  ],
+  "left_out": {
+    "a private column": 3,
+    "a value that looks like personal data": 4
+  },
+  "usual_questions": 39
+}

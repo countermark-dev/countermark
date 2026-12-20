@@ -65,9 +65,11 @@ independently from the fixture rows. Counts and sums must match exactly.
 
 Rows from your data are never sent anywhere. Reports are written to your
 machine. Usage counts carry a fixed list of fields and no data (see 8). `--debug` logs hide values unless you ask otherwise.
+`gen --from-history` never writes the text of a query from your history to the tests file or a report. It records only how many queries a test is based on.
 
 - [`TestOnlyAllowedFields`](internal/telemetry/telemetry_test.go), [`TestOff`](internal/telemetry/telemetry_test.go)
 - [`TestLogRedacts`](internal/httplog/httplog_test.go), [`TestDebugLogKeepsDataOut`](internal/cli/cli_test.go), and a `DebugLogRedacted` test for every agent platform in [internal/platform](internal/platform)
+- [`TestHistoryQueryTextIsNeverWritten`](internal/gen/history_trust_test.go): no history query text in the tests file, or in a report in any format
 
 ## 7. Every report can be checked again
 

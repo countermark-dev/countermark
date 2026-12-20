@@ -211,3 +211,31 @@ func TestDateTruncOnlyGroups(t *testing.T) {
 		}
 	}
 }
+
+// TestParseDateParts: date part functions are read only by ParseDateParts,
+// and only in WHERE.
+func TestParseDateParts(t *testing.T) {
+	where := []string{
+		"SELECT SUM(amount) FROM t WHERE YEAR(d) = 2025 AND MONTH(d) = 3",
+		"SELECT SUM(amount) FROM t WHERE DATEPART(quarter, d) = 2",
+		"SELECT SUM(amount) FROM t WHERE date_part('year', d) = 2025",
+	}
+	for _, q := range where {
+		if _, err := ParseDateParts(q); err != nil {
+			t.Errorf("%q: %v", q, err)
+		}
+		if _, err := Parse(q); !errors.Is(err, ErrUnsupported) {
+			t.Errorf("Parse(%q): %v, want it refused", q, err)
+		}
+	}
+	for _, q := range []string{
+		"SELECT YEAR(d), SUM(amount) FROM t GROUP BY YEAR(d)",
+		"SELECT SUM(YEAR(d)) FROM t",
+		"SELECT COUNT(*) FROM t JOIN u ON YEAR(t.d) = u.y",
+		"SELECT y, COUNT(*) FROM t GROUP BY y HAVING MAX(MONTH(d)) = 3",
+	} {
+		if _, err := ParseDateParts(q); !errors.Is(err, ErrUnsupported) {
+			t.Errorf("%q: %v, want it refused", q, err)
+		}
+	}
+}

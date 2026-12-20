@@ -143,6 +143,9 @@ type Gen struct {
 	Phrasings int    `yaml:"phrasings,omitempty"`
 	Seed      *int64 `yaml:"seed,omitempty"`
 	Tests     string `yaml:"tests,omitempty"`
+	// HistoryMax is the most questions gen --from-history takes from
+	// query history: 40.
+	HistoryMax int `yaml:"history_max,omitempty"`
 }
 
 // Score controls scoring.
@@ -368,6 +371,9 @@ func (c *Config) Defaults() {
 	if c.Gen.Tests == "" {
 		c.Gen.Tests = "tests/countermark.tests.yaml"
 	}
+	if c.Gen.HistoryMax == 0 {
+		c.Gen.HistoryMax = 40
+	}
 	if len(c.Score.HeadlineGrades) == 0 {
 		c.Score.HeadlineGrades = []model.Grade{model.GradeA, model.GradeB}
 	}
@@ -503,6 +509,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Gen.Phrasings < 1 || c.Gen.Phrasings > 3 {
 		return lineErr(0, fmt.Sprintf("gen.phrasings is %d", c.Gen.Phrasings), "use 1, 2 or 3")
+	}
+	if c.Gen.HistoryMax < 1 || c.Gen.HistoryMax > 1000 {
+		return lineErr(0, fmt.Sprintf("gen.history_max is %d", c.Gen.HistoryMax), "use a number from 1 to 1000")
 	}
 	for _, g := range c.Score.HeadlineGrades {
 		if !g.Valid() {
@@ -689,7 +698,8 @@ func minimal(c *Config) *Config {
 	d := &Config{Agent: c.Agent}
 	d.Defaults()
 	out := *c
-	if out.Gen.Max == d.Gen.Max && out.Gen.Phrasings == d.Gen.Phrasings && out.Gen.Tests == d.Gen.Tests && *out.Gen.Seed == *d.Gen.Seed {
+	if out.Gen.Max == d.Gen.Max && out.Gen.Phrasings == d.Gen.Phrasings && out.Gen.Tests == d.Gen.Tests && *out.Gen.Seed == *d.Gen.Seed &&
+		out.Gen.HistoryMax == d.Gen.HistoryMax {
 		out.Gen = Gen{}
 	}
 	if out.Run.Concurrency == d.Run.Concurrency && out.Run.Timeout == d.Run.Timeout && out.Run.Retries == d.Run.Retries && out.Run.RatePerMinute == 0 {

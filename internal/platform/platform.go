@@ -17,6 +17,7 @@ import (
 	"github.com/countermark-dev/countermark/internal/discover"
 	"github.com/countermark-dev/countermark/internal/discover/dbread"
 	"github.com/countermark-dev/countermark/internal/engines/sqlm"
+	"github.com/countermark-dev/countermark/internal/history"
 	"github.com/countermark-dev/countermark/internal/model"
 	"github.com/countermark-dev/countermark/internal/netx"
 	"github.com/countermark-dev/countermark/internal/score"
@@ -122,6 +123,20 @@ type Conn struct {
 	// Discovery reads the database for countermark discover. Nil where
 	// discovery doesn't work: it needs a database Countermark reads directly.
 	Discovery *Discovery
+	// History reads the queries people ran, for gen --from-history. Nil
+	// where there's no history to read, or no measures to match it to.
+	History *History
+}
+
+// History is what gen --from-history needs from a connection: the
+// engine's query history and the measures it's matched to. Any engine can
+// give one by handing over a history.Source.
+type History struct {
+	Label    string // "Postgres"
+	Source   history.Source
+	Measures []history.Measure
+	// Note says what this engine's history can't give, from history.NoteFor.
+	Note string
 }
 
 // Discovery is what countermark discover needs from a connection.

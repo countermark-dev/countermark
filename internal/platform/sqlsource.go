@@ -13,8 +13,10 @@ import (
 	"sync"
 
 	"github.com/countermark-dev/countermark/internal/config"
+	"github.com/countermark-dev/countermark/internal/discover"
 	"github.com/countermark-dev/countermark/internal/discover/dbread"
 	"github.com/countermark-dev/countermark/internal/engines/sqlm"
+	"github.com/countermark-dev/countermark/internal/history"
 	"github.com/countermark-dev/countermark/internal/model"
 	"github.com/countermark-dev/countermark/internal/readonly"
 	"github.com/countermark-dev/countermark/internal/retailcal"
@@ -135,6 +137,11 @@ func openSQLSource(cfg *config.Config, s *sqlSource) (*Conn, error) {
 	if s.read != nil {
 		c.Discovery = &Discovery{Engine: s.name, Label: s.label, Read: s.read, Run: s.engine.Execute, D: dbread.Of(s.engine.D), Measures: ms,
 			Session: s.session}
+		if len(ms) > 0 {
+			read := s.read
+			c.History = &History{Label: s.label, Measures: history.Measures(ms), Note: history.NoteFor(s.name), Source: history.SQL{
+				ReadCatalog: func(ctx context.Context) (*discover.Catalog, error) { return read(ctx, s.engine.Execute) }}}
+		}
 	}
 	return c, nil
 }

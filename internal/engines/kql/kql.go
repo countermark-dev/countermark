@@ -60,7 +60,8 @@ type Engine struct {
 	// Check refuses a query that might not only read. Nil means
 	// readonly.CheckKQL.
 	Check func(string) error
-	// Calendar, when set, answers fiscal filters from a calendar table.
+	// Calendar answers fiscal filters from a calendar table. Nil means
+	// RetailCalendar, which uses calendar: on the measure.
 	Calendar CalendarHook
 
 	once    sync.Once
@@ -212,18 +213,18 @@ func dimWhere(s sqlm.Slice) string {
 // slice resolves a question's filters, letting the calendar hook take the
 // fiscal fields it answers.
 func (e *Engine) slice(m sqlm.Measure, f map[string]string) (sqlm.Slice, string, error) {
-	step := ""
-	var skip func(string) bool
-	if e.Calendar != nil {
-		var err error
-		if step, skip, err = e.Calendar(m, f); err != nil {
-			return sqlm.Slice{}, "", err
-		}
-		if step != "" && !strings.HasPrefix(strings.TrimSpace(step), "|") {
-			step = " | " + strings.TrimSpace(step)
-		} else if step != "" {
-			step = " " + strings.TrimSpace(step)
-		}
+	hook := e.Calendar
+	if hook == nil {
+		hook = RetailCalendar
+	}
+	step, skip, err := hook(m, f)
+	if err != nil {
+		return sqlm.Slice{}, "", err
+	}
+	if step != "" && !strings.HasPrefix(strings.TrimSpace(step), "|") {
+		step = " | " + strings.TrimSpace(step)
+	} else if step != "" {
+		step = " " + strings.TrimSpace(step)
 	}
 	s, err := sqlm.Resolve(m, f, skip)
 	return s, step, err
@@ -374,6 +375,12 @@ func (e *Engine) Catalogs(ctx context.Context, groups []*sqlm.Group) []*model.Ca
 			cat.Calendar = nil
 		} else {
 			cat.Calendar.First, cat.Calendar.Last = first, last
+			if g.Calendar != nil {
+				// countermark doctor says why a calendar can't be used.
+				if rc, err := e.RetailCalendar(ctx, g); err == nil {
+					cat.Calendar.Retail = rc
+				}
+			}
 		}
 		out[i] = cat
 	}

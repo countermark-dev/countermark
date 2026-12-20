@@ -1,0 +1,40 @@
+{
+  "statements_read": 9,
+  "questions": [
+    {
+      "question": "What was revenue in Q2 2025?",
+      "kind": "single",
+      "notes": "based on 90 queries from history"
+    },
+    {
+      "question": "What was revenue in March 2025?",
+      "kind": "single",
+      "notes": "based on 80 queries from history"
+    },
+    {
+      "question": "What was revenue in fiscal 2025?",
+      "kind": "single",
+      "notes": "based on 70 queries from history"
+    },
+    {
+      "question": "What was revenue in Q3 of fiscal 2025?",
+      "kind": "fiscal",
+      "notes": "based on 60 queries from history"
+    },
+    {
+      "question": "What was revenue in June 2024?",
+      "kind": "single",
+      "notes": "based on 40 queries from history"
+    },
+    {
+      "question": "What was revenue in calendar year 2025?",
+      "kind": "single",
+      "notes": "based on 15 queries from history"
+    }
+  ],
+  "left_out": {
+    "a date range that isn't a year, quarter or month": 2,
+    "a period without data for every month": 1
+  },
+  "usual_questions": 17
+}

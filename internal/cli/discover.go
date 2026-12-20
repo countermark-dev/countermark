@@ -31,6 +31,9 @@ const DiscoverSchema = "countermark.discover/1"
 // proposals a measure in countermark.yaml already covers.
 type found struct {
 	Result *discover.Result
+	// Catalog is what discovery read, history included, so gen
+	// --from-history doesn't read it again.
+	Catalog *discover.Catalog
 	// Kept are proposals left out because a measure a person wrote has the
 	// same name or definition.
 	Kept []string
@@ -169,7 +172,7 @@ func (a *App) discover(ctx context.Context, d *platform.Discovery) (*found, erro
 	if d.Finish != nil {
 		d.Finish(res)
 	}
-	f := &found{Result: res, Queries: sent(prober)}
+	f := &found{Result: res, Catalog: cat, Queries: sent(prober)}
 	var kept []discover.Proposal
 	for _, pr := range res.Proposals {
 		if mine, graded := yours(d, pr); mine != "" {
@@ -443,11 +446,12 @@ func count(n int, one string) string {
 }
 
 // withDiscovered adds the measures discovery finds to the config in memory
-// and connects again with them. countermark.yaml isn't changed.
-func (a *App) withDiscovered(ctx context.Context, cfg *config.Config, conn *platform.Conn) (*platform.Conn, error) {
+// and connects again with them. countermark.yaml isn't changed. It returns
+// the catalog discovery read too.
+func (a *App) withDiscovered(ctx context.Context, cfg *config.Config, conn *platform.Conn) (*platform.Conn, *discover.Catalog, error) {
 	if conn.Discovery == nil {
 		_ = conn.Close()
-		return nil, &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
+		return nil, nil, &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
 			What:  "gen --discover needs a database Countermark reads directly",
 			Why:   []string{"Discovery works with SQL Server, Azure SQL, Postgres, BigQuery, KQL and files, named under engine:."},
 			Fixes: []ui.Fix{{Label: "Fix", Text: "leave out --discover"}}}}
@@ -456,10 +460,10 @@ func (a *App) withDiscovered(ctx context.Context, cfg *config.Config, conn *plat
 	f, err := a.discover(ctx, d)
 	if err != nil {
 		_ = conn.Close()
-		return nil, err
+		return nil, nil, err
 	}
 	if len(f.Result.Proposals) == 0 {
-		return conn, nil
+		return conn, f.Catalog, nil
 	}
 	settings := cfg.Engine[d.Engine]
 	if settings == nil {
@@ -471,7 +475,7 @@ func (a *App) withDiscovered(ctx context.Context, cfg *config.Config, conn *plat
 		var m map[string]any
 		if err := pr.YAML().Decode(&m); err != nil {
 			_ = conn.Close()
-			return nil, err
+			return nil, nil, err
 		}
 		list = append(list, m)
 	}
@@ -491,5 +495,6 @@ func (a *App) withDiscovered(ctx context.Context, cfg *config.Config, conn *plat
 		p := ui.Printer{W: a.Err, M: a.mode()}
 		p.Line("Using %s found by discovery, in memory only. %s is unchanged.", count(len(f.Result.Proposals), "measure"), cfg.Path())
 	}
-	return a.connect(ctx, &next)
+	next2, err := a.connect(ctx, &next)
+	return next2, f.Catalog, err
 }

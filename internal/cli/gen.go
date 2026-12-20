@@ -13,16 +13,19 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/countermark-dev/countermark/internal/discover"
 	"github.com/countermark-dev/countermark/internal/gen"
+	"github.com/countermark-dev/countermark/internal/history"
 	"github.com/countermark-dev/countermark/internal/model"
+	"github.com/countermark-dev/countermark/internal/platform"
 	"github.com/countermark-dev/countermark/internal/ui"
 )
 
 func (a *App) genCmd() *cobra.Command {
-	var max, phrasings int
+	var max, phrasings, historyMax int
 	var seed int64
 	var only []string
-	var refresh, useDiscovery bool
+	var refresh, useDiscovery, fromHistory bool
 	cmd := &cobra.Command{
 		Use:   "gen",
 		Short: "Writes tests and gets right answers",
@@ -38,12 +41,28 @@ func (a *App) genCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			var discovered *discover.Catalog
 			if useDiscovery {
-				if conn, err = a.withDiscovered(ctx, cfg, conn); err != nil {
+				if conn, discovered, err = a.withDiscovered(ctx, cfg, conn); err != nil {
 					return err
 				}
 			}
 			defer func() { _ = conn.Close() }()
+			var hist *gen.HistoryInput
+			if fromHistory {
+				if hist, err = historyInput(conn, discovered); err != nil {
+					return err
+				}
+				hist.Max = cfg.Gen.HistoryMax
+				if cmd.Flags().Changed("history-max") {
+					if historyMax < 1 || historyMax > 1000 {
+						return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
+							What:  fmt.Sprintf("--history-max is %d", historyMax),
+							Fixes: []ui.Fix{{Label: "Fix", Text: "use a number from 1 to 1000"}}}}
+					}
+					hist.Max = historyMax
+				}
+			}
 
 			opt := model.GenOptions{Max: cfg.Gen.Max, Phrasings: cfg.Gen.Phrasings, Seed: *cfg.Gen.Seed, Now: conn.Now}
 			if conn.Options != nil {
@@ -83,7 +102,7 @@ func (a *App) genCmd() *cobra.Command {
 			}
 			out, err := gen.Generate(ctx, gen.Input{
 				Sources: sources, Engine: conn.Engine, ComputedBy: conn.ComputedBy, Options: opt, Tolerance: cfg.Tolerance(),
-				Existing: existing, Now: conn.Now, ValueSampler: conn.Sampler,
+				Existing: existing, Now: conn.Now, ValueSampler: conn.Sampler, History: hist,
 			}, steps)
 			if err != nil {
 				if ctx.Err() != nil {
@@ -120,12 +139,16 @@ func (a *App) genCmd() *cobra.Command {
 	f.StringSliceVar(&only, "only", nil, "only these sources: model, examples, file, tables")
 	f.BoolVar(&refresh, "refresh", false, "ignore the existing test file and write it again")
 	f.BoolVar(&useDiscovery, "discover", false, "also use the measures discovery finds in your database, in memory, without writing them to countermark.yaml")
+	f.BoolVar(&fromHistory, "from-history", false, "ask first what your team's queries ask most: filter values, periods and groupings from query history")
+	f.IntVar(&historyMax, "history-max", gen.DefaultHistoryMax, "with --from-history: most questions taken from query history")
 	document(f,
 		flagDoc{Name: "max", When: "fewer tests for a quick, cheaper run; more for a big model", Example: "countermark gen --max 50"},
 		flagDoc{Name: "phrasings", When: "1 for a fast first run; more to check the agent copes with other wording", Example: "countermark gen --phrasings 1"},
 		flagDoc{Name: "seed", When: "you want a different set of questions from the same sources", Example: "countermark gen --seed 42"},
 		flagDoc{Name: "only", When: "one source changed and only its tests need writing again", Example: "countermark gen --only file"},
 		flagDoc{Name: "discover", When: "to try discovered measures before adding them with countermark discover", Example: "countermark gen --discover"},
+		flagDoc{Name: "from-history", When: "to test the questions people actually ask, on a database whose query history your sign-in can read", Example: "countermark gen --from-history"},
+		flagDoc{Name: "history-max", When: "to take more or fewer questions from history; the rest are the usual questions", Example: "countermark gen --from-history --history-max 20"},
 		flagDoc{Name: "refresh", When: "the test file is broken, or you want to start from scratch", Example: "countermark gen --refresh"},
 	)
 	return withExamples(cmd,
@@ -134,6 +157,26 @@ func (a *App) genCmd() *cobra.Command {
 		Example{"Write again only the tests from your test file", "countermark gen --only file"},
 		Example{"Throw the test file away and write it again", "countermark gen --refresh"},
 	)
+}
+
+// historyInput is what gen --from-history reads: the connection's history,
+// or the catalog gen --discover already read, so the database is read once.
+func historyInput(conn *platform.Conn, discovered *discover.Catalog) (*gen.HistoryInput, error) {
+	if conn.History == nil {
+		why := "Query history is read on Postgres, SQL Server, Azure SQL, BigQuery and KQL (Azure Data Explorer and Fabric Eventhouse), and matched to the measures under engine: in countermark.yaml."
+		if conn.Discovery != nil {
+			why = "There are no measures in countermark.yaml to match the history to."
+		}
+		return nil, &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
+			What:  "gen --from-history needs a database Countermark reads directly, with measures",
+			Why:   []string{why},
+			Fixes: []ui.Fix{{Label: "Fix", Text: "find measures first:", Command: "countermark discover"}, {Label: "Or", Text: "leave out --from-history"}}}}
+	}
+	in := &gen.HistoryInput{Source: conn.History.Source, Measures: conn.History.Measures, Note: conn.History.Note}
+	if discovered != nil {
+		in.Source = history.Catalog(discovered)
+	}
+	return in, nil
 }
 
 func displayName(name, label string) string {
@@ -211,7 +254,8 @@ func (a *App) genSummary(out *gen.Output, path string) {
 			File      string        `json:"file"`
 			Failures  []failure     `json:"failures"`
 			Skipped   []gen.Skipped `json:"skipped,omitempty"`
-		}{GenSchema, out.Count(), added, changed, removed, len(out.Failed), out.Conflicts, path, fails, out.Skipped})
+			History   *historyJSON  `json:"from_history,omitempty"`
+		}{GenSchema, out.Count(), added, changed, removed, len(out.Failed), out.Conflicts, path, fails, out.Skipped, historyOf(out)})
 		return
 	}
 	if a.Quiet || !m.Animate {
@@ -224,8 +268,19 @@ func (a *App) genSummary(out *gen.Output, path string) {
 				fmt.Fprintf(a.Err, "warning: %s\n", line)
 			}
 		}
-		ui.Printer{W: a.Out, M: ui.Plain}.Raw("tests=%d added=%d changed=%d removed=%d failed=%d conflicts=%d file=%s",
-			out.Count(), added, changed, removed, len(out.Failed), out.Conflicts, path)
+		line := fmt.Sprintf("tests=%d added=%d changed=%d removed=%d failed=%d conflicts=%d", out.Count(), added, changed, removed, len(out.Failed), out.Conflicts)
+		if out.History != nil {
+			line += fmt.Sprintf(" from_history=%d", out.FromHistory)
+		}
+		ui.Printer{W: a.Out, M: ui.Plain}.Raw("%s file=%s", line, path)
+		if !a.Quiet && out.History != nil {
+			if out.History.Note != "" {
+				fmt.Fprintf(a.Err, "note: %s\n", out.History.Note)
+			}
+			if out.FromHistory == 0 {
+				fmt.Fprintf(a.Err, "warning: %s\n", noHistoryNote(out.History))
+			}
+		}
 		return
 	}
 	p := a.printer()
@@ -233,6 +288,17 @@ func (a *App) genSummary(out *gen.Output, path string) {
 	p.Line("%s Wrote %s tests to %s", m.Ok(), m.Number(fmt.Sprint(out.Count())), m.Blue(path))
 	if added+changed+removed > 0 && len(out.Changes) != out.Count() {
 		p.Line("  %s", m.Grey(fmt.Sprintf("%d new · %d changed · %d removed", added, changed, removed)))
+	}
+	if h := out.History; h != nil {
+		if out.FromHistory > 0 {
+			p.Line("  %s", m.Grey(fmt.Sprintf("%d from query history, %s. No query text was kept.", out.FromHistory,
+				model.HistoryNote(h.Queries))))
+		} else {
+			p.Line("%s %s", m.Warn(), noHistoryNote(h))
+		}
+		if h.Note != "" {
+			p.Line("  %s", m.Grey(h.Note))
+		}
 	}
 	if out.Conflicts > 0 {
 		p.Line("%s %d source %s, kept out of the score. The report shows %s.", m.Warn(), out.Conflicts,
@@ -265,6 +331,43 @@ func skipLines(skips []gen.Skipped) []string {
 		out = append(out, src+": "+gen.SkipSummary(by[src]))
 	}
 	return out
+}
+
+// historyJSON is what gen --json says about query history. It holds counts
+// only, never query text.
+type historyJSON struct {
+	Tests      int            `json:"tests"`
+	Queries    int64          `json:"queries"`
+	Statements int            `json:"statements_read"`
+	Capped     int            `json:"capped"`
+	Dropped    map[string]int `json:"left_out"`
+	Unread     []string       `json:"unread,omitempty"`
+	// Note says what this engine's history can't give, like filter values
+	// on Postgres.
+	Note string `json:"note,omitempty"`
+}
+
+func historyOf(out *gen.Output) *historyJSON {
+	h := out.History
+	if h == nil {
+		return nil
+	}
+	j := &historyJSON{Tests: out.FromHistory, Queries: h.Queries, Statements: h.Statements, Capped: h.Capped, Dropped: h.Dropped, Unread: h.Unread, Note: h.Note}
+	if j.Dropped == nil {
+		j.Dropped = map[string]int{}
+	}
+	return j
+}
+
+// noHistoryNote says why history gave no questions.
+func noHistoryNote(h *gen.HistoryInfo) string {
+	switch {
+	case h.Statements == 0 && len(h.Unread) > 0:
+		return "Query history gave no questions: " + sentence(h.Unread[0])
+	case h.Statements == 0:
+		return "Query history gave no questions: there were no queries in it to read."
+	}
+	return fmt.Sprintf("Query history gave no questions: none of the %d queries read asked about a measure in countermark.yaml in a way Countermark can ask.", h.Statements)
 }
 
 // GenSchema names the layout of gen --json. Fields are only ever added

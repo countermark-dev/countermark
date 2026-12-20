@@ -1,0 +1,59 @@
+# Edge case 54. Docs: https://countermark.sh/docs/edge-cases
+id: 54
+slug: history-periods
+title: Date ranges in history
+description: History filters by a calendar quarter, a month, a fiscal year and a fiscal quarter, written as ranges, with BETWEEN and with YEAR and MONTH, and also by ranges that are none of these.
+trap: A range from the 15th to the 15th, an open range or a year with no data isn't a period anyone can check, and a fiscal quarter read as a calendar one asks about the wrong months.
+must: Turn each range into the year, quarter, month or fiscal period it is, leave out any range that isn't one or has no data for every month, and ask about the latest full year when history kept no dates.
+kind: history
+tables:
+- name: shop.orders
+  columns:
+  - name: id
+    type: int
+  - name: order_date
+    type: date
+  - name: region
+    type: text
+  - name: amount
+    type: decimal
+  generate:
+    count: 731
+    values:
+      id: seq
+      order_date: days 2024-01-01
+      region: cycle North|South|East|West
+      amount: cycle 10|20.5|30|45.25|12
+  pk:
+  - id
+measures:
+- name: revenue
+  expr: SUM(amount)
+  table: shop.orders
+  date_column: order_date
+  fiscal_start_month: 2
+  dimensions: [region]
+history:
+- sql: SELECT SUM(amount) FROM shop.orders WHERE order_date >= '2025-04-01' AND order_date < '2025-07-01'
+  runs: 90
+- sql: SELECT SUM(amount) FROM shop.orders WHERE order_date BETWEEN '2025-03-01' AND '2025-03-31'
+  runs: 80
+- sql: SELECT SUM(amount) FROM shop.orders WHERE order_date >= DATE '2024-02-01' AND order_date < DATE '2025-02-01'
+  runs: 70
+- sql: SELECT SUM(amount) FROM shop.orders WHERE order_date >= '2024-08-01' AND order_date < '2024-11-01'
+  runs: 60
+- sql: SELECT SUM(amount) FROM shop.orders WHERE YEAR(order_date) = 2024 AND MONTH(order_date) = 6
+  runs: 40
+- sql: SELECT SUM(amount) FROM shop.orders WHERE order_date >= '2025-01-15' AND order_date < '2025-02-15'
+  runs: 30
+- sql: SELECT SUM(amount) FROM shop.orders WHERE order_date >= '2025-01-01'
+  runs: 25
+- sql: SELECT SUM(amount) FROM shop.orders WHERE order_date >= '2026-01-01' AND order_date < '2027-01-01'
+  runs: 20
+- sql: SELECT SUM(amount) FROM shop.orders WHERE order_date >= $1 AND order_date < $2
+  runs: 15
+expect:
+  history:
+    questions: 6
+    values: [Q2 2025, March 2025, fiscal 2025, Q3 of fiscal 2025, June 2024]
+    left_out: ["a date range that isn't a year, quarter or month", a period without data for every month]
