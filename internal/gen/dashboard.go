@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/countermark-dev/countermark/internal/model"
 )
@@ -89,14 +90,141 @@ func DashboardTop(n int, things, measure string, filters []DashFilter) string {
 	return fmt.Sprintf("Which %d %s had the highest %s%s?", n, things, Spoken(model.Measure{Name: measure}), dashFilters(filters))
 }
 
-// DashboardThings names the members of a grouping column in the plural:
-// "category" is "categories", "sales_region" is "sales regions".
-func DashboardThings(column string) string {
-	return plural(model.Dimension{Column: spacedWords(column)})
+// DashboardThings names the members of a grouping field in the plural,
+// from its display name or its column: "category" is "categories",
+// "o_orderpriority" is "order priorities".
+func DashboardThings(label string) string {
+	return plural(model.Dimension{Column: HumanLabel(label)})
 }
 
-func spacedWords(s string) string {
-	return strings.Join(strings.Fields(strings.NewReplacer("_", " ", "-", " ").Replace(s)), " ")
+// HumanLabel writes a column name the way people say it. A name with a
+// space in it is a display name someone wrote, and is kept. Otherwise a
+// short table prefix is dropped (o_orderpriority, c_name), the words are
+// split at underscores, dashes and capitals, run-together words are split
+// where every part is a known word (orderpriority is order priority), and
+// a few short forms are spelled out (cust is customer). It is the same for
+// the same name every time.
+func HumanLabel(name string) string {
+	name = strings.TrimSpace(name)
+	if name == "" || strings.ContainsAny(name, " \t") {
+		return name
+	}
+	parts := strings.FieldsFunc(name, func(r rune) bool { return r == '_' || r == '-' || r == '.' })
+	if len(parts) > 1 && len(parts[0]) <= 2 && !keepPrefix[strings.ToLower(parts[0])] && isLetters(parts[0]) {
+		parts = parts[1:]
+	}
+	var words []string
+	for _, p := range parts {
+		for _, w := range camelWords(p) {
+			lw := strings.ToLower(w)
+			if isAcronym(w) && !knownWords[lw] {
+				words = append(words, w)
+				continue
+			}
+			for _, x := range splitKnown(lw) {
+				if long, ok := shortForms[x]; ok {
+					x = long
+				}
+				words = append(words, x)
+			}
+		}
+	}
+	if len(words) == 0 {
+		return name
+	}
+	return strings.Join(words, " ")
+}
+
+// keepPrefix are short first words that are words, not table prefixes.
+var keepPrefix = map[string]bool{"is": true, "id": true, "no": true, "to": true, "at": true, "on": true, "in": true,
+	"by": true, "of": true, "up": true, "fy": true, "us": true, "uk": true, "eu": true, "tv": true, "pc": true}
+
+// shortForms are spelled out in questions.
+var shortForms = map[string]string{"cust": "customer", "qty": "quantity", "amt": "amount", "avg": "average",
+	"num": "number", "desc": "description", "addr": "address", "dept": "department", "acct": "account",
+	"acctbal": "account balance", "mfgr": "manufacturer", "supp": "supplier", "nbr": "number", "pct": "percent"}
+
+// knownWords are the words a run-together column name is split into. Only
+// names that split wholly into these are split.
+var knownWords = func() map[string]bool {
+	m := map[string]bool{}
+	for _, w := range strings.Fields(`account address amount avail available average balance brand category channel city
+		clerk code comment commit container cost count country created customer cust date day delivery department
+		description discount distance dropoff end extended fare first flag id item key last line market method mode
+		month name nation number order part payment phone pickup price priority product profit qty quantity quarter
+		rate receipt region retail return revenue sales segment ship size source start state status store supplier
+		supply supp tax time total trip type unit updated user value week year zip`) {
+		m[w] = true
+	}
+	return m
+}()
+
+func isLetters(s string) bool {
+	for _, r := range s {
+		if !unicode.IsLetter(r) {
+			return false
+		}
+	}
+	return s != ""
+}
+
+// camelWords splits orderPriority into order and Priority, and keeps
+// runs of capitals together: customerID is customer and ID.
+func camelWords(s string) []string {
+	r := []rune(s)
+	var out []string
+	start := 0
+	for i := 1; i < len(r); i++ {
+		lowerToUpper := unicode.IsLower(r[i-1]) && unicode.IsUpper(r[i])
+		acronymEnd := i+1 < len(r) && unicode.IsUpper(r[i-1]) && unicode.IsUpper(r[i]) && unicode.IsLower(r[i+1])
+		if lowerToUpper || acronymEnd {
+			out = append(out, string(r[start:i]))
+			start = i
+		}
+	}
+	return append(out, string(r[start:]))
+}
+
+// splitKnown splits a run-together lower-case word into known words, in
+// the fewest parts, or returns it whole when it doesn't split wholly.
+func splitKnown(w string) []string {
+	if knownWords[w] || !isLetters(w) || len(w) > 40 {
+		return []string{w}
+	}
+	n := len(w)
+	// best[i] is the fewest words for w[i:]; next[i] where the first ends.
+	best, next := make([]int, n+1), make([]int, n+1)
+	for i := n - 1; i >= 0; i-- {
+		best[i] = -1
+		for j := n; j >= i+2; j-- { // longer first word wins a tie
+			if knownWords[w[i:j]] && best[j] >= 0 && (best[i] < 0 || best[j]+1 < best[i]) {
+				best[i], next[i] = best[j]+1, j
+			}
+		}
+	}
+	if best[0] < 2 {
+		return []string{w}
+	}
+	var out []string
+	for i := 0; i < n; i = next[i] {
+		out = append(out, w[i:next[i]])
+	}
+	return out
+}
+
+// isCode reports whether a filter value is a short code, like F or P1, that
+// reads as nothing on its own: the question names its field instead.
+func isCode(v string) bool {
+	v = strings.TrimSpace(v)
+	if v == "" || len([]rune(v)) > 3 || strings.ContainsAny(v, " \t") {
+		return false
+	}
+	for _, r := range v {
+		if unicode.IsLower(r) {
+			return false
+		}
+	}
+	return true
 }
 
 // dashFilters words filters, with a space in front: " in West in 2025".
@@ -109,12 +237,15 @@ func dashFilters(filters []DashFilter) string {
 		if len(x.Values) == 0 {
 			continue
 		}
-		col := spacedWords(x.Column)
+		col := HumanLabel(x.Column)
 		d := model.Dimension{Column: col, Noun: strings.ToLower(col)}
 		b.WriteString(" ")
 		switch {
 		case isDateWord(col):
 			b.WriteString("in " + strings.Join(x.Values, " or "))
+		case !isPlace(d) && allCodes(x.Values):
+			// "with order status F": a code alone says nothing.
+			b.WriteString("with " + Spoken(model.Measure{Name: col}) + " " + strings.Join(x.Values, " or "))
 		case len(x.Values) == 1:
 			b.WriteString(filterFor(d, x.Values[0]))
 		default:
@@ -122,6 +253,15 @@ func dashFilters(filters []DashFilter) string {
 		}
 	}
 	return b.String()
+}
+
+func allCodes(vs []string) bool {
+	for _, v := range vs {
+		if !isCode(v) {
+			return false
+		}
+	}
+	return len(vs) > 0
 }
 
 func isDateWord(col string) bool {

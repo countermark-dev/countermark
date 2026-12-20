@@ -209,7 +209,7 @@ func TestDashboardLive(t *testing.T) {
 	out := genTests(t, conn, srcs, 200)
 	t.Logf("%d tests; %s", len(out.Tests), gen.SkipSummary(out.Skipped))
 	for _, tt := range out.Tests {
-		t.Logf("%s | %s | %v %v", tt.Evidence, tt.Question, tt.Expected.Num, tt.Expected.List)
+		t.Logf("%s | %s | %s (%s)", tt.Evidence, tt.Question, answerText(tt.Expected), tt.Unit)
 	}
 	if len(out.Tests) == 0 {
 		t.Fatal("no tests from the dashboard")

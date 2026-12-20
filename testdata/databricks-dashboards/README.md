@@ -22,6 +22,11 @@ The service principal signs in with OAuth machine-to-machine: its client ID
 and secret, exchanged for a token at the workspace's `/oidc/v1/token`. It
 needs:
 
+- The **Workspace access** entitlement (`workspace-access`). Without it,
+  reading a dashboard returns 403 even with Can View; Databricks SQL
+  access (`databricks-sql-access`) alone isn't enough. A workspace admin
+  turns it on under Settings, Identity and access, Service principals, the
+  service principal, Configurations.
 - Can View on the dashboard (`CAN_READ` in the API). `create-sample.sh`
   gives it this on the sample.
 - Can Use on the SQL warehouse.
@@ -42,16 +47,18 @@ needs:
 
 `sample.lvdash.json` is the sample's definition. `create-sample.sh` sends it
 to `POST /api/2.0/lakeview/dashboards` as "Countermark sample" in your home
-folder. It has two pages:
+folder. Your home folder only exists once you have opened the workspace in
+a browser; until then the script uses `/Shared`. Set `CM_DASHBOARD_PARENT`
+to put it somewhere else. It has two pages:
 
 | Page | Widget | What Countermark does |
 | --- | --- | --- |
 | Overview | Total order value (counter) | Asks the total order price |
 | Overview | Number of orders (counter) | Asks the number of orders |
 | Overview | Customers (counter) | Asks the number of distinct customers |
-| Overview | Order value by priority (bar) | Asks the top 3 priorities by order value |
-| Overview | Order value by month (line) | Asks the top 3 months by order value |
-| Finished orders | Finished orders (counter, under a status filter saved at `F`) | Asks the number of orders with status F |
+| Overview | Order value by priority (bar) | Asks the top 3 priorities by total price |
+| Overview | Order value by month (line) | Asks the top 3 months by total price |
+| Finished orders | Finished orders (counter, under a status filter saved at `F`) | Asks the number of orders with order status F |
 | Finished orders | Value at the chosen priority (counter) | Skipped: parameter with no saved value |
 | Finished orders | Text box | Skipped: no number to ask about |
 
@@ -71,7 +78,8 @@ in `internal/databricks` checks the same plan in CI, with no workspace.
    sh testdata/databricks-dashboards/create-sample.sh
    ```
 
-   It prints the dashboard ID last. The Entra token stays in a shell
+   It prints the dashboard ID last, and stops with an error if the
+   dashboard wasn't created. The Entra token stays in a shell
    variable and goes to curl on stdin. It is never printed or written to a
    file. Set `PY` if your Python isn't `python3` or `python`.
 3. Set the repository variables and the one secret. These are names only.

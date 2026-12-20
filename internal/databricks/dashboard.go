@@ -302,8 +302,13 @@ func (p *planner) addFilter(page string, w lvWidget) {
 			fs.err = skip(SkipCustom, "the filter %q: %v", widgetTitle(w), err)
 			continue
 		}
-		label := enc.DisplayName
-		if label == "" || label == enc.FieldName {
+		// The filter's own name for the field, else the filter's title,
+		// else the column.
+		label := strings.TrimSpace(enc.DisplayName)
+		if label == "" || label == enc.FieldName || label == col {
+			label = strings.TrimSpace(w.Spec.Frame.Title)
+		}
+		if label == "" {
 			label = col
 		}
 		fs.where = append(fs.where, cond)
@@ -708,7 +713,7 @@ func (a agg) count() bool { return a.fn == "COUNT" }
 
 // spoken names the number when the dashboard gives it no name.
 func (a agg) spoken(datasetLabel string) string {
-	col := strings.ReplaceAll(a.col, "_", " ")
+	col := gen.HumanLabel(a.col)
 	switch {
 	case a.col == "":
 		return "number of " + datasetLabel
@@ -716,8 +721,12 @@ func (a agg) spoken(datasetLabel string) string {
 		return "number of different " + col + " values"
 	case a.fn == "COUNT":
 		return "number of " + col + " values"
+	case a.fn == "SUM" && strings.HasPrefix(col, "total "):
+		return col // o_totalprice is "total price", not "total total price"
 	case a.fn == "SUM":
 		return "total " + col
+	case a.fn == "AVG" && strings.HasPrefix(col, "average "):
+		return col
 	case a.fn == "AVG":
 		return "average " + col
 	case a.fn == "MIN":
@@ -733,7 +742,9 @@ type group struct {
 	things string // the members in the plural: "regions", "months"
 }
 
-func parseGroup(expr string, ds *dataset) (group, error) {
+// label is the field's display name on the widget, if it has one; it
+// names the members in the question.
+func parseGroup(expr, label string, ds *dataset) (group, error) {
 	if col, ok := bareColumn(expr); ok {
 		c, ok := ds.column(col)
 		if !ok {
@@ -745,7 +756,10 @@ func parseGroup(expr string, ds *dataset) (group, error) {
 		case "TIMESTAMP", "TIMESTAMP_NTZ":
 			return group{}, skip(SkipCustom, "the chart groups by the time %s, not a day, month or year", c.Name)
 		}
-		return group{col: c.Name, name: "CAST(" + dbsql.Ident(c.Name) + " AS STRING)", things: gen.DashboardThings(c.Name)}, nil
+		if label == "" {
+			label = c.Name
+		}
+		return group{col: c.Name, name: "CAST(" + dbsql.Ident(c.Name) + " AS STRING)", things: gen.DashboardThings(label)}, nil
 	}
 	if m := reTrunc.FindStringSubmatch(expr); m != nil {
 		col := strings.ReplaceAll(m[2], "``", "`")
@@ -946,7 +960,7 @@ func (p *planner) widget(pg lvPage, w lvWidget, title string) ([]DashQuestion, e
 		if !ok {
 			return nil, skip(SkipUnknown, "the field %s isn't in the widget's query", cat.FieldName)
 		}
-		g, err := parseGroup(ce, ds)
+		g, err := parseGroup(ce, displayName(cat), ds)
 		if err != nil {
 			return nil, err
 		}
@@ -985,7 +999,7 @@ func (p *planner) widget(pg lvPage, w lvWidget, title string) ([]DashQuestion, e
 				nums = append(nums, n)
 				continue
 			}
-			g, err := parseGroup(e, ds)
+			g, err := parseGroup(e, displayName(c), ds)
 			if err != nil {
 				return nil, err
 			}
@@ -1011,6 +1025,15 @@ func (p *planner) widget(pg lvPage, w lvWidget, title string) ([]DashQuestion, e
 		}
 	}
 	return out, nil
+}
+
+// displayName is a field's name on the widget, when someone gave it one.
+func displayName(e *lvEncoding) string {
+	dn := strings.TrimSpace(e.DisplayName)
+	if dn == e.FieldName {
+		return ""
+	}
+	return dn
 }
 
 func whereSQL(w []string) string {

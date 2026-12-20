@@ -8,6 +8,7 @@
 # Entra token is kept in a shell variable, sent to curl on stdin, and never
 # printed or written to a file.
 set -eu
+if (set -o pipefail) 2>/dev/null; then set -o pipefail; fi
 
 id=${1:-${CM_DASHBOARD_ID:-}}
 [ -n "$id" ] || { echo "usage: sh delete-sample.sh <dashboard ID>" >&2; exit 2; }
