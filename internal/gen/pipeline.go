@@ -52,6 +52,8 @@ type Output struct {
 	Values     []string // a few sampled values, for the progress line
 	PerSource  map[string]int
 	Phrasings  int
+	// Skipped counts what sources read but couldn't make tests from, by reason.
+	Skipped []Skipped
 }
 
 // Count is the number of tests that will be asked: everything except conflicts.
@@ -142,6 +144,9 @@ func Generate(ctx context.Context, in Input, steps Steps) (*Output, error) {
 			}
 		}
 		all = append(all, tests...)
+		if sk, ok := s.(Skipper); ok {
+			out.Skipped = append(out.Skipped, sk.Skips()...)
+		}
 	}
 	steps.Done(StepWrite, fmt.Sprintf("%d questions, %d ways each", len(all), max(1, in.Options.Phrasings)))
 

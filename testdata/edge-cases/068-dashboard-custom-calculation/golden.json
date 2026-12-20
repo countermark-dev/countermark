@@ -1,0 +1,28 @@
+{
+  "widgets": 3,
+  "questions": [
+    {
+      "question": "What was the total amount?",
+      "unit": "number",
+      "sql": "SELECT SUM(`amount`) AS v\nFROM (\nSELECT region, amount\nFROM main.sales.orders\n) AS d",
+      "evidence": "Dashboard \"A dashboard field with its own calculation\", page \"Overview\", widget \"Total amount\""
+    }
+  ],
+  "skipped": [
+    {
+      "page": "Overview",
+      "widget": "Average order",
+      "reason": "calculation or filter that can't be reproduced exactly",
+      "detail": "the field is SUM(`amount`) / COUNT(`*`)"
+    },
+    {
+      "page": "Overview",
+      "widget": "Total discount",
+      "reason": "field the dataset doesn't have",
+      "detail": "discount isn't a column of \"Orders\""
+    }
+  ],
+  "probes": [
+    "SELECT *\nFROM (\nSELECT region, amount\nFROM main.sales.orders\n) AS d\nLIMIT 0"
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "widgets": 2,
+  "questions": [
+    {
+      "question": "What was the yearly amount in 2025?",
+      "unit": "number",
+      "sql": "SELECT SUM(`amount`) AS v\nFROM (\nSELECT region, amount\nFROM main.sales.orders\nWHERE YEAR(order_date) = 2025\n) AS d",
+      "evidence": "Dashboard \"A dashboard parameter with no saved value\", page \"Overview\", widget \"Yearly amount\""
+    }
+  ],
+  "skipped": [
+    {
+      "page": "Overview",
+      "widget": "Amount in the region",
+      "reason": "parameter with no saved value",
+      "detail": "the parameter region in the dataset \"Orders in a region\" has no saved value"
+    }
+  ],
+  "probes": [
+    "SELECT *\nFROM (\nSELECT region, amount\nFROM main.sales.orders\nWHERE YEAR(order_date) = 2025\n) AS d\nLIMIT 0"
+  ]
+}

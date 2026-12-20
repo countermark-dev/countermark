@@ -33,8 +33,9 @@ type Case struct {
 	Description string `yaml:"description" json:"description"`
 	Trap        string `yaml:"trap" json:"trap"`
 	Must        string `yaml:"must" json:"must"`
-	// Kind is "discovery" (a fixture database), "answer" (agent replies)
-	// or "period" (which periods questions ask about).
+	// Kind is "discovery" (a fixture database), "answer" (agent replies),
+	// "period" (which periods questions ask about) or "dashboard" (an AI/BI
+	// dashboard's widgets made into questions).
 	Kind string `yaml:"kind" json:"kind"`
 	// Dialect is "kql" for a KQL database: views are materialized views,
 	// routines stored functions and history .show queries, all written in
@@ -51,6 +52,8 @@ type Case struct {
 	Expect  Expect   `yaml:"expect" json:"-"`
 	Answers []Answer `yaml:"answers" json:"-"`
 	Period  *Period  `yaml:"period" json:"-"`
+	// Dashboard is a dashboard case's definition and what must come of it.
+	Dashboard *Dashboard `yaml:"dashboard" json:"-"`
 	// Dir is the case's folder.
 	Dir string `yaml:"-" json:"dir"`
 	// Test is the test that runs it.
@@ -170,6 +173,20 @@ type Period struct {
 	Check string `yaml:"check"`
 }
 
+// Dashboard is a serialized AI/BI dashboard, written as YAML, the columns
+// its datasets return, and what must come of it: the questions it must
+// give and how many widgets must be skipped for each reason.
+type Dashboard struct {
+	Definition map[string]any `yaml:"definition"`
+	// Columns every dataset returns. A dataset whose SQL names a table
+	// called missing fails on the warehouse.
+	Columns   []ColumnDef    `yaml:"columns"`
+	Questions []string       `yaml:"questions"`
+	Skipped   map[string]int `yaml:"skipped"`
+	// NotSent lists text no query sent to the warehouse may hold.
+	NotSent []string `yaml:"not_sent"`
+}
+
 // Answer is an agent reply and what scoring must make of it.
 type Answer struct {
 	Question string  `yaml:"question"`
@@ -227,8 +244,12 @@ func Load(dir string) ([]*Case, error) {
 		}
 		switch c.Kind {
 		case "discovery", "answer", "period":
+		case "dashboard":
+			if c.Dashboard == nil || c.Dashboard.Definition == nil {
+				return nil, fmt.Errorf("%s: a dashboard case with no dashboard definition", e.Name())
+			}
 		default:
-			return nil, fmt.Errorf("%s: kind is %q, not discovery or answer", e.Name(), c.Kind)
+			return nil, fmt.Errorf("%s: kind is %q, not discovery, answer, period or dashboard", e.Name(), c.Kind)
 		}
 		if c.Dialect != "" && (c.Dialect != "kql" || c.Kind != "discovery") {
 			return nil, fmt.Errorf("%s: dialect is %q; only a discovery case may have one, and it must be kql", e.Name(), c.Dialect)

@@ -111,6 +111,8 @@ func Describe(source string) string {
 		return filepath.Base(name)
 	case "table":
 		return name + " table"
+	case "dashboard":
+		return name + " dashboard"
 	case "", "manual":
 		return "Written by hand"
 	}

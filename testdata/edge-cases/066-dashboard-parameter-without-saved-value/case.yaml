@@ -1,0 +1,93 @@
+# Edge case 66. Docs: https://countermark.sh/docs/edge-cases
+id: 66
+slug: dashboard-parameter-without-saved-value
+title: A dashboard parameter with no saved value
+description: Two datasets take a parameter. One parameter is saved at 2025; the other, a region, has no saved value, so each viewer picks one.
+trap: With no saved value there is no single right answer, and guessing a value would test a question nobody asked. A saved value left out of the question would make it ask about every year.
+must: Put the saved value in the SQL as a checked literal and name it in the question. Skip the widget whose parameter has no saved value, and count it.
+kind: dashboard
+dashboard:
+  columns:
+  - name: region
+    type: text
+  - name: amount
+    type: decimal
+  questions:
+  - What was the yearly amount in 2025?
+  skipped:
+    parameter with no saved value: 1
+  not_sent:
+  - ":year"
+  - ":region"
+  definition:
+    datasets:
+    - name: ds_year
+      displayName: Orders in a year
+      queryLines:
+      - "SELECT region, amount\n"
+      - "FROM main.sales.orders\n"
+      - "WHERE YEAR(order_date) = :year"
+      parameters:
+      - displayName: year
+        keyword: year
+        dataType: INTEGER
+        defaultSelection:
+          values:
+            dataType: INTEGER
+            values:
+            - value: "2025"
+    - name: ds_region
+      displayName: Orders in a region
+      queryLines:
+      - "SELECT region, amount\n"
+      - "FROM main.sales.orders\n"
+      - "WHERE region = :region"
+      parameters:
+      - displayName: region
+        keyword: region
+        dataType: STRING
+    pages:
+    - name: p1
+      displayName: Overview
+      pageType: PAGE_TYPE_CANVAS
+      layout:
+      - widget:
+          name: c_year
+          queries:
+          - name: main_query
+            query:
+              datasetName: ds_year
+              fields:
+              - name: sum(amount)
+                expression: SUM(`amount`)
+              disaggregated: false
+          spec:
+            version: 2
+            widgetType: counter
+            encodings:
+              value:
+                fieldName: sum(amount)
+            frame:
+              title: Yearly amount
+              showTitle: true
+        position: {x: 0, y: 0, width: 2, height: 3}
+      - widget:
+          name: c_region
+          queries:
+          - name: main_query
+            query:
+              datasetName: ds_region
+              fields:
+              - name: sum(amount)
+                expression: SUM(`amount`)
+              disaggregated: false
+          spec:
+            version: 2
+            widgetType: counter
+            encodings:
+              value:
+                fieldName: sum(amount)
+            frame:
+              title: Amount in the region
+              showTitle: true
+        position: {x: 2, y: 0, width: 2, height: 3}

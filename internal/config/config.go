@@ -97,7 +97,7 @@ func (s *Source) UnmarshalYAML(n *yaml.Node) error {
 		if err := n.Decode(&m); err != nil {
 			return err
 		}
-		for _, k := range []string{"file", "model", "examples", "tables", "metric_view", "semantic_view", "verified_queries", "space"} {
+		for _, k := range []string{"file", "model", "examples", "tables", "metric_view", "semantic_view", "verified_queries", "space", "dashboard"} {
 			if v, ok := m[k]; ok {
 				s.Kind, s.Value = k, v
 				delete(m, k)

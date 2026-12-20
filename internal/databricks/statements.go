@@ -86,6 +86,34 @@ const MaxRows = 10000
 // waits up to 30 seconds in the first call, then polls every 1 to 5
 // seconds. If ctx ends first, the statement is cancelled.
 func (c *Client) Execute(ctx context.Context, warehouse, statement string, params ...Param) (*model.ResultTable, error) {
+	r, err := c.statement(ctx, warehouse, statement, params)
+	if err != nil {
+		return nil, err
+	}
+	return c.Table(ctx, r)
+}
+
+// Columns runs a statement and returns the names and types of the columns
+// it gives, without reading its rows.
+func (c *Client) Columns(ctx context.Context, warehouse, statement string) ([]DashColumn, error) {
+	r, err := c.statement(ctx, warehouse, statement, nil)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := c.Table(ctx, &StatementResponse{StatementID: r.StatementID, Status: r.Status}); err != nil {
+		return nil, err
+	}
+	var out []DashColumn
+	if r.Manifest != nil {
+		for _, col := range r.Manifest.Schema.Columns {
+			out = append(out, DashColumn{Name: col.Name, Type: col.TypeName})
+		}
+	}
+	return out, nil
+}
+
+// statement runs a statement after readonly.Check and waits for it to end.
+func (c *Client) statement(ctx context.Context, warehouse, statement string, params []Param) (*StatementResponse, error) {
 	if err := readonly.Check(statement); err != nil {
 		return nil, err
 	}
@@ -121,7 +149,7 @@ func (c *Client) Execute(ctx context.Context, warehouse, statement string, param
 			return nil, err
 		}
 	}
-	return c.Table(ctx, &r)
+	return &r, nil
 }
 
 func (c *Client) cancel(id string) {

@@ -352,13 +352,13 @@ func parseSourceFlag(s string) (config.Source, error) {
 			return config.Source{}, errors.New("--source file needs a path: --source file=tests/questions.xlsx")
 		}
 		return config.Source{Kind: "file", Value: v}, nil
-	case "model", "examples", "tables", "metric_view", "semantic_view", "space":
+	case "model", "examples", "tables", "metric_view", "semantic_view", "space", "dashboard":
 		if v == "" {
 			return config.Source{Kind: k, Value: true}, nil
 		}
 		return config.Source{Kind: k, Value: v}, nil
 	}
-	return config.Source{}, fmt.Errorf("--source %q isn't known. Use auto, model, examples, tables or file=PATH", s)
+	return config.Source{}, fmt.Errorf("--source %q isn't known. Use auto, model, examples, tables, dashboard=ID or file=PATH", s)
 }
 
 // afterInit tries the connection and shows what it found.
@@ -523,6 +523,10 @@ func (a *App) afterInit(cmd *cobra.Command, cfg *config.Config, path string, int
 				detail = fmt.Sprintf("%d queries", len(cat.Examples))
 			case kind == "table":
 				detail = "table mode (not scored)"
+			case kind == "dashboard":
+				if sm, ok := s.(interface{ Summary() string }); ok {
+					detail = sm.Summary()
+				}
 			case len(cat.Measures) > 0:
 				detail = fmt.Sprintf("%d measures", len(cat.Measures))
 			}

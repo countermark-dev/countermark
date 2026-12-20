@@ -1,0 +1,21 @@
+{
+  "widgets": 2,
+  "questions": [
+    {
+      "question": "What was the total amount in West in 2025?",
+      "unit": "currency",
+      "sql": "SELECT SUM(`amount`) AS v\nFROM (\nSELECT order_year, region, category, amount\nFROM main.sales.orders\n) AS d\nWHERE `order_year` = 2025\n  AND `region` = 'West'",
+      "evidence": "Dashboard \"A counter under a saved filter\", page \"Overview\", widget \"Total amount\""
+    },
+    {
+      "question": "Which 3 categories had the highest total amount in West in 2025?",
+      "unit": "list",
+      "sql": "SELECT CAST(`category` AS STRING) AS name, SUM(`amount`) AS v\nFROM (\nSELECT order_year, region, category, amount\nFROM main.sales.orders\n) AS d\nWHERE CAST(`category` AS STRING) IS NOT NULL\n  AND `order_year` = 2025\n  AND `region` = 'West'\nGROUP BY 1\nORDER BY v DESC, name\nLIMIT 3",
+      "evidence": "Dashboard \"A counter under a saved filter\", page \"Overview\", widget \"Amount by category\""
+    }
+  ],
+  "skipped": null,
+  "probes": [
+    "SELECT *\nFROM (\nSELECT order_year, region, category, amount\nFROM main.sales.orders\n) AS d\nLIMIT 0"
+  ]
+}

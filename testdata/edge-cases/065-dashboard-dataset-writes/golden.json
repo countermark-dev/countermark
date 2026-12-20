@@ -1,0 +1,22 @@
+{
+  "widgets": 2,
+  "questions": [
+    {
+      "question": "What was the total amount?",
+      "unit": "number",
+      "sql": "SELECT SUM(`amount`) AS v\nFROM (\nSELECT region, amount\nFROM main.sales.orders\n) AS d",
+      "evidence": "Dashboard \"A dashboard dataset that writes\", page \"Overview\", widget \"Total amount\""
+    }
+  ],
+  "skipped": [
+    {
+      "page": "Overview",
+      "widget": "Cleaned amount",
+      "reason": "SQL fails the read-only check",
+      "detail": "the dataset \"Cleanup\": refused to send a query that might not only read: it has more than one statement"
+    }
+  ],
+  "probes": [
+    "SELECT *\nFROM (\nSELECT region, amount\nFROM main.sales.orders\n) AS d\nLIMIT 0"
+  ]
+}

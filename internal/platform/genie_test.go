@@ -301,7 +301,7 @@ func TestGenieDebugLogRedacted(t *testing.T) {
 }
 
 func TestGenieLive(t *testing.T) {
-	if os.Getenv("CM_LIVE_DATABRICKS") != "1" {
+	if os.Getenv("CM_LIVE_DATABRICKS") != "1" || os.Getenv("CM_GENIE_SPACE") == "" {
 		t.Skip("set CM_LIVE_DATABRICKS=1, DATABRICKS_HOST, CM_GENIE_SPACE and DATABRICKS_TOKEN (or DATABRICKS_CLIENT_ID and DATABRICKS_CLIENT_SECRET)")
 	}
 	cfg, err := config.Parse([]byte("version: 1\nagent:\n  kind: genie\n  name: " + os.Getenv("CM_GENIE_SPACE") + "\nauth:\n  method: env\n"))

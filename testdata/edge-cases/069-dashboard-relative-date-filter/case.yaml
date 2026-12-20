@@ -1,0 +1,104 @@
+# Edge case 69. Docs: https://countermark.sh/docs/edge-cases
+id: 69
+slug: dashboard-relative-date-filter
+title: A dashboard filter saved relative to today
+description: A date range filter is saved as the last 12 months, from now-12M/M to now/M. A counter on another page has no date filter.
+trap: The range moves every day, so the number on screen today isn't tomorrow's, and the question can't name a fixed period.
+must: Skip every widget the moving filter touches and count it. Keep widgets on pages the filter doesn't reach.
+kind: dashboard
+dashboard:
+  columns:
+  - name: order_date
+    type: date
+  - name: amount
+    type: decimal
+  questions:
+  - What was the total amount?
+  skipped:
+    calculation or filter that can't be reproduced exactly: 1
+  definition:
+    datasets:
+    - name: ds_orders
+      displayName: Orders
+      queryLines:
+      - "SELECT order_date, amount\n"
+      - FROM main.sales.orders
+    pages:
+    - name: p1
+      displayName: Last year
+      pageType: PAGE_TYPE_CANVAS
+      layout:
+      - widget:
+          name: f_dates
+          queries:
+          - name: datasets/ds_orders_order_date
+            query:
+              datasetName: ds_orders
+              fields:
+              - name: order_date
+                expression: "`order_date`"
+              disaggregated: false
+          spec:
+            version: 2
+            widgetType: filter-date-range-picker
+            encodings:
+              fields:
+              - fieldName: order_date
+                displayName: order_date
+                queryName: datasets/ds_orders_order_date
+            selection:
+              defaultSelection:
+                range:
+                  dataType: DATE
+                  min:
+                    value: now-12M/M
+                  max:
+                    value: now/M
+            frame:
+              title: Dates
+              showTitle: true
+        position: {x: 0, y: 0, width: 6, height: 1}
+      - widget:
+          name: c_last_year
+          queries:
+          - name: main_query
+            query:
+              datasetName: ds_orders
+              fields:
+              - name: sum(amount)
+                expression: SUM(`amount`)
+              disaggregated: false
+          spec:
+            version: 2
+            widgetType: counter
+            encodings:
+              value:
+                fieldName: sum(amount)
+            frame:
+              title: Amount in the last 12 months
+              showTitle: true
+        position: {x: 0, y: 1, width: 2, height: 3}
+    - name: p2
+      displayName: All time
+      pageType: PAGE_TYPE_CANVAS
+      layout:
+      - widget:
+          name: c_all
+          queries:
+          - name: main_query
+            query:
+              datasetName: ds_orders
+              fields:
+              - name: sum(amount)
+                expression: SUM(`amount`)
+              disaggregated: false
+          spec:
+            version: 2
+            widgetType: counter
+            encodings:
+              value:
+                fieldName: sum(amount)
+            frame:
+              title: Total amount
+              showTitle: true
+        position: {x: 0, y: 0, width: 2, height: 3}

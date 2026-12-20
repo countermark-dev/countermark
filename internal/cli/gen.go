@@ -149,7 +149,7 @@ func pickSources(all []model.TruthSource, only []string) ([]model.TruthSource, e
 		return all, nil
 	}
 	alias := map[string]string{"model": "semantic-model", "examples": "example-queries", "file": "file", "tables": "table",
-		"metric_view": "metric-view", "semantic_view": "semantic-view", "verified": "verified-queries"}
+		"metric_view": "metric-view", "semantic_view": "semantic-view", "verified": "verified-queries", "dashboards": "dashboard"}
 	want := map[string]bool{}
 	for _, o := range only {
 		k := strings.ToLower(strings.TrimSpace(o))
@@ -201,16 +201,17 @@ func (a *App) genSummary(out *gen.Output, path string) {
 			fails = append(fails, failure{ID: f.Test.ID, Question: f.Test.Question, Error: f.Err.Error()})
 		}
 		_ = json.NewEncoder(a.Out).Encode(struct {
-			Schema    string    `json:"schema"`
-			Tests     int       `json:"tests"`
-			Added     int       `json:"added"`
-			Changed   int       `json:"changed"`
-			Removed   int       `json:"removed"`
-			Failed    int       `json:"failed"`
-			Conflicts int       `json:"conflicts"`
-			File      string    `json:"file"`
-			Failures  []failure `json:"failures"`
-		}{GenSchema, out.Count(), added, changed, removed, len(out.Failed), out.Conflicts, path, fails})
+			Schema    string        `json:"schema"`
+			Tests     int           `json:"tests"`
+			Added     int           `json:"added"`
+			Changed   int           `json:"changed"`
+			Removed   int           `json:"removed"`
+			Failed    int           `json:"failed"`
+			Conflicts int           `json:"conflicts"`
+			File      string        `json:"file"`
+			Failures  []failure     `json:"failures"`
+			Skipped   []gen.Skipped `json:"skipped,omitempty"`
+		}{GenSchema, out.Count(), added, changed, removed, len(out.Failed), out.Conflicts, path, fails, out.Skipped})
 		return
 	}
 	if a.Quiet || !m.Animate {
@@ -218,6 +219,9 @@ func (a *App) genSummary(out *gen.Output, path string) {
 			// Results go to stdout; why some were left out goes to stderr.
 			for _, f := range out.Failed {
 				fmt.Fprintf(a.Err, "warning: no right answer, left out: %s (%v)\n", f.Test.Question, f.Err)
+			}
+			for _, line := range skipLines(out.Skipped) {
+				fmt.Fprintf(a.Err, "warning: %s\n", line)
 			}
 		}
 		ui.Printer{W: a.Out, M: ui.Plain}.Raw("tests=%d added=%d changed=%d removed=%d failed=%d conflicts=%d file=%s",
@@ -238,8 +242,29 @@ func (a *App) genSummary(out *gen.Output, path string) {
 		p.Line("%s %d %s couldn't get a right answer and %s left out. First: %s", m.Warn(), n,
 			pluralWord(n, "question", "questions"), pluralWord(n, "was", "were"), out.Failed[0].Err)
 	}
+	for _, line := range skipLines(out.Skipped) {
+		p.Line("%s %s", m.Warn(), line)
+	}
 	p.Line("%s Next: %s", m.Arrow(), m.Bold("countermark run"))
 	p.Blank()
+}
+
+// skipLines says, per source, what was read but gave no tests, and why:
+// "dashboard:Sales overview: 3 widgets skipped: no number to ask about (2), ...".
+func skipLines(skips []gen.Skipped) []string {
+	var order []string
+	by := map[string][]gen.Skipped{}
+	for _, s := range skips {
+		if _, ok := by[s.Source]; !ok {
+			order = append(order, s.Source)
+		}
+		by[s.Source] = append(by[s.Source], s)
+	}
+	var out []string
+	for _, src := range order {
+		out = append(out, src+": "+gen.SkipSummary(by[src]))
+	}
+	return out
 }
 
 // GenSchema names the layout of gen --json. Fields are only ever added
