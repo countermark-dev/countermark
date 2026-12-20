@@ -21,7 +21,8 @@ set -euo pipefail
 [ -f out/created.env ] || { echo "No out/created.env: run create-sample.sh <workspace-id> first."; exit 1; }
 # shellcheck disable=SC1091
 . out/created.env
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# pwd -W gives a Windows path under Git Bash, which a Windows countermark.exe can open.
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && (pwd -W 2>/dev/null || pwd))"
 ROOT="$(cd "$HERE/../.." && pwd)"
 export COUNTERMARK_INTERNAL=1 DO_NOT_TRACK=1
 OUT="$(pwd)/out"
