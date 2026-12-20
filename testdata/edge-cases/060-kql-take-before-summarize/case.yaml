@@ -1,0 +1,48 @@
+# Edge case 60. Docs: https://countermark.sh/docs/edge-cases
+id: 60
+slug: kql-take-before-summarize
+title: A sample taken before adding up
+description: A query takes 100 rows and then sums them, a quick look someone ran many times.
+trap: "take keeps any 100 rows, so its sum isn't a total of anything."
+must: Skip a query that takes rows or computes columns before it adds up, and say why.
+kind: discovery
+dialect: kql
+tables:
+- name: Sales
+  columns:
+  - name: OrderId
+    type: int
+  - name: OrderDate
+    type: date
+  - name: ShippedOn
+    type: date
+  - name: Region
+    type: text
+  - name: Channel
+    type: text
+  - name: Status
+    type: text
+  - name: Amount
+    type: decimal
+  - name: CustomerId
+    type: int
+  generate:
+    count: 300
+    values:
+      OrderId: seq
+      OrderDate: days 2024-01-01 2
+      ShippedOn: days 2024-01-04 2
+      Region: cycle North|South|East|West
+      Channel: mod 3 Online|Store
+      Status: cycle Paid|Paid|Paid|Cancelled|Returned
+      Amount: cycle 10|25.5|40|12.25
+      CustomerId: cycle 1|2|3|4|5|6
+  pk:
+  - OrderId
+history:
+- sql: Sales | take 100 | summarize sum(Amount)
+  runs: 80
+- sql: Sales | extend Net = Amount * 0.8 | summarize sum(Net)
+  runs: 40
+expect:
+  skipped: 2

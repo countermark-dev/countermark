@@ -1,0 +1,56 @@
+# Edge case 63. Docs: https://countermark.sh/docs/edge-cases
+id: 63
+slug: kql-countif-and-sumif
+title: countif and sumif carry their own filter
+description: Queries count returned orders with countif and sum kept sales with sumif.
+trap: "Reading countif(Status == 'Returned') as count() would count every order."
+must: Read countif(c) as a count where c, and sumif(x, c) as a sum of x where c.
+kind: discovery
+dialect: kql
+tables:
+- name: Sales
+  columns:
+  - name: OrderId
+    type: int
+  - name: OrderDate
+    type: date
+  - name: ShippedOn
+    type: date
+  - name: Region
+    type: text
+  - name: Channel
+    type: text
+  - name: Status
+    type: text
+  - name: Amount
+    type: decimal
+  - name: CustomerId
+    type: int
+  generate:
+    count: 300
+    values:
+      OrderId: seq
+      OrderDate: days 2024-01-01 2
+      ShippedOn: days 2024-01-04 2
+      Region: cycle North|South|East|West
+      Channel: mod 3 Online|Store
+      Status: cycle Paid|Paid|Paid|Cancelled|Returned
+      Amount: cycle 10|25.5|40|12.25
+      CustomerId: cycle 1|2|3|4|5|6
+  pk:
+  - OrderId
+history:
+- sql: Sales | summarize returned_orders = countif(Status == 'Returned')
+  runs: 45
+- sql: Sales | summarize kept_sales = sumif(Amount, Status != 'Returned') by Region
+  runs: 35
+expect:
+  main:
+  - table: Sales
+    expr: count()
+    filter: Status == "Returned"
+    grade: B
+  - table: Sales
+    expr: sum(Amount)
+    filter: Status != "Returned"
+    grade: B

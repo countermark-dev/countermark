@@ -1,0 +1,43 @@
+# Edge case 64. Docs: https://countermark.sh/docs/edge-cases
+id: 64
+slug: kql-quoted-names-and-private-columns
+title: "Names that need ['...'] and a private column"
+description: "A table's name and columns have spaces, and one column holds customers' email addresses."
+trap: Writing the names bare breaks the query; offering the email column as a dimension would put personal data in questions.
+must: "Quote names as ['Order Lines'] and ['Unit Price'] in the KQL it writes, and never offer a private column as a dimension."
+kind: discovery
+dialect: kql
+tables:
+- name: Order Lines
+  columns:
+  - name: Line Id
+    type: int
+  - name: Ship Date
+    type: date
+  - name: Store Name
+    type: text
+  - name: Customer Email
+    type: text
+  - name: Unit Price
+    type: decimal
+  generate:
+    count: 200
+    values:
+      Line Id: seq
+      Ship Date: days 2024-02-01 3
+      Store Name: cycle Leeds|York|Hull
+      Customer Email: cycle a@example.com|b@example.com|c@example.com|d@example.com
+      Unit Price: cycle 3.5|7|11.25
+  pk:
+  - Line Id
+history:
+- sql: "['Order Lines'] | where isnotempty(['Ship Date']) | summarize store_sales = sum(['Unit Price']) by ['Store Name']"
+  runs: 22
+expect:
+  main:
+  - table: Order Lines
+    expr: sum(['Unit Price'])
+    filter: isnotempty(['Ship Date'])
+    grade: B
+  no_dimension:
+  - Customer Email

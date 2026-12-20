@@ -1,0 +1,65 @@
+# Edge case 61. Docs: https://countermark.sh/docs/edge-cases
+id: 61
+slug: kql-join-kinds
+title: KQL joins that drop or repeat rows
+description: "Queries join Sales to Customers with KQL's default join kind and with a full outer join."
+trap: "KQL's default join keeps one row per key on the left before joining, so it can drop sales; a full outer join adds rows."
+must: Skip a join unless it names kind=inner or kind=leftouter, or is a lookup.
+kind: discovery
+dialect: kql
+tables:
+- name: Sales
+  columns:
+  - name: OrderId
+    type: int
+  - name: OrderDate
+    type: date
+  - name: ShippedOn
+    type: date
+  - name: Region
+    type: text
+  - name: Channel
+    type: text
+  - name: Status
+    type: text
+  - name: Amount
+    type: decimal
+  - name: CustomerId
+    type: int
+  generate:
+    count: 300
+    values:
+      OrderId: seq
+      OrderDate: days 2024-01-01 2
+      ShippedOn: days 2024-01-04 2
+      Region: cycle North|South|East|West
+      Channel: mod 3 Online|Store
+      Status: cycle Paid|Paid|Paid|Cancelled|Returned
+      Amount: cycle 10|25.5|40|12.25
+      CustomerId: cycle 1|2|3|4|5|6
+  pk:
+  - OrderId
+- name: Customers
+  columns:
+  - name: Id
+    type: int
+  - name: Segment
+    type: text
+  - name: IsCurrent
+    type: bool
+  rows:
+  - [1, Retail, true]
+  - [2, Retail, true]
+  - [3, Wholesale, true]
+  - [4, Wholesale, true]
+  - [5, Online, true]
+  - [6, Online, true]
+  - [1, Wholesale, false]
+  - [3, Retail, false]
+history:
+- sql: Sales | join (Customers | where IsCurrent == true) on $left.CustomerId == $right.Id | summarize sum(Amount) by Segment
+  runs: 70
+- sql: Sales | join kind=fullouter (Customers) on $left.CustomerId == $right.Id | summarize sum(Amount)
+  runs: 20
+expect:
+  skipped: 2

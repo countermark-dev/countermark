@@ -1,0 +1,55 @@
+# Edge case 56. Docs: https://countermark.sh/docs/edge-cases
+id: 56
+slug: kql-materialized-view-on-another-date
+title: A materialized view that counts days by when orders shipped
+description: "A materialized view sums Amount by the day orders shipped, while the team's queries sum it by the day they were ordered."
+trap: "Taking the view's date column as the only one would move every order to the quarter it shipped in."
+must: Keep the date column most of the evidence uses as the main one, and offer the other date column as an alternative.
+kind: discovery
+dialect: kql
+tables:
+- name: Sales
+  columns:
+  - name: OrderId
+    type: int
+  - name: OrderDate
+    type: date
+  - name: ShippedOn
+    type: date
+  - name: Region
+    type: text
+  - name: Channel
+    type: text
+  - name: Status
+    type: text
+  - name: Amount
+    type: decimal
+  - name: CustomerId
+    type: int
+  generate:
+    count: 300
+    values:
+      OrderId: seq
+      OrderDate: days 2024-01-01 2
+      ShippedOn: days 2024-01-04 2
+      Region: cycle North|South|East|West
+      Channel: mod 3 Online|Store
+      Status: cycle Paid|Paid|Paid|Cancelled|Returned
+      Amount: cycle 10|25.5|40|12.25
+      CustomerId: cycle 1|2|3|4|5|6
+  pk:
+  - OrderId
+views:
+- name: ShippedDaily
+  sql: Sales | where Status == 'Paid' | summarize paid_sales = sum(Amount) by bin(ShippedOn, 1d)
+history:
+- sql: Sales | where Status == 'Paid' and OrderDate >= datetime(2024-01-01) | summarize paid_sales = sum(Amount) by bin(OrderDate, 7d)
+  runs: 60
+- sql: Sales | where Status == 'Paid' | summarize paid_sales = sum(Amount) by bin(OrderDate, 1d), Region
+  runs: 25
+expect:
+  main:
+  - table: Sales
+    expr: sum(Amount)
+    filter: Status == "Paid"
+    grade: B
