@@ -46,14 +46,19 @@ type entry struct {
 	unit  model.Unit
 	// spoken subject for replies, for example "Bikes" or "Canada".
 	subject string
+	// variant is 0 for the main question and n for its nth other phrasing.
+	variant int
 }
 
 // Agent is the sample agent: "SalesAgent", a Fabric data agent over the sample model.
 type Agent struct {
-	eng     *Engine
-	index   map[string]entry
-	plan    map[string]Mistake
-	fixed   bool
+	eng   *Engine
+	index map[string]entry
+	plan  map[string]Mistake
+	fixed bool
+	// slip is the test whose casual phrasing the agent reads with the
+	// wrong measure, so run --phrasings has a phrasing-sensitive question.
+	slip    string
 	Latency time.Duration // average time per answer; 0 answers at once
 }
 
@@ -89,8 +94,13 @@ func NewAgent(tests []model.Test, plan map[string]Mistake, fixed bool) *Agent {
 				e.subject = v
 			}
 		}
-		for _, text := range append([]string{t.Question}, t.Phrasings...) {
-			a.index[gen.NormQuestion(text)] = e
+		for i, text := range append([]string{t.Question}, t.Phrasings...) {
+			v := e
+			v.variant = i
+			a.index[gen.NormQuestion(text)] = v
+		}
+		if a.slip == "" && t.Status == model.StatusActive && q.Measure == "Revenue" && q.Top == nil && q.Change == nil && len(t.Phrasings) >= 2 && plan[t.ID] == NoMistake {
+			a.slip = t.ID
 		}
 	}
 	return a
@@ -125,6 +135,10 @@ func (a *Agent) Ask(ctx context.Context, question string) (*model.Reply, error) 
 	m := NoMistake
 	if !a.fixed {
 		m = a.plan[e.id]
+		if e.id == a.slip && e.variant == 2 {
+			// Asked casually, it takes "revenue" to mean Sales Amount.
+			m = WrongMeasure
+		}
 	}
 	return a.answer(e, m)
 }
@@ -201,7 +215,9 @@ func noNumberReply(e entry) string {
 func phrase(e entry, ans model.Answer, unit model.Unit) string {
 	h := fnv.New32a()
 	h.Write([]byte(e.id))
-	style := h.Sum32() % 4
+	// Other phrasings get the number written another way: "$1.2M" for
+	// "$1,203,457.12". Both are right.
+	style := (h.Sum32() + uint32(e.variant)) % 4
 	if len(ans.List) > 0 {
 		names := ans.List
 		if len(names) == 1 {
