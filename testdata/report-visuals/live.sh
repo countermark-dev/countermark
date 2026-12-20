@@ -56,11 +56,8 @@ sources:
     path: ${HERE}/sample/Sales.Report
     model: ${CM_MODEL_ID}
 YAML
-echo "== folder route: doctor"
-"$CM" --no-color doctor 2>&1 | tee doctor.txt || true
-echo "== folder route: gen --only report"
-"$CM" --no-color gen --only report --json > gen.json 2> gen.err
-cat gen.json
+# The agent starts first, so doctor can check it. It reads the tests file
+# once gen has written it.
 "$AGENT_BIN" -tests tests/countermark.tests.yaml > agent.log 2>&1 &
 AGENT=$!
 trap 'kill $AGENT 2>/dev/null || true' EXIT
@@ -68,6 +65,10 @@ for _ in $(seq 1 30); do
   curl -fs -X POST -d '{"question":"ping"}' http://127.0.0.1:8001/ask > /dev/null && break
   sleep 1
 done
+echo "== folder route: doctor"
+"$CM" --no-color doctor 2>&1 | tee doctor.txt || true
+echo "== folder route: gen --only report"
+"$CM" --no-color gen --only report 2>&1 | tee gen.txt
 echo "== folder route: run"
 set +e
 "$CM" --no-color run --no-open --yes 2>&1 | tee run.txt
