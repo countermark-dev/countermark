@@ -1,0 +1,11 @@
+{
+  "questions": [
+    {
+      "question": "What was revenue from 21 September 2026 to 20 December 2026?",
+      "dax": "EVALUATE ROW(\"v\",\n  CALCULATE([Revenue],\n    FILTER(ALL('Date'[Date]), ('Date'[Date] \u003e= DATE(2026, 9, 21) \u0026\u0026 'Date'[Date] \u003c DATE(2026, 12, 21)))))",
+      "evidence": "Report Sales, page Trends, visual Total revenue (card)",
+      "notes": "Filters: page filter: from 21 September 2026 to 20 December 2026."
+    }
+  ],
+  "skipped": []
+}

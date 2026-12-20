@@ -1,0 +1,17 @@
+{
+  "questions": [
+    {
+      "question": "What was revenue overall?",
+      "dax": "EVALUATE ROW(\"v\",\n  [Revenue])",
+      "evidence": "Report Sales, page Overview, visual Total revenue (card)",
+      "notes": "No filters apply."
+    }
+  ],
+  "skipped": [
+    {
+      "Page": "Overview",
+      "Visual": "Running revenue",
+      "Reason": "it uses a visual calculation, which Power BI works out inside the visual, not in the semantic model"
+    }
+  ]
+}

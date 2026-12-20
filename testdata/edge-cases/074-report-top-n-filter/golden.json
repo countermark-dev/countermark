@@ -1,0 +1,10 @@
+{
+  "questions": [],
+  "skipped": [
+    {
+      "Page": "Overview",
+      "Visual": "Top categories",
+      "Reason": "a visual filter keeps only the top or bottom items, and which items that is depends on how Power BI orders it against the other filters, so Countermark doesn't rebuild it"
+    }
+  ]
+}
