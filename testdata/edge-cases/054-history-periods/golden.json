@@ -22,13 +22,17 @@
       "notes": "based on 60 queries from history"
     },
     {
+      "question": "What was revenue in June 2024?",
+      "kind": "single",
+      "notes": "based on 40 queries from history"
+    },
+    {
       "question": "What was revenue in calendar year 2025?",
       "kind": "single",
       "notes": "based on 15 queries from history"
     }
   ],
   "left_out": {
-    "SQL outside what Countermark reads with certainty": 1,
     "a date range that isn't a year, quarter or month": 2,
     "a period without data for every month": 1
   },
