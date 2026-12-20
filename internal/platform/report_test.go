@@ -135,7 +135,7 @@ func TestFabricReportDoctor(t *testing.T) {
 			t.Errorf("check %q failed: %s", c.Name, c.Detail)
 		}
 	}
-	if c := seen["Report Sales Overview read"]; !c.OK || !strings.Contains(c.Detail, "PBIR, 3 pages, semantic model Sales Model") {
+	if c := seen["Report Sales Overview read"]; !c.OK || !strings.Contains(c.Detail, "PBIR from Fabric, 3 pages, semantic model Sales Model") {
 		t.Errorf("read: %+v", c)
 	}
 	if c := seen["Report Sales Overview visuals"]; !c.OK || !strings.Contains(c.Detail, "skipped") {

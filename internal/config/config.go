@@ -97,7 +97,8 @@ func (s *Source) UnmarshalYAML(n *yaml.Node) error {
 		if err := n.Decode(&m); err != nil {
 			return err
 		}
-		for _, k := range []string{"file", "model", "examples", "tables", "metric_view", "semantic_view", "verified_queries", "space", "dashboard", "report"} {
+		// report comes first: a report source also has model: and workspace: keys.
+		for _, k := range []string{"report", "file", "model", "examples", "tables", "metric_view", "semantic_view", "verified_queries", "space", "dashboard"} {
 			if v, ok := m[k]; ok {
 				s.Kind, s.Value = k, v
 				delete(m, k)

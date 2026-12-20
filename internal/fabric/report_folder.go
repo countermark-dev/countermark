@@ -38,17 +38,20 @@ func ReadReportFolder(p string) (string, map[string]string, error) {
 	if err != nil {
 		return "", nil, err
 	}
+	// Every read goes through a root at the report folder, so a link inside
+	// it can't lead out of it.
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return "", nil, fmt.Errorf("can't read the report folder: %w", err)
+	}
+	defer func() { _ = root.Close() }()
+	fsys := root.FS()
 	files := map[string]string{}
 	total := 0
-	err = filepath.WalkDir(dir, func(fp string, d fs.DirEntry, err error) error {
+	err = fs.WalkDir(fsys, ".", func(rel string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		rel, err := filepath.Rel(dir, fp)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
 		if d.IsDir() {
 			if rel != "." && rel != "definition" && !strings.HasPrefix(rel, "definition/") {
 				return filepath.SkipDir
@@ -61,7 +64,7 @@ func ReadReportFolder(p string) (string, map[string]string, error) {
 		if len(files) >= maxReportFiles {
 			return fmt.Errorf("the folder %s holds more than %d report files", dir, maxReportFiles)
 		}
-		b, err := os.ReadFile(fp)
+		b, err := fs.ReadFile(fsys, rel)
 		if err != nil {
 			return err
 		}
@@ -165,26 +168,29 @@ func localModel(reportDir string, ref pbir.ModelRef) (*TMDLModel, string) {
 		return nil, "the report binds to a published semantic model, and its definition is read only with api: true" + without
 	}
 	dir := filepath.Join(reportDir, filepath.FromSlash(strings.ReplaceAll(ref.Path, `\`, "/")))
-	def := filepath.Join(dir, "definition")
 	var parts []Part
-	err := filepath.WalkDir(def, func(fp string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() || !strings.HasSuffix(fp, ".tmdl") {
+	root, err := os.OpenRoot(dir)
+	if err == nil {
+		defer func() { _ = root.Close() }()
+		fsys := root.FS()
+		err = fs.WalkDir(fsys, "definition", func(rel string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() || !strings.HasSuffix(rel, ".tmdl") {
+				return nil
+			}
+			if len(parts) >= maxReportFiles {
+				return fmt.Errorf("more than %d files", maxReportFiles)
+			}
+			b, err := fs.ReadFile(fsys, rel)
+			if err != nil {
+				return err
+			}
+			parts = append(parts, Part{Path: path.Clean(rel), Payload: base64.StdEncoding.EncodeToString(b), PayloadType: "InlineBase64"})
 			return nil
-		}
-		if len(parts) >= maxReportFiles {
-			return fmt.Errorf("more than %d files", maxReportFiles)
-		}
-		b, err := os.ReadFile(fp)
-		if err != nil {
-			return err
-		}
-		rel, _ := filepath.Rel(dir, fp)
-		parts = append(parts, Part{Path: path.Clean(filepath.ToSlash(rel)), Payload: base64.StdEncoding.EncodeToString(b), PayloadType: "InlineBase64"})
-		return nil
-	})
+		})
+	}
 	if err == nil && len(parts) == 0 {
 		err = errors.New("it has no TMDL files (a model.bim model isn't read)")
 	}
