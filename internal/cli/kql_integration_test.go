@@ -54,26 +54,30 @@ func kqlSetup(t *testing.T, endpoint, path, csl, app string) error {
 
 // kqlAgent is a stand-in HTTP agent that answers from the tests file gen
 // wrote, with its KQL: right, except every seventh test, which leaves a
-// filter out. It never connects to the database.
-func kqlAgent(t *testing.T) *httptest.Server {
-	var once sync.Once
+// filter out. It reads the file again when it has no tests yet, since
+// doctor asks before gen writes it. It never connects to the database.
+func kqlAgent() *httptest.Server {
+	var mu sync.Mutex
 	index := map[string]model.Test{}
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		once.Do(func() {
-			tests, err := gen.ReadTests(gen.DefaultTestsPath)
-			if err != nil {
-				t.Errorf("the agent can't read the tests: %v", err)
-			}
-			for _, x := range tests {
-				for _, q := range append([]string{x.Question}, x.Phrasings...) {
-					index[gen.NormQuestion(q)] = x
+		mu.Lock()
+		if len(index) == 0 {
+			if tests, err := gen.ReadTests(gen.DefaultTestsPath); err == nil {
+				for _, x := range tests {
+					for _, q := range append([]string{x.Question}, x.Phrasings...) {
+						index[gen.NormQuestion(q)] = x
+					}
 				}
 			}
-		})
+		}
+		mu.Unlock()
 		var in struct{ Question string }
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		out := map[string]string{"answer": "I couldn't find that in the sales data."}
-		if x, ok := index[gen.NormQuestion(in.Question)]; ok {
+		mu.Lock()
+		x, ok := index[gen.NormQuestion(in.Question)]
+		mu.Unlock()
+		if ok {
 			n, _ := strconv.Atoi(strings.TrimLeft(strings.TrimPrefix(x.ID, "t-"), "0"))
 			switch {
 			case len(x.Expected.List) > 0:
@@ -145,7 +149,7 @@ func TestKQLIntegrationRun(t *testing.T) {
 	platform.KQLEnv.Tokens = kqlNoToken{}
 	t.Cleanup(func() { platform.KQLEnv.Tokens = nil })
 	t.Chdir(t.TempDir())
-	agent := kqlAgent(t)
+	agent := kqlAgent()
 	defer agent.Close()
 
 	r := cm(t, "init", "--yes", "--agent", "http", "--workspace", agent.URL+"/ask", "--engine", "kql", "--data", endpoint+"/"+kqlEmulatorDB, "--auth", "azure-cli")
@@ -187,6 +191,11 @@ func TestKQLIntegrationRun(t *testing.T) {
 	if r.code != 0 && r.code != ExitBelowGate {
 		t.Fatalf("run: %d", r.code)
 	}
+	// The agent is right on most tests and wrong on some, so both show.
+	counts := regexp.MustCompile(`pass=(\d+) fail=(\d+)`).FindStringSubmatch(r.out)
+	if counts == nil || counts[1] == "0" || counts[2] == "0" {
+		t.Errorf("run should pass some tests and fail some: %v", counts)
+	}
 	if r := cm(t, "report", "--format", "json"); r.code != 0 {
 		t.Fatalf("report: %d %s", r.code, r.err)
 	}
@@ -194,22 +203,6 @@ func TestKQLIntegrationRun(t *testing.T) {
 	if len(reports) != 1 {
 		t.Fatalf("json reports: %v", reports)
 	}
-	rb, err := os.ReadFile(reports[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	var rep struct {
-		Results []struct {
-			Verdict string `json:"verdict"`
-		} `json:"results"`
-	}
-	_ = json.Unmarshal(rb, &rep)
-	verdicts := map[string]int{}
-	for _, x := range rep.Results {
-		verdicts[x.Verdict]++
-	}
-	t.Logf("%d results in the report: %v", len(rep.Results), verdicts)
-
 	code, v := verifyJSON(t, reports[0])
 	t.Logf("verify: exit %d, same %v, checks %+v", code, v.Same, v.Checks)
 	if code != 0 || !v.Same {
