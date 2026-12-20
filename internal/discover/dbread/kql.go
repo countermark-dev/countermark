@@ -253,12 +253,17 @@ func KQLHistoryPatterns(t *model.ResultTable, database string) (patterns []disco
 	return patterns, skipped
 }
 
+// laCountAll is the most tables a workspace may have for every one to be
+// counted; past it, only the tables saved functions name are.
+const laCountAll = 50
+
 // LogAnalytics reads one Log Analytics workspace from its metadata: tables,
-// columns and saved functions. A workspace keeps no query history
-// Countermark can read, and its row counts aren't read: a workspace table
-// can hold billions of rows.
+// columns and saved functions, and counts the rows of the tables discovery
+// may propose on: every table in a small workspace, or the tables saved
+// functions name in a large one. A workspace keeps no query history
+// Countermark can read.
 func LogAnalytics(meta func(ctx context.Context) (*kusto.Metadata, error)) Reader {
-	return func(ctx context.Context, _ Exec) (*discover.Catalog, error) {
+	return func(ctx context.Context, run Exec) (*discover.Catalog, error) {
 		m, err := meta(ctx)
 		if err != nil {
 			return nil, err
@@ -282,7 +287,39 @@ func LogAnalytics(meta func(ctx context.Context) (*kusto.Metadata, error)) Reade
 		if withParams > 0 {
 			b.cat.Unread = append(b.cat.Unread, fmt.Sprintf("%d saved functions take parameters, so what they return depends on the caller; they're not read", withParams))
 		}
+		skipped := 0
+		for i := range b.cat.Tables {
+			t := &b.cat.Tables[i]
+			if len(b.cat.Tables) > laCountAll && !namedIn(t.Name, b.cat.Defs) {
+				skipped++
+				continue
+			}
+			r, err := run(ctx, kql.Table(t.Name)+" | count | project countermark_n = Count")
+			if err != nil || len(r.Rows) != 1 || len(r.Rows[0]) != 1 {
+				b.cat.Denied = append(b.cat.Denied, t.Name)
+				t.Columns = nil
+				continue
+			}
+			t.Rows = int64(num(r.Rows[0][0]))
+		}
+		if skipped > 0 {
+			b.cat.Unread = append(b.cat.Unread, fmt.Sprintf("row counts: %d tables no saved function names weren't counted, so nothing is proposed on them; name one in a measure to use it", skipped))
+		}
 		b.cat.Unread = append(b.cat.Unread, "query history: Log Analytics keeps no history Countermark can read, so proposals come from tables and saved functions only")
 		return b.done(), nil
 	}
+}
+
+// namedIn reports whether a definition names the table, as a whole word.
+func namedIn(table string, defs []discover.Def) bool {
+	for _, d := range defs {
+		for _, w := range strings.FieldsFunc(d.SQL, func(r rune) bool {
+			return !(r == '_' || r >= '0' && r <= '9' || r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z')
+		}) {
+			if strings.EqualFold(w, table) {
+				return true
+			}
+		}
+	}
+	return false
 }

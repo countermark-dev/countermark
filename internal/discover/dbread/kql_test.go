@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
+
+package dbread
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/countermark-dev/countermark/internal/discover"
+	"github.com/countermark-dev/countermark/internal/kusto"
+	"github.com/countermark-dev/countermark/internal/model"
+	"github.com/countermark-dev/countermark/internal/readonly"
+)
+
+const kqlSchemaAnswer = `{"Databases":{"Sales":{"Name":"Sales","Tables":{
+"Orders":{"Name":"Orders","OrderedColumns":[{"Name":"OrderId","Type":"System.Int64","CslType":"long"},{"Name":"OrderDate","Type":"System.DateTime","CslType":"datetime"},{"Name":"Status","Type":"System.String","CslType":"string"},{"Name":"Amount","Type":"System.Double","CslType":"real"},{"Name":"Props","Type":"System.Object","CslType":"dynamic"}]},
+"Customers":{"Name":"Customers","OrderedColumns":[{"Name":"Id","CslType":"long"},{"Name":"IsCurrent","CslType":"bool"}]}},
+"MaterializedViews":{"DailyRevenue":{"Name":"DailyRevenue","OrderedColumns":[{"Name":"Day","CslType":"datetime"},{"Name":"Revenue","CslType":"real"}]}}}}}`
+
+func txt(s string) model.Value { return model.Value{Text: s} }
+
+func TestKustoReader(t *testing.T) {
+	var shown []string
+	show := func(_ context.Context, cmd string) (*model.ResultTable, error) {
+		if err := readonly.CheckKQLShow(cmd); err != nil {
+			t.Fatalf("sent %q: %v", cmd, err)
+		}
+		shown = append(shown, cmd)
+		switch cmd {
+		case ".show database ['Sales'] schema as json":
+			return &model.ResultTable{Columns: []string{"DatabaseSchema"}, Rows: [][]model.Value{{txt(kqlSchemaAnswer)}}}, nil
+		case ".show functions":
+			return &model.ResultTable{Columns: []string{"Name", "Parameters", "Body", "Folder", "DocString"}, Rows: [][]model.Value{
+				{txt("NetRevenue"), txt("()"), txt("{\n Orders | where Status !in ('Cancelled', 'Returned') | summarize sum(Amount)\n}"), txt(""), txt("")},
+				{txt("TopN"), txt("(n:long)"), txt("{ Orders | take n }"), txt(""), txt("")},
+			}}, nil
+		case ".show materialized-views":
+			return &model.ResultTable{Columns: []string{"Name", "SourceTable", "Query"}, Rows: [][]model.Value{
+				{txt("DailyRevenue"), txt("Orders"), txt("Orders | summarize Revenue = sum(Amount) by Day = bin(OrderDate, 1d)")},
+			}}, nil
+		case ".show queries":
+			return nil, &kusto.APIError{Status: 403, Code: "Forbidden", Service: "Kusto"}
+		}
+		return nil, errors.New("unexpected")
+	}
+	var ran []string
+	run := func(_ context.Context, q string) (*model.ResultTable, error) {
+		if err := readonly.CheckKQL(q); err != nil {
+			t.Fatalf("ran %q: %v", q, err)
+		}
+		ran = append(ran, q)
+		n := 42.0
+		return &model.ResultTable{Columns: []string{"countermark_n"}, Rows: [][]model.Value{{{Num: &n}}}}, nil
+	}
+	cat, err := Kusto("Sales", show)(context.Background(), run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cat.Tables) != 3 {
+		t.Fatalf("tables %+v", cat.Tables)
+	}
+	o := cat.Table("Orders")
+	if o == nil || o.Rows != 42 || len(o.Columns) != 5 || o.Columns[1].Kind != discover.KindDate || o.Columns[3].Kind != discover.KindNumber ||
+		o.Columns[2].Kind != discover.KindText || o.Columns[4].Kind != discover.KindOther {
+		t.Errorf("orders %+v", o)
+	}
+	if mv := cat.Table("DailyRevenue"); mv == nil || !mv.View {
+		t.Errorf("materialized view %+v", mv)
+	}
+	if len(cat.Defs) != 2 || cat.Defs[0].Lang != "kql" || cat.Defs[0].SQL != "Orders | where Status !in ('Cancelled', 'Returned') | summarize sum(Amount)" ||
+		cat.Defs[1].Kind != "view" {
+		t.Errorf("defs %+v", cat.Defs)
+	}
+	unread := strings.Join(cat.Unread, "\n")
+	if !strings.Contains(unread, "1 stored functions take parameters") || !strings.Contains(unread, ".show queries") {
+		t.Errorf("unread %q", unread)
+	}
+	if len(ran) != 3 || ran[0] != "Customers | count | project countermark_n = Count" {
+		t.Errorf("ran %v", ran)
+	}
+}
+
+func TestKQLHistory(t *testing.T) {
+	cols := []string{"ClientActivityId", "Text", "Database", "State", "Application"}
+	row := func(text, db, state, app string) []model.Value {
+		return []model.Value{txt("x"), txt(text), txt(db), txt(state), txt(app)}
+	}
+	sum := "Orders | where Status != 'Cancelled' | summarize revenue = sum(Amount) by bin(OrderDate, 1d)"
+	tb := &model.ResultTable{Columns: cols, Rows: [][]model.Value{
+		row(sum, "Sales", "Completed", "Kusto.Explorer"),
+		row(sum, "Sales", "Completed", "Kusto.WebExplorer"),
+		row("Orders | count", "Sales", "Completed", "Kusto.Explorer"),
+		row("Orders | summarize v = sum(Amount)", "Sales", "Completed", "countermark"),
+		row("Orders | summarize sum(Amount)", "Other", "Completed", "Kusto.Explorer"),
+		row("Orders | summarize sum(Amount)", "Sales", "Failed", "Kusto.Explorer"),
+		row(".show tables", "Sales", "Completed", "Kusto.Explorer"),
+		row("Orders | where Status has 'x' | summarize sum(Amount)", "Sales", "Completed", "Kusto.Explorer"),
+	}}
+	defs := kqlHistory(tb, "Sales")
+	if len(defs) != 3 || defs[0].SQL != sum || defs[0].Runs != 2 || defs[0].Lang != "kql" {
+		t.Fatalf("history %+v", defs)
+	}
+	ps, skipped := KQLHistoryPatterns(tb, "Sales")
+	if skipped != 1 || len(ps) != 2 {
+		t.Fatalf("patterns %+v, skipped %d", ps, skipped)
+	}
+	p := ps[0]
+	if p.Table != "Orders" || p.Agg != "SUM" || p.Arg != "Amount" || p.Alias != "revenue" || p.DateColumn != "OrderDate" || p.Bin != "1d" ||
+		len(p.Filters) != 1 || p.Filters[0] != `Status != "Cancelled"` || p.Runs != 2 {
+		t.Errorf("pattern %+v", p)
+	}
+	if ps[1].Agg != "COUNT" || ps[1].Arg != "" {
+		t.Errorf("count pattern %+v", ps[1])
+	}
+}
+
+func TestLogAnalyticsReader(t *testing.T) {
+	meta := func(context.Context) (*kusto.Metadata, error) {
+		m := &kusto.Metadata{}
+		m.Tables = make([]struct {
+			Name    string `json:"name"`
+			Columns []struct {
+				Name string `json:"name"`
+				Type string `json:"type"`
+			} `json:"columns"`
+		}, 1)
+		m.Tables[0].Name = "AppRequests"
+		m.Tables[0].Columns = []struct {
+			Name string `json:"name"`
+			Type string `json:"type"`
+		}{{Name: "TimeGenerated", Type: "datetime"}, {Name: "DurationMs", Type: "real"}, {Name: "Success", Type: "bool"}}
+		m.Functions = []struct {
+			Name       string `json:"name"`
+			Body       string `json:"body"`
+			Parameters string `json:"parameters"`
+		}{{Name: "Failed", Body: "AppRequests | where Success == false | summarize count()"}, {Name: "Slow", Body: "AppRequests | take 1", Parameters: "n:long"}}
+		return m, nil
+	}
+	run := func(_ context.Context, q string) (*model.ResultTable, error) {
+		n := 9.0
+		return &model.ResultTable{Rows: [][]model.Value{{{Num: &n}}}}, nil
+	}
+	cat, err := LogAnalytics(meta)(context.Background(), run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := cat.Table("AppRequests")
+	if a == nil || a.Rows != 9 || a.Columns[2].Kind != discover.KindBool || len(cat.Defs) != 1 || cat.Defs[0].Kind != "routine" {
+		t.Errorf("catalog %+v", cat)
+	}
+	if u := strings.Join(cat.Unread, "\n"); !strings.Contains(u, "query history") || !strings.Contains(u, "1 saved functions take parameters") {
+		t.Errorf("unread %q", u)
+	}
+}
+
+func TestKQLProberQueries(t *testing.T) {
+	var sent []string
+	p := &KQLProber{Run: func(_ context.Context, q string) (*model.ResultTable, error) {
+		if err := readonly.CheckKQL(q); err != nil {
+			t.Fatalf("%q: %v", q, err)
+		}
+		sent = append(sent, q)
+		a, b := 10.0, 5.0
+		return &model.ResultTable{Rows: [][]model.Value{{{Num: &a}, {Num: &b}, {Num: &b}, {Num: &b}}}}, nil
+	}}
+	orders := &discover.Table{Name: "Orders"}
+	cust := &discover.Table{Name: "Customer List"}
+	nn, err := p.NonNull(context.Background(), orders, []string{"Status"})
+	if err != nil || nn["Status"] != 0.5 {
+		t.Errorf("non-null %v %v", nn, err)
+	}
+	if _, err := p.Distinct(context.Background(), orders, "Order Status", 1000); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Unique(context.Background(), cust, []string{"Id"}, "is_current = TRUE"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Included(context.Background(), orders, []string{"CustomerId"}, cust, []string{"Id"}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"Orders | summarize countermark_n = count(), countermark_c0 = countif(isnotempty(Status))",
+		"Orders | where isnotempty(['Order Status']) | summarize by countermark_d = ['Order Status'] | take 1001 | summarize countermark_n = count()",
+		"['Customer List'] | where is_current == true | summarize countermark_k = count() by Id | where countermark_k > 1 | take 1 | summarize countermark_n = count()",
+		"Orders | where isnotempty(CustomerId) | project countermark_k0 = tostring(CustomerId) | join kind=leftanti (['Customer List'] | project countermark_k0 = tostring(Id)) on countermark_k0 | take 1 | summarize countermark_n = count()",
+	}
+	for i, w := range want {
+		if i >= len(sent) || sent[i] != w {
+			t.Errorf("query %d:\n got %v\nwant %s", i, sent, w)
+		}
+	}
+	if p.Queries != 4 {
+		t.Errorf("counted %d", p.Queries)
+	}
+}
