@@ -61,6 +61,8 @@ func Summarize(tests []model.Test, results []model.Result, headline []model.Grad
 			c.Fail++
 		case model.Unclear:
 			c.Unclear++
+		case model.Ambiguous:
+			c.Ambiguous++
 		default:
 			c.Errors++
 			c.Skipped++

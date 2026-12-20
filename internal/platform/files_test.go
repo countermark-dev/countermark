@@ -74,7 +74,7 @@ func TestFolderOf(t *testing.T) {
 
 func TestDuckSetupLocksFolders(t *testing.T) {
 	d := &duckDB{tables: []fileTable{{Abs: "/a/x.csv"}, {Abs: "/a/y.csv"}, {Abs: "/b/it's/z.xlsx", Format: "excel"}}, excel: true}
-	s := d.setup()
+	s := d.setup("")
 	for _, want := range []string{"LOAD excel;", "SET allowed_directories = ['/a/', '/b/it''s/'];",
 		"SET enable_external_access = false;", "SET lock_configuration = true;"} {
 		if !strings.Contains(s, want) {
@@ -83,6 +83,18 @@ func TestDuckSetupLocksFolders(t *testing.T) {
 	}
 	if strings.Index(s, "lock_configuration") < strings.Index(s, "enable_external_access") {
 		t.Error("the lock must come last")
+	}
+
+	// An agent's query names the tables, so they're named after the lock;
+	// Countermark's own queries read the files and get no names.
+	d = &duckDB{tables: []fileTable{{Name: "orders", Path: "orders.csv", Abs: "/a/orders.csv", Format: "csv"}}}
+	agent := d.setup("SELECT SUM(amount) FROM orders")
+	if !strings.Contains(agent, `CREATE TEMP VIEW "orders" AS SELECT * FROM `+d.tables[0].read()) ||
+		strings.Index(agent, "CREATE TEMP VIEW") < strings.Index(agent, "lock_configuration") {
+		t.Errorf("agent query setup:\n%s", agent)
+	}
+	if own := d.setup("SELECT SUM(amount) FROM " + d.tables[0].read()); strings.Contains(own, "CREATE") {
+		t.Errorf("Countermark's own query got views:\n%s", own)
 	}
 }
 
@@ -243,6 +255,7 @@ engine:
 	}
 	t.Run("csv", func(t *testing.T) {
 		checkSQLSource(t, base("{ orders: orders.csv }")+testMeasures("orders", "COUNT(*)"))
+		checkSQLDefinitions(t, base("{ orders: orders.csv }")+definitionMeasures("orders"))
 	})
 	t.Run("parquet", func(t *testing.T) {
 		checkSQLSource(t, base("{ orders: orders.parquet }")+testMeasures("orders", "COUNT(*)"))

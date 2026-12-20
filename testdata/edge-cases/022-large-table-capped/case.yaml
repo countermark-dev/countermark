@@ -1,0 +1,42 @@
+# Edge case 22. Docs: https://countermark.sh/docs/edge-cases
+id: 22
+slug: large-table-capped
+title: Very large tables
+description: One text column in a table has more distinct values than the cap of 1,000.
+trap: Counting every distinct value of every column on a big table is slow and costly.
+must: Stop counting a column's distinct values at the cap (1,000), so a big table costs no more than a small one, and don't offer the column as a dimension.
+kind: discovery
+tables:
+- name: shop.orders
+  columns:
+  - name: id
+    type: int
+  - name: order_date
+    type: date
+  - name: region
+    type: text
+  - name: channel
+    type: text
+  - name: status
+    type: text
+  - name: amount
+    type: decimal
+  - name: tracking_code
+    type: text
+  generate:
+    count: 4000
+    values:
+      id: seq
+      order_date: days 2024-01-01 3
+      region: cycle North|South|East|West
+      channel: mod 2 Online|Retail
+      status: cycle paid|paid|paid|cancelled
+      amount: cycle 10|20.5|30|45.25|12
+      tracking_code: seq 100000
+  pk:
+  - id
+expect:
+  no_dimension:
+  - tracking_code
+  dimensions:
+  - region

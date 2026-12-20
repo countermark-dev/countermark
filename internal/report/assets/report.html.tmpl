@@ -71,6 +71,11 @@
 {{end}}{{if gt (len .V.Failures) .Shown}}<button class="btn light more" id="more-failures" type="button" hidden>Show {{sub (len .V.Failures) .Shown}} more failures</button>{{end}}
 {{end}}
 
+{{if .V.Ambiguous}}<section class="card conflict" id="ambiguous"><h2>{{len .V.Ambiguous}} ambiguous {{if eq (len .V.Ambiguous) 1}}answer{{else}}answers{{end}}, {{if .V.AmbiguousGate}}failing the run{{else}}left out of the score{{end}}</h2>
+<p>These answers match another definition of the measure that your database also supports. Decide which definition your team means, tell the agent, and keep that one in countermark.yaml.</p>
+<table><thead><tr><th>Test</th><th>Question</th><th>Agent said</th><th>Definition the agent used</th><th>Definition the evidence supports</th></tr></thead><tbody>
+{{range .V.Ambiguous}}<tr><td>{{.ID}}</td><td>{{.Question}}</td><td>{{.Said}}</td><td>{{.Used}}</td><td>{{.Supported}}</td></tr>
+{{end}}</tbody></table></section>{{end}}
 {{if .V.Conflicts}}<section class="card conflict"><h2>{{len .V.Conflicts}} source {{if eq (len .V.Conflicts) 1}}conflict{{else}}conflicts{{end}}, left out of the score</h2>
 {{range .V.Conflicts}}<p>{{.}}</p>{{end}}</section>{{end}}
 
@@ -83,6 +88,7 @@
 </tbody></table></div>
 
 <p class="foot">Made by countermark {{.V.Version}}. Tolerance {{.V.Tolerance}}. Grades {{.V.Headline}} count toward the score. Other tests are checked but not scored.</p>
+{{if .V.Proof}}<p class="foot">{{.V.Proof}}</p>{{end}}
 {{if .V.Credit}}<p class="credit"><a href="https://countermark.sh">Tested with Countermark</a></p>{{end}}
 </main></div>
 <pre id="cm-json" hidden>{{.JSON}}</pre>

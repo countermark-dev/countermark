@@ -19,6 +19,7 @@ import (
 
 	"github.com/countermark-dev/countermark/internal/demo"
 	"github.com/countermark-dev/countermark/internal/model"
+	"github.com/countermark-dev/countermark/internal/trust"
 )
 
 var update = flag.Bool("update", false, "rewrite golden files")
@@ -37,6 +38,9 @@ func fullDemo(t *testing.T) *model.Run {
 	}
 	r, _ := p.Run(context.Background(), demo.RunOptions{Version: "0.1.0"})
 	r.Duration = 6*time.Minute + 12*time.Second // the real time varies
+	r.ID = "20270203-090000-demo-full"          // the real one comes from the clock
+	r.Provenance = &model.Provenance{Version: "0.1.0", ConfigSHA256: strings.Repeat("c", 64), TestsSHA256: strings.Repeat("7", 64),
+		Data: trust.Fingerprint(context.Background(), demo.NewEngine(), p.Tests)}
 	demoRun = r
 	return r
 }

@@ -224,3 +224,74 @@ func TestSamplesAndDates(t *testing.T) {
 		t.Errorf("probe: %s", got)
 	}
 }
+
+func TestCompileFilterJoinsAndAlternatives(t *testing.T) {
+	ms, err := ParseMeasures("postgres", []any{map[string]any{
+		"name": "revenue", "expr": "SUM(net_amount)", "table": "sales.orders", "date_column": "order_date",
+		"filter":     "status <> 'cancelled'",
+		"dimensions": []any{"region", "customers.segment"},
+		"joins":      []any{map[string]any{"table": "sales.customers", "on": []any{[]any{"customer_id", "customer_id"}}, "filter": "is_current = 1"}},
+		"evidence":   "Found in 3 views", "grade": "B",
+		"alternatives": []any{map[string]any{"label": "with no filter", "filter": ""},
+			map[string]any{"label": "by ship_date", "filter": "status <> 'cancelled'", "date_column": "ship_date"}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &Engine{D: Postgres, Measures: ms}
+	got, err := e.Compile(model.Query{Measure: "revenue", Filters: map[string]string{"sales.orders[customers.segment]": "Business", "sales.orders[order_date.year]": "2025"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `SELECT SUM(net_amount) AS v FROM (SELECT f.*, j1."segment" AS "customers_segment" FROM "sales"."orders" f LEFT JOIN "sales"."customers" j1 ON f."customer_id" = j1."customer_id" AND (j1."is_current" = 1)) t WHERE (status <> 'cancelled') AND CAST("customers_segment" AS TEXT) = 'Business' AND "order_date" >= DATE '2025-01-01' AND "order_date" < DATE '2026-01-01'`
+	if got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+	alt, err := e.Compile(model.Query{Measure: "revenue~1", Filters: map[string]string{"sales.orders[order_date.year]": "2025"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(alt, "cancelled") {
+		t.Errorf("the alternative with no filter has one: %s", alt)
+	}
+	alt2, err := e.Compile(model.Query{Measure: "revenue~2", Filters: map[string]string{"sales.orders[order_date.year]": "2025"}})
+	if err != nil || !strings.Contains(alt2, `"ship_date" >= DATE '2025-01-01'`) {
+		t.Errorf("by ship_date: %s %v", alt2, err)
+	}
+	if _, err := e.Compile(model.Query{Measure: "revenue~3"}); err == nil {
+		t.Error("compiled an alternative that doesn't exist")
+	}
+	if g := Groups(ms); len(g) != 1 || g[0].Grade != model.GradeB {
+		t.Errorf("groups: %+v", g)
+	}
+	found := false
+	for _, d := range Groups(ms)[0].Catalog().Dimensions {
+		if d.Column == "customers.segment" && d.Noun == "customer segment" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("no customer segment: %+v", Groups(ms)[0].Catalog().Dimensions)
+	}
+}
+
+func TestParseMeasuresRefusesDiscoverySettingsThatDontAddUp(t *testing.T) {
+	base := func(extra map[string]any) []any {
+		m := map[string]any{"name": "revenue", "expr": "SUM(a)", "table": "t", "date_column": "d"}
+		for k, v := range extra {
+			m[k] = v
+		}
+		return []any{m}
+	}
+	for _, tc := range []map[string]any{
+		{"grade": "B"}, // B needs evidence
+		{"grade": "Z"},
+		{"dimensions": []any{"customers.segment"}}, // no join to customers
+		{"joins": []any{map[string]any{"table": "c"}}},
+		{"alternatives": []any{map[string]any{"filter": "x = 1"}}}, // no label
+	} {
+		if _, err := ParseMeasures("postgres", base(tc)); err == nil {
+			t.Errorf("%v: no error", tc)
+		}
+	}
+}

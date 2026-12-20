@@ -17,8 +17,11 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/countermark-dev/countermark/internal/config"
+	"github.com/countermark-dev/countermark/internal/discover"
+	"github.com/countermark-dev/countermark/internal/discover/dbread"
 	"github.com/countermark-dev/countermark/internal/engines/sqlm"
 	"github.com/countermark-dev/countermark/internal/model"
 )
@@ -165,11 +168,60 @@ type duckDB struct {
 	command string
 	tables  []fileTable
 	excel   bool
+
+	// sess, while set, is one duckdb kept open for discovery's queries.
+	mu   sync.Mutex
+	sess *duckSession
 }
 
-// setup comes before every query: load the Excel reader if needed, then let
-// DuckDB read only the folders of the files, and lock the settings.
-func (d *duckDB) setup() string {
+// session returns the open session, if any.
+func (d *duckDB) session() *duckSession {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.sess
+}
+
+// openSession keeps one duckdb open until the returned func is called.
+// Countermark's own queries use it meanwhile; an agent's query, which
+// names tables rather than files, still gets a duckdb of its own.
+func (d *duckDB) openSession(ctx context.Context) (func(), error) {
+	s, err := startDuckSession(ctx, d.command, d.setup(""))
+	if err != nil {
+		return nil, err
+	}
+	d.mu.Lock()
+	d.sess = s
+	d.mu.Unlock()
+	return func() {
+		d.mu.Lock()
+		d.sess = nil
+		d.mu.Unlock()
+		s.Close()
+	}, nil
+}
+
+// describe is DuckDB's description of a query's columns.
+func (d *duckDB) describe(ctx context.Context, q string) ([]map[string]any, error) {
+	if s := d.session(); s != nil {
+		return s.describe(ctx, q)
+	}
+	raw, err := FilesRunner(ctx, d.command, d.setup("")+"DESCRIBE "+q+";\n")
+	if err != nil {
+		return nil, err
+	}
+	var desc []map[string]any
+	if err := json.Unmarshal(bytes.TrimSpace(raw), &desc); err != nil {
+		return nil, fmt.Errorf("duckdb printed something Countermark can't read: %w", err)
+	}
+	return desc, nil
+}
+
+// setup comes before every query: load the Excel reader if needed, let
+// DuckDB read only the folders of the files, lock the settings, then name
+// each table for a query that doesn't read the files itself, so a query an
+// agent wrote against the table names runs too. Countermark's own queries
+// read the files, so a missing file fails only the queries that use it.
+func (d *duckDB) setup(q string) string {
 	var b strings.Builder
 	if d.excel {
 		b.WriteString("LOAD excel;\n")
@@ -185,14 +237,35 @@ func (d *duckDB) setup() string {
 	}
 	b.WriteString("SET allowed_directories = [" + strings.Join(dirs, ", ") + "];\n")
 	b.WriteString("SET enable_external_access = false;\nSET autoinstall_known_extensions = false;\nSET lock_configuration = true;\n")
+	if q != "" && !d.readsFiles(q) {
+		// The agent's own queries name the tables, not the files: give
+		// each table its name, in the in-memory database only.
+		for _, t := range d.tables {
+			b.WriteString("CREATE TEMP VIEW " + sqlm.DuckDB.Ident(t.Name) + " AS SELECT * FROM " + t.read() + ";\n")
+		}
+	}
 	return b.String()
+}
+
+// readsFiles reports whether a query reads one of the files directly, the
+// way Countermark's own queries do.
+func (d *duckDB) readsFiles(q string) bool {
+	for _, t := range d.tables {
+		if strings.Contains(q, t.read()) {
+			return true
+		}
+	}
+	return false
 }
 
 // run runs one checked query. DESCRIBE first gives the column names in
 // order and their types: DuckDB prints DECIMAL and HUGEINT as JSON strings.
 func (d *duckDB) run(ctx context.Context, text string) (*model.ResultTable, error) {
 	q := strings.TrimRight(strings.TrimSpace(text), ";")
-	out, err := FilesRunner(ctx, d.command, d.setup()+"DESCRIBE "+q+";\n"+q+";\n")
+	if s := d.session(); s != nil && d.readsFiles(q) {
+		return s.run(ctx, q)
+	}
+	out, err := FilesRunner(ctx, d.command, d.setup(q)+"DESCRIBE "+q+";\n"+q+";\n")
 	if err != nil {
 		return nil, err
 	}
@@ -210,6 +283,11 @@ func parseDuckJSON(out []byte) (*model.ResultTable, error) {
 	if err := dec.Decode(&rows); err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("duckdb printed something Countermark can't read: %w", err)
 	}
+	return duckTable(desc, rows)
+}
+
+// duckTable is a result from DuckDB's description of a query and its rows.
+func duckTable(desc, rows []map[string]any) (*model.ResultTable, error) {
 	t := &model.ResultTable{}
 	var numeric []bool
 	for _, c := range desc {
@@ -346,6 +424,8 @@ func openFiles(ctx context.Context, cfg *config.Config) (*Conn, error) {
 		label:   "Files",
 		where:   strings.Join(names, ", "),
 		engine:  e,
+		read:    filesReader(d, e, tables),
+		session: d.openSession,
 		signIn:  func(ctx context.Context) Check { return duckVersionCheck(ctx, d) },
 		explain: explainFiles,
 		connect: func(ctx context.Context) []Check { return fileChecks(ctx, e, tables) },
@@ -364,7 +444,7 @@ func tableNames(ts []fileTable) string {
 // Countermark needs.
 func duckVersionCheck(ctx context.Context, d *duckDB) Check {
 	c := Check{Name: "DuckDB command line"}
-	out, err := FilesRunner(ctx, d.command, d.setup()+"SELECT version() AS v;\n")
+	out, err := FilesRunner(ctx, d.command, d.setup("")+"SELECT version() AS v;\n")
 	if err != nil {
 		c.Detail = ErrText(err)
 		explainFiles(&c, err)
@@ -422,7 +502,7 @@ func fileColumns(ctx context.Context, d *duckDB, tables []fileTable) ([]model.Ta
 	var out []model.Table
 	numeric := map[string]bool{}
 	for _, t := range tables {
-		raw, err := FilesRunner(ctx, d.command, d.setup()+"DESCRIBE SELECT * FROM "+t.read()+";\n")
+		raw, err := FilesRunner(ctx, d.command, d.setup("")+"DESCRIBE SELECT * FROM "+t.read()+";\n")
 		if err != nil {
 			return nil, nil, err
 		}
@@ -443,6 +523,26 @@ func fileColumns(ctx context.Context, d *duckDB, tables []fileTable) ([]model.Ta
 		out = append(out, mt)
 	}
 	return out, numeric, nil
+}
+
+// filesReader reads the files listed for discovery: their columns, as
+// DuckDB describes them, and their row counts.
+func filesReader(d *duckDB, e *sqlm.Engine, tables []fileTable) dbread.Reader {
+	return func(ctx context.Context, run dbread.Exec) (*discover.Catalog, error) {
+		var files []dbread.File
+		for _, t := range tables {
+			desc, err := d.describe(ctx, "SELECT * FROM "+t.read())
+			if err != nil {
+				return nil, err
+			}
+			f := dbread.File{Name: t.Name}
+			for _, c := range desc {
+				f.Columns = append(f.Columns, [2]string{fmt.Sprint(c["column_name"]), fmt.Sprint(c["column_type"])})
+			}
+			files = append(files, f)
+		}
+		return dbread.Files(dbread.Of(e.D), files)(ctx, run)
+	}
 }
 
 var filesNoDuckDB = Check{Name: "DuckDB command line", Code: "config",

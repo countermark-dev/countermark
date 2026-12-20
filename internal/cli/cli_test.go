@@ -164,8 +164,17 @@ func TestLoop(t *testing.T) {
 	if r := cm(t, "doctor"); r.code != 0 || !strings.Contains(r.out, "3 ready") {
 		t.Errorf("doctor: %d\n%s", r.code, r.out)
 	}
-	if r := cm(t, "doctor", "--json"); r.code != 0 || !strings.HasPrefix(strings.TrimSpace(r.out), "[") {
-		t.Errorf("doctor --json: %s", r.out)
+	var doc struct {
+		Schema string
+		OK     bool
+		Checks []struct{ Name, Status string }
+	}
+	if r := cm(t, "doctor", "--json"); r.code != 0 || json.Unmarshal([]byte(r.out), &doc) != nil || doc.Schema != DoctorSchema || !doc.OK || len(doc.Checks) != 3 || doc.Checks[0].Status != "ok" {
+		t.Errorf("doctor --json: %+v\n%s", doc, r.out)
+	}
+	var ver map[string]string
+	if r := cm(t, "version", "--json"); json.Unmarshal([]byte(r.out), &ver) != nil || ver["schema"] != VersionSchema {
+		t.Errorf("version --json: %s", r.out)
 	}
 	r := cm(t, "gen")
 	if r.code != 0 || !strings.Contains(lastLine(r.out), "tests=48") {
@@ -691,7 +700,8 @@ func TestConfirmAsk(t *testing.T) {
 		code int
 	}{{"y\n", false, 0}, {"\n", false, ExitInterrupted}, {"no\n", false, ExitInterrupted}, {"", true, 0}} {
 		var errb bytes.Buffer
-		a := &App{Err: &errb, Mode: &term, Stdin: answer(c.in)}
+		yes := true
+		a := &App{Err: &errb, Mode: &term, Stdin: answer(c.in), Interactive: &yes}
 		err := a.confirmAsk(12, 1, "Databricks Genie space", "Each test is one Genie question.", c.yes)
 		code := 0
 		if ee := (*ExitError)(nil); errors.As(err, &ee) {
@@ -1030,5 +1040,40 @@ func TestInitSaysWhatIsMissing(t *testing.T) {
 		"--source", "metric_view=main.sales.orders_mv")
 	if r.code != 0 || !strings.Contains(r.out, "Not ready yet: engine.databricks.warehouse is missing") {
 		t.Fatalf("init: %d\n%s\n%s", r.code, r.out, r.err)
+	}
+}
+
+// TestInitDatabasePassword: with --auth password, init names the database
+// user and password by environment variable, so it can connect and find
+// measures at once, and says which variable isn't set when one is missing.
+func TestInitDatabasePassword(t *testing.T) {
+	for _, c := range []struct{ engine, data, user, pass string }{
+		{"postgres", "127.0.0.1/pagila", "PGUSER", "PGPASSWORD"},
+		{"sqlserver", "127.0.0.1/Sales", "SQLSERVER_USER", "SQLSERVER_PASSWORD"},
+	} {
+		t.Run(c.engine, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			t.Setenv(c.user, "")
+			os.Unsetenv(c.user)
+			r := cm(t, "init", "--yes", "--agent", "http", "--workspace", "http://127.0.0.1:1/ask", "--engine", c.engine, "--data", c.data, "--auth", "password")
+			if r.code != 0 {
+				t.Fatalf("init: %d\n%s\n%s", r.code, r.out, r.err)
+			}
+			if want := "Not ready yet: engine." + c.engine + ".auth.user: environment variable " + c.user + " isn't set"; !strings.Contains(r.out, want) {
+				t.Errorf("init output is missing %q:\n%s", want, r.out)
+			}
+			b, err := os.ReadFile("countermark.yaml")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{"method: password", "user: ${" + c.user + "}", "password: ${" + c.pass + "}"} {
+				if !strings.Contains(string(b), want) {
+					t.Errorf("countermark.yaml is missing %q:\n%s", want, b)
+				}
+			}
+			if strings.Contains(string(b), "\nauth:") {
+				t.Errorf("the password went into the agent's auth too:\n%s", b)
+			}
+		})
 	}
 }

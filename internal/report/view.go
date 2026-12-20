@@ -56,7 +56,12 @@ type View struct {
 	Weakest   []MeasureRow
 	Failures  []Failure
 	Conflicts []string
-	Tests     []TestRow
+	// Ambiguous lists answers that match another definition of the measure
+	// the database also supports. They are not failures and not in the score.
+	Ambiguous []AmbiguousRow
+	// AmbiguousGate is set when run --fail-on-ambiguous made them fail the run.
+	AmbiguousGate bool
+	Tests         []TestRow
 
 	// Repeat is how many times each question was asked; 1 for most runs.
 	Repeat int
@@ -64,6 +69,11 @@ type View struct {
 	Consistency *Consistency
 	// Credit shows the "Tested with Countermark" link.
 	Credit bool
+	// RunID names the saved run; Provenance is what it was made from.
+	RunID      string
+	Provenance *model.Provenance
+	// Proof is one line saying what the run was made from, for the footer.
+	Proof string
 }
 
 // Consistency says how often questions asked more than once got the same
@@ -137,6 +147,16 @@ type Failure struct {
 	Runs []string
 }
 
+// AmbiguousRow is one answer that matches another definition of a measure.
+type AmbiguousRow struct {
+	ID, Question string
+	Said         string
+	Right        string
+	// Used is the definition the agent's number matches; Supported the one
+	// the evidence supports.
+	Used, Supported string
+}
+
 // TestRow is one line in the full test list.
 type TestRow struct {
 	ID, Question string
@@ -162,6 +182,7 @@ func Build(in Input) View {
 		Agent: r.Agent.Name, Version: r.Version, StartedAt: r.StartedAt, Duration: r.Duration, Sample: in.Sample,
 		Score: r.Score, Gate: r.Gate, GatePass: (r.Gate == 0 || r.Score >= r.Gate) && r.Counts.Errors == 0, Counts: r.Counts,
 		Scored: r.Counts.Scored(), Tolerance: r.Tolerance, Repeat: max(r.Repeat, 1), Credit: !in.NoCredit,
+		RunID: r.ID, Provenance: r.Provenance, Proof: proofLine(r),
 	}
 	var hs []string
 	for _, g := range r.Headline {
@@ -270,6 +291,10 @@ func Build(in Input) View {
 			switch res.Verdict {
 			case model.Fail:
 				row.Note = causeOf(res).Label()
+			case model.Ambiguous:
+				row.Note = "matches " + res.CauseAgent
+				v.Ambiguous = append(v.Ambiguous, AmbiguousRow{ID: t.ID, Question: t.Question, Said: row.Said, Right: row.Right,
+					Used: res.CauseAgent, Supported: res.CauseRight})
 			case model.Unclear:
 				row.Note = unclearNote(res)
 				row.Reply = UnclearReply(res.Reply, in.FullReplies)
@@ -280,6 +305,30 @@ func Build(in Input) View {
 		v.Tests = append(v.Tests, row)
 	}
 	return v
+}
+
+// proofLine says what the run was made from, so anyone with the files and
+// the data can check it: countermark verify.
+func proofLine(r *model.Run) string {
+	p := r.Provenance
+	if p == nil {
+		return ""
+	}
+	short := func(h string) string {
+		if len(h) > 12 {
+			return h[:12]
+		}
+		if h == "" {
+			return "none"
+		}
+		return h
+	}
+	tables := fmt.Sprintf("%d tables", len(p.Data))
+	if len(p.Data) == 1 {
+		tables = "1 table"
+	}
+	return fmt.Sprintf("Run %s. Config sha256 %s, tests sha256 %s, data fingerprints for %s. Check them with countermark verify.",
+		r.ID, short(p.ConfigSHA256), short(p.TestsSHA256), tables)
 }
 
 func band(p int) string {
@@ -375,6 +424,9 @@ func compare(cur, prev *model.Run) *Since {
 func failure(t model.Test, res model.Result, g score.Group, tol score.Tolerance, currency, kind string) Failure {
 	c := causeOf(res)
 	why, fix := c.Explain()
+	if res.AgentQueryNote != "" && c.Key != score.CauseMisreported {
+		why += " " + res.AgentQueryNote
+	}
 	if kind == "fabric" && (strings.HasPrefix(fix, "tell the agent") || strings.HasPrefix(fix, "make the agent's instructions")) {
 		fix += " " + FabricWhere
 	}

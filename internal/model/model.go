@@ -326,6 +326,9 @@ type Test struct {
 	Status     Status    `json:"status,omitempty" yaml:"status,omitempty"`
 	ConflictOf string    `json:"conflict_with,omitempty" yaml:"conflict_with,omitempty"`
 	Notes      string    `json:"notes,omitempty" yaml:"notes,omitempty"`
+	// Evidence says where a discovered measure's definition was found:
+	// "Found in 3 views and 412 of your team's queries".
+	Evidence string `json:"evidence,omitempty" yaml:"evidence,omitempty"`
 	// Hash of what the test was built from, so gen can tell what changed.
 	SourceHash string `json:"source_hash,omitempty" yaml:"source_hash,omitempty"`
 	// Alternates are the answers common mistakes give. A wrong answer that
@@ -388,7 +391,10 @@ const (
 	Pass    Verdict = "pass"
 	Fail    Verdict = "fail"
 	Unclear Verdict = "unclear"
-	Errored Verdict = "error"
+	// Ambiguous: the answer matched another definition of the measure, one
+	// with less evidence. Shown in its own section, not in the score.
+	Ambiguous Verdict = "ambiguous"
+	Errored   Verdict = "error"
 )
 
 // Result is one asked question.
@@ -402,15 +408,20 @@ type Result struct {
 	AgentQuery string  `json:"agent_query,omitempty"`
 	// AgentDialect is the agent query's language: "dax", "snowflake-sql",
 	// "python". Empty when the agent didn't say.
-	AgentDialect string        `json:"agent_dialect,omitempty"`
-	Cause        string        `json:"cause,omitempty"`
-	CauseAgent   string        `json:"cause_agent,omitempty"` // what the agent used
-	CauseRight   string        `json:"cause_right,omitempty"` // what it should have used
-	CauseText    string        `json:"cause_detail,omitempty"`
-	Diff         []Span        `json:"diff,omitempty"` // parts of the agent's query that differ
-	OffBy        float64       `json:"off_by,omitempty"`
-	Error        string        `json:"error,omitempty"`
-	Duration     time.Duration `json:"duration_ns"`
+	AgentDialect string `json:"agent_dialect,omitempty"`
+	Cause        string `json:"cause,omitempty"`
+	CauseAgent   string `json:"cause_agent,omitempty"` // what the agent used
+	CauseRight   string `json:"cause_right,omitempty"` // what it should have used
+	CauseText    string `json:"cause_detail,omitempty"`
+	// AgentQueryValue is what the agent's own query returned when
+	// Countermark ran it on the data, read-only. AgentQueryNote says what
+	// that shows, or why it wasn't run.
+	AgentQueryValue *float64      `json:"agent_query_value,omitempty"`
+	AgentQueryNote  string        `json:"agent_query_note,omitempty"`
+	Diff            []Span        `json:"diff,omitempty"` // parts of the agent's query that differ
+	OffBy           float64       `json:"off_by,omitempty"`
+	Error           string        `json:"error,omitempty"`
+	Duration        time.Duration `json:"duration_ns"`
 	// Attempts holds every answer when the question was asked more than once
 	// (run --repeat). The fields above are then the combined result: a pass
 	// only when every attempt passed, otherwise the first attempt that didn't.
@@ -443,6 +454,7 @@ type Counts struct {
 	Pass      int `json:"pass"`
 	Fail      int `json:"fail"`
 	Unclear   int `json:"unclear"`
+	Ambiguous int `json:"ambiguous"`
 	Errors    int `json:"errors"`
 	GradeC    int `json:"grade_c"`
 	Conflicts int `json:"conflicts"`
@@ -470,6 +482,35 @@ type Run struct {
 	Results    []Result          `json:"results"`
 	Finished   bool              `json:"finished"`
 	SourceInfo map[string]string `json:"sources,omitempty"`
+	// Provenance says what the run was made from, so countermark verify
+	// can show nothing changed since.
+	Provenance *Provenance `json:"provenance,omitempty"`
+}
+
+// Provenance is what a run was made from: the Countermark version, the
+// config and test files, and the data, each as a fingerprint.
+type Provenance struct {
+	Version      string `json:"countermark_version"`
+	ConfigSHA256 string `json:"config_sha256"`
+	TestsSHA256  string `json:"tests_sha256"`
+	// Data has one fingerprint per table the tests read.
+	Data []DataPrint `json:"data"`
+}
+
+// DataPrint fingerprints one table: the whole-table value of each measure
+// on it, worked out when the run started, and a hash of them all.
+type DataPrint struct {
+	Table  string         `json:"table"`
+	Values []MeasureValue `json:"values"`
+	SHA256 string         `json:"sha256"`
+}
+
+// MeasureValue is one measure's value over a whole table. Value is nil when
+// the query failed or gave no number, and Error says why.
+type MeasureValue struct {
+	Measure string   `json:"measure"`
+	Value   *float64 `json:"value"`
+	Error   string   `json:"error,omitempty"`
 }
 
 // TruthSource reads one source of truth.

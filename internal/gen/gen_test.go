@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/countermark-dev/countermark/internal/demo"
 	"github.com/countermark-dev/countermark/internal/gen"
@@ -232,6 +233,52 @@ func TestArticles(t *testing.T) {
 					t.Errorf("%s: %q needs \"the\"", tt.ID, q)
 				}
 			}
+		}
+	}
+}
+
+// TestMonthsWithoutAFullYear: with less than a year of data, like the
+// Pagila sample database (February to August 2022), questions name the
+// months with data from first day to last, not only "last month".
+func TestMonthsWithoutAFullYear(t *testing.T) {
+	day := func(s string) time.Time {
+		d, err := time.Parse("2006-01-02", s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	cat := &model.Catalog{Name: "rental",
+		Measures: []model.Measure{{Name: "rentals", Table: "rental", Unit: model.UnitCount, Spoken: "rentals"}},
+		Calendar: &model.Calendar{Table: "rental", DateColumn: "rental_date", Year: "rental_date.year", Quarter: "rental_date.quarter",
+			Month: "rental_date.month", QuarterFormat: "%d", MonthFormat: "2006-01", First: day("2022-02-14"), Last: day("2022-08-23")}}
+	tests := gen.ModelQuestions(cat, "test", model.GenOptions{Max: 40, Now: day("2026-12-19"), Seed: 1}, map[string]bool{})
+	months := map[string]bool{}
+	for _, x := range tests {
+		if x.Kind != gen.KindSingle {
+			continue
+		}
+		if x.Query.Filters["rental.rental_date.year"] != "" {
+			t.Errorf("%q filters on a year it doesn't need: %v", x.Question, x.Query.Filters)
+		}
+		for k, v := range x.Query.Filters {
+			if strings.HasSuffix(k, "[rental_date.month]") {
+				months[v] = true
+			}
+		}
+	}
+	want := map[string]bool{"2022-03": true, "2022-04": true, "2022-05": true, "2022-06": true, "2022-07": true}
+	for m := range months {
+		if !want[m] {
+			t.Errorf("asked about %s, which isn't a full month of data", m)
+		}
+	}
+	if len(months) < 3 {
+		t.Errorf("months asked about: %v, want several of March to July 2022", months)
+	}
+	for _, x := range tests {
+		if x.Kind == gen.KindSingle && !strings.Contains(x.Question, " 2022") {
+			t.Errorf("a single question with no month: %q", x.Question)
 		}
 	}
 }

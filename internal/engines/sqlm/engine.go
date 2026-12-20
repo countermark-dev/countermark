@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/countermark-dev/countermark/internal/discover/sqlparse"
 	"github.com/countermark-dev/countermark/internal/model"
 	"github.com/countermark-dev/countermark/internal/readonly"
 )
@@ -61,12 +62,99 @@ type Engine struct {
 func (e *Engine) Dialect() string { return e.D.Name }
 
 func (e *Engine) measure(name string) (Measure, bool) {
+	base, alt := name, 0
+	if i := strings.LastIndex(name, AltSep); i > 0 {
+		n, err := strconv.Atoi(name[i+len(AltSep):])
+		if err != nil || n < 1 {
+			return Measure{}, false
+		}
+		base, alt = name[:i], n
+	}
 	for _, m := range e.Measures {
-		if strings.EqualFold(m.Name, name) {
+		if !strings.EqualFold(m.Name, base) {
+			continue
+		}
+		if alt == 0 {
 			return m, true
 		}
+		if alt > len(m.Alts) {
+			return Measure{}, false
+		}
+		a := m.Alts[alt-1]
+		v := m
+		v.Name, v.Filter, v.Alts = name, a.Filter, nil
+		if a.Expr != "" {
+			v.Expr = a.Expr
+		}
+		if a.DateColumn != "" {
+			v.keyDate, v.DateColumn = m.DateColumn, a.DateColumn
+		}
+		return v, true
 	}
 	return Measure{}, false
+}
+
+// from is what a measure reads: its table, or its table and the joins to
+// its dimension tables as one derived table, each joined column named
+// table_column. Every join is many-to-one, so it keeps every row once.
+func (e *Engine) from(m Measure) string {
+	d := e.D
+	if len(m.Joins) == 0 {
+		return d.Table(m.Table)
+	}
+	var cols []string
+	var joins []string
+	for i, j := range m.Joins {
+		alias := fmt.Sprintf("j%d", i+1)
+		short := lastPart(j.Table)
+		for _, dim := range m.Dimensions {
+			if k := strings.Index(dim, "."); k > 0 && strings.EqualFold(dim[:k], short) {
+				cols = append(cols, alias+"."+d.Ident(dim[k+1:])+" AS "+d.Ident(joinAlias(dim)))
+			}
+		}
+		var on []string
+		for _, p := range j.On {
+			on = append(on, "f."+d.Ident(p[0])+" = "+alias+"."+d.Ident(p[1]))
+		}
+		if j.Filter != "" {
+			on = append(on, e.qualify(j.Filter, alias))
+		}
+		joins = append(joins, " LEFT JOIN "+d.Table(j.Table)+" "+alias+" ON "+strings.Join(on, " AND "))
+	}
+	sel := "f.*"
+	if len(cols) > 0 {
+		sel += ", " + strings.Join(cols, ", ")
+	}
+	return "(SELECT " + sel + " FROM " + d.Table(m.Table) + " f" + strings.Join(joins, "") + ") t"
+}
+
+// joinAlias names a joined column inside the derived table.
+func joinAlias(dim string) string { return strings.ReplaceAll(dim, ".", "_") }
+
+// col is how a query names a dimension: its own column, or a joined one.
+func (e *Engine) col(name string) string {
+	if strings.Contains(name, ".") {
+		return e.D.Ident(joinAlias(name))
+	}
+	return e.D.Ident(name)
+}
+
+// qualify puts alias. in front of each column in a join's filter. The
+// filter must be one Countermark can read; otherwise it's used as written.
+func (e *Engine) qualify(filter, alias string) string {
+	s, err := sqlparse.Parse("SELECT 1 FROM t WHERE " + filter)
+	if err != nil {
+		return "(" + filter + ")"
+	}
+	return "(" + sqlparse.Render(s.Where, func(c string) string { return alias + "." + e.D.Ident(c) }) + ")"
+}
+
+// measureWhere is the measure's own filter, as a condition.
+func measureWhere(m Measure) []string {
+	if strings.TrimSpace(m.Filter) == "" {
+		return nil
+	}
+	return []string{"(" + m.Filter + ")"}
 }
 
 // Compile writes one SELECT for q.
@@ -82,15 +170,16 @@ func (e *Engine) Compile(q model.Query) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	where = append(measureWhere(m), where...)
 	d := e.D
-	from := " FROM " + d.Table(m.Table)
+	from := " FROM " + e.from(m)
 	switch {
 	case q.Top != nil:
 		t, col, ok := model.ParseRef(q.Top.By)
 		if !ok || !strings.EqualFold(t, m.Table) || !hasDim(m, col) {
 			return "", fmt.Errorf("%s can't be grouped by %s", m.Name, q.Top.By)
 		}
-		c := d.Ident(col)
+		c := e.col(col)
 		w := append(append([]string{}, where...), rng.where(d, m.DateColumn)...)
 		w = append(w, c+" IS NOT NULL")
 		return e.limit("SELECT", c+" AS k, "+m.Expr+" AS v"+from+whereClause(w)+" GROUP BY "+c+" ORDER BY v DESC"+d.NullsLast+", k", q.Top.N), nil
@@ -185,6 +274,10 @@ func (e *Engine) filters(m Measure, f map[string]string) ([]string, *span, error
 		}
 		return n, nil
 	}
+	key := m.DateColumn
+	if m.keyDate != "" {
+		key = m.keyDate
+	}
 	for _, k := range keys {
 		v := f[k]
 		t, col, ok := model.ParseRef(k)
@@ -193,21 +286,21 @@ func (e *Engine) filters(m Measure, f map[string]string) ([]string, *span, error
 		}
 		var err error
 		switch col {
-		case m.DateColumn + yearField:
+		case key + yearField:
 			year, err = num(col, v)
-		case m.DateColumn + quarterField:
+		case key + quarterField:
 			qtr, err = num(col, v)
-		case m.DateColumn + monthField:
+		case key + monthField:
 			month = v
-		case m.DateColumn + fiscalYearField:
+		case key + fiscalYearField:
 			fy, err = num(col, v)
-		case m.DateColumn + fiscalQtrField:
+		case key + fiscalQtrField:
 			fq, err = num(col, v)
 		default:
 			if !hasDim(m, col) {
 				return nil, nil, fmt.Errorf("%s isn't one of the dimensions of %s", col, m.Name)
 			}
-			c := e.D.Ident(col)
+			c := e.col(col)
 			if e.D.Text != nil {
 				c = e.D.Text(c)
 			}
@@ -277,8 +370,9 @@ func (e *Engine) SampleValues(ctx context.Context, dim model.Dimension, n int) (
 	if !found {
 		return nil, fmt.Errorf("no measure has %s", dim.Ref())
 	}
-	c := e.D.Ident(dim.Column)
-	q := e.limit("SELECT", c+" AS k, "+m.Expr+" AS v FROM "+e.D.Table(m.Table)+" WHERE "+c+" IS NOT NULL GROUP BY "+c+" ORDER BY v DESC"+e.D.NullsLast+", k", n)
+	c := e.col(dim.Column)
+	w := append(measureWhere(m), c+" IS NOT NULL")
+	q := e.limit("SELECT", c+" AS k, "+m.Expr+" AS v FROM "+e.from(m)+whereClause(w)+" GROUP BY "+c+" ORDER BY v DESC"+e.D.NullsLast+", k", n)
 	t, err := e.Execute(ctx, q)
 	if err != nil {
 		return nil, err
@@ -332,9 +426,10 @@ func ParseDay(s string) (time.Time, error) {
 func (e *Engine) Probe(m Measure) string {
 	cols := []string{e.D.Ident(m.DateColumn)}
 	for _, d := range m.Dimensions {
-		cols = append(cols, e.D.Ident(d))
+		cols = append(cols, e.col(d))
 	}
-	return e.limit("SELECT", strings.Join(cols, ", ")+" FROM "+e.D.Table(m.Table)+" WHERE 1 = 0", 1)
+	w := append(measureWhere(m), "1 = 0")
+	return e.limit("SELECT", strings.Join(cols, ", ")+" FROM "+e.from(m)+whereClause(w), 1)
 }
 
 // Catalogs reads each group's dates. A group whose dates can't be read has

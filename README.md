@@ -163,7 +163,7 @@ Secrets never go in this file. Use environment variables, like `${AGENT_TOKEN}`.
 
 ## Usage data
 
-The CLI sends anonymous counts so we know which platforms and commands to work on: a random install ID, the CLI version, OS and CPU, the command name, the platform kind, the number of tests, a score band, the run time and an error code. It never sends names, questions, answers, queries, numbers, file paths or credentials.
+From a terminal, after showing a notice once, the CLI sends anonymous counts so we know which platforms and commands to work on: a random install ID, the CLI version, OS and CPU, the command name, the platform kind, the number of tests, a score band, the run time and an error code. It never sends names, questions, answers, queries, numbers, file paths or credentials. In CI, from a pipe or a script, and with `--yes`, it sends nothing.
 
 Turn it off with `countermark telemetry off` or `DO_NOT_TRACK=1`. All of it is in one file: [`internal/telemetry/telemetry.go`](internal/telemetry/telemetry.go). Details: [Usage data](https://countermark.sh/docs/usage-data).
 
@@ -192,7 +192,7 @@ If you use Countermark in research or a report, please cite it. GitHub's "Cite t
 <!-- cite:start (written by tools/citation from CITATION.cff) -->
 APA:
 
-> Izuafa, A. (2026). *Countermark* (Version 0.2.18) [Computer software]. Izusoft Technologies. https://github.com/countermark-dev/countermark
+> Izuafa, A. (2026). *Countermark* (Version 0.3.0) [Computer software]. Izusoft Technologies. https://github.com/countermark-dev/countermark
 
 BibTeX:
 
@@ -200,7 +200,7 @@ BibTeX:
 @software{izuafa_countermark_2026,
   author    = {Izuafa, Abdulrafiu},
   title     = {Countermark},
-  version   = {0.2.18},
+  version   = {0.3.0},
   year      = {2026},
   publisher = {Izusoft Technologies},
   url       = {https://github.com/countermark-dev/countermark},

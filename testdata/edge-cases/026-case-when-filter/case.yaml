@@ -1,0 +1,44 @@
+# Edge case 26. Docs: https://countermark.sh/docs/edge-cases
+id: 26
+slug: case-when-filter
+title: A filter written inside the sum
+description: A view writes SUM(CASE WHEN status = 'paid' THEN amount END).
+trap: Read as a whole expression, it looks like a different measure from SUM(amount) where status = 'paid'.
+must: Read it as SUM(amount) where status = 'paid', so it counts as evidence for that definition.
+kind: discovery
+tables:
+- name: shop.orders
+  columns:
+  - name: id
+    type: int
+  - name: order_date
+    type: date
+  - name: region
+    type: text
+  - name: channel
+    type: text
+  - name: status
+    type: text
+  - name: amount
+    type: decimal
+  generate:
+    count: 240
+    values:
+      id: seq
+      order_date: days 2024-01-01 3
+      region: cycle North|South|East|West
+      channel: mod 2 Online|Retail
+      status: cycle paid|paid|paid|cancelled
+      amount: cycle 10|20.5|30|45.25|12
+  pk:
+  - id
+views:
+- name: shop.v_paid
+  sql: SELECT SUM(CASE WHEN status = 'paid' THEN amount END) AS paid_revenue FROM shop.orders
+expect:
+  main:
+  - name: paid_revenue
+    table: shop.orders
+    expr: SUM(amount)
+    filter: status = 'paid'
+    grade: B

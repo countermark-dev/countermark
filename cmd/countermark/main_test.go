@@ -11,9 +11,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/countermark-dev/countermark/internal/telemetry"
 )
 
 // These tests build the real binary, the way a source build and a release
@@ -30,12 +33,6 @@ func (c *capture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	c.bodies = append(c.bodies, string(b))
 	c.mu.Unlock()
 	w.WriteHeader(http.StatusOK)
-}
-
-func (c *capture) all() []string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return append([]string(nil), c.bodies...)
 }
 
 func (c *capture) count() int {
@@ -117,47 +114,40 @@ func TestSourceBuildSendsNothing(t *testing.T) {
 	}
 }
 
-// TestReleaseBuildTelemetry: with a key set by ldflags, as a release build
-// has, the notice shows once, events are sent, and DO_NOT_TRACK and
-// `countermark telemetry off` stop them.
-func TestReleaseBuildTelemetry(t *testing.T) {
+// TestReleaseBuildSendsNothingWithoutATerminal is guarantee 8 in TRUST.md,
+// on a real release build with a usage data key: run from a pipe, as in CI
+// or a script, it shows no notice and sends nothing, with or without --yes,
+// and a CI variable does the same. `telemetry status` says why it's off.
+// Sending from a terminal is tested in internal/cli (TestUsageDataOnlyFromATerminal).
+func TestReleaseBuildSendsNothingWithoutATerminal(t *testing.T) {
 	srv := &capture{}
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 	exe := build(t, "-s -w -X github.com/countermark-dev/countermark/internal/telemetry.Key=phc_test_key -X main.version=0.1.0-test")
-	env := append(home(t), "COUNTERMARK_TELEMETRY_URL="+ts.URL)
+	var env []string
+	for _, kv := range home(t) {
+		k, _, _ := strings.Cut(kv, "=")
+		if !slices.Contains(telemetry.CIVars, strings.ToUpper(k)) {
+			env = append(env, kv)
+		}
+	}
+	env = append(env, "COUNTERMARK_TELEMETRY_URL="+ts.URL)
 
-	_, errOut := runCM(t, exe, env, "version")
-	if !strings.Contains(errOut, notice) {
-		t.Fatalf("no first-run notice:\n%s", errOut)
-	}
-	if sent := srv.all(); len(sent) != 1 || !strings.Contains(sent[0], `"phc_test_key"`) || !strings.Contains(sent[0], `"command":"version"`) {
-		t.Fatalf("sent: %v", sent)
-	}
-	if _, errOut = runCM(t, exe, env, "version"); strings.Contains(errOut, notice) {
-		t.Error("the notice showed twice")
-	}
-	if srv.count() != 2 {
-		t.Fatalf("second command sent %d in all", srv.count())
-	}
-
-	// DO_NOT_TRACK stops sending, for this command only.
-	runCM(t, exe, append(env, "DO_NOT_TRACK=1"), "version")
-	if srv.count() != 2 {
-		t.Fatal("DO_NOT_TRACK=1 sent anyway")
-	}
-
-	// telemetry off stops it for good.
-	if out, errOut := runCM(t, exe, env, "telemetry", "off"); !strings.Contains(strings.ToLower(out+errOut), "off") {
-		t.Fatalf("telemetry off said:\n%s%s", out, errOut)
-	}
-	runCM(t, exe, env, "version")
-	runCM(t, exe, env, "--no-color", "demo", "--no-open")
-	if srv.count() != 2 {
-		t.Fatalf("sent %d after telemetry off", srv.count())
+	for _, args := range [][]string{{"version"}, {"version"}, {"--no-color", "demo", "--no-open"}, {"init", "--yes", "--agent", "demo"}} {
+		if _, errOut := runCM(t, exe, env, args...); strings.Contains(errOut, notice) {
+			t.Errorf("countermark %s showed the usage data notice from a pipe", strings.Join(args, " "))
+		}
 	}
 	out, errOut := runCM(t, exe, env, "telemetry", "status")
-	if !strings.Contains(out+errOut, "turned off with `countermark telemetry off`") {
-		t.Fatalf("status after off:\n%s%s", out, errOut)
+	if !strings.Contains(out+errOut, "Usage data is off: this isn't a terminal") {
+		t.Errorf("status from a pipe:\n%s%s", out, errOut)
+	}
+	out, errOut = runCM(t, exe, append(env, "GITHUB_ACTIONS=true"), "telemetry", "status")
+	if !strings.Contains(out+errOut, "Usage data is off: this is a CI run") {
+		t.Errorf("status in CI:\n%s%s", out, errOut)
+	}
+	runCM(t, exe, append(env, "CI=true"), "--no-color", "demo", "--no-open")
+	if n := srv.count(); n != 0 {
+		t.Fatalf("sent %d requests without a terminal", n)
 	}
 }

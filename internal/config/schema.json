@@ -138,7 +138,7 @@
       "$defs": {
         "measures": {
           "type": "array",
-          "description": "Measures to ask about. With measures, answers are scored (grade A). Without them, table mode (grade C, shown not scored).",
+          "description": "Measures to ask about. With measures, answers are scored (grade A, or B for a measure countermark discover found with evidence). Without them, table mode (grade C, shown not scored).",
           "items": {
             "type": "object",
             "additionalProperties": false,
@@ -149,8 +149,15 @@
               "table": {"type": "string", "description": "One table or view, like dbo.orders."},
               "date_column": {"type": "string", "description": "The date or time column questions about years, quarters and months filter on."},
               "fiscal_start_month": {"type": "integer", "minimum": 1, "maximum": 12, "description": "The month the fiscal year starts in. Fiscal 2026 ends in 2026."},
-              "dimensions": {"type": "array", "items": {"type": "string"}, "description": "Columns of the same table that questions filter and rank by."},
-              "unit": {"enum": ["currency", "count", "percent", "number"], "description": "Guessed from the name when left out."}
+              "dimensions": {"type": "array", "items": {"type": "string"}, "description": "Columns that questions filter and rank by. A column of a joined table is written table.column."},
+              "unit": {"enum": ["currency", "count", "percent", "number"], "description": "Guessed from the name when left out."},
+              "filter": {"type": "string", "description": "A condition every row must meet, in the source's own SQL: status <> 'cancelled'."},
+              "joins": {"type": "array", "description": "Many-to-one joins to dimension tables.", "items": {"type": "object", "additionalProperties": false, "required": ["table", "on"],
+                "properties": {"table": {"type": "string"}, "on": {"type": "array", "items": {"type": "array", "items": {"type": "string"}, "minItems": 2, "maxItems": 2}, "description": "Pairs of this table's column and the joined table's."}, "filter": {"type": "string", "description": "A condition on the joined table, like is_current = 1."}, "inferred": {"type": "boolean"}}}},
+              "grade": {"enum": ["A", "B", "C"], "description": "Set by countermark discover: B for a measure found in views, routines or history, C for one from the schema only. Leave it out for a measure you wrote."},
+              "evidence": {"type": "string", "description": "Set by countermark discover: where the measure was found."},
+              "alternatives": {"type": "array", "description": "Other definitions the database also supports. An answer that matches one is ambiguous, not wrong.", "items": {"type": "object", "additionalProperties": false, "required": ["label"],
+                "properties": {"label": {"type": "string"}, "expr": {"type": "string"}, "filter": {"type": "string"}, "date_column": {"type": "string"}}}}
             }
           }
         }
@@ -192,7 +199,8 @@
         "headline_grades": {"type": "array", "items": {"enum": ["A", "B", "C"]}, "default": ["A", "B"], "description": "Grades whose tests count in the score."},
         "tolerance": {"type": "string", "default": "0.5%", "description": "Relative like 0.5%, or absolute like 2."},
         "gate": {"type": "integer", "minimum": 0, "maximum": 100, "description": "run exits with 1 below this score."},
-        "min_consistency": {"type": "integer", "minimum": 0, "maximum": 100, "description": "With run.repeat above 1, run exits with 1 when the flip rate, the percent of questions whose runs gave different answers, is above this. 0 allows no flips."}
+        "min_consistency": {"type": "integer", "minimum": 0, "maximum": 100, "description": "With run.repeat above 1, run exits with 1 when the flip rate, the percent of questions whose runs gave different answers, is above this. 0 allows no flips."},
+        "fail_on_ambiguous": {"type": "boolean", "default": false, "description": "run exits with 1 when an answer matches another definition of a measure rather than the one in countermark.yaml."}
       }
     },
     "run": {

@@ -1,0 +1,403 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
+
+// Package edgecases loads the edge-case catalogue in testdata/edge-cases:
+// one numbered folder per case, each with a case.yaml that says what the
+// case is, the trap in it, what Countermark must do, the fixture data, and
+// what discovery must propose. Unit tests run every case in memory, CI
+// loads the same fixtures into Postgres, SQL Server and DuckDB, and the
+// website's /docs/edge-cases page is generated from the same files.
+package edgecases
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/countermark-dev/countermark/internal/discover"
+	"github.com/countermark-dev/countermark/internal/discover/memdb"
+)
+
+// Case is one entry of the catalogue.
+type Case struct {
+	ID          int    `yaml:"id" json:"id"`
+	Slug        string `yaml:"slug" json:"slug"`
+	Title       string `yaml:"title" json:"title"`
+	Description string `yaml:"description" json:"description"`
+	Trap        string `yaml:"trap" json:"trap"`
+	Must        string `yaml:"must" json:"must"`
+	// Kind is "discovery" (a fixture database), "answer" (agent replies)
+	// or "period" (which periods questions ask about).
+	Kind     string     `yaml:"kind" json:"kind"`
+	Tables   []TableDef `yaml:"tables" json:"-"`
+	Views    []DefSQL   `yaml:"views" json:"-"`
+	Routines []DefSQL   `yaml:"routines" json:"-"`
+	History  []DefSQL   `yaml:"history" json:"-"`
+	// Unread and Denied are what a sign-in with less permission sees.
+	Unread  []string `yaml:"unread" json:"-"`
+	Denied  []string `yaml:"denied" json:"-"`
+	Expect  Expect   `yaml:"expect" json:"-"`
+	Answers []Answer `yaml:"answers" json:"-"`
+	Period  *Period  `yaml:"period" json:"-"`
+	// Dir is the case's folder.
+	Dir string `yaml:"-" json:"dir"`
+	// Test is the test that runs it.
+	Test string `yaml:"-" json:"test"`
+}
+
+// Folder is the case's folder name, like 001-fan-out-join.
+func (c *Case) Folder() string { return fmt.Sprintf("%03d-%s", c.ID, c.Slug) }
+
+// TableDef is a fixture table.
+type TableDef struct {
+	Name     string        `yaml:"name"`
+	PK       []string      `yaml:"pk"`
+	FKs      []discover.FK `yaml:"fks"`
+	Columns  []ColumnDef   `yaml:"columns"`
+	Generate *Generate     `yaml:"generate"`
+	Rows     [][]any       `yaml:"rows"`
+	View     bool          `yaml:"view"`
+}
+
+// ColumnDef is a fixture column. Type is one of int, decimal, text, date,
+// timestamp, timestamptz and bool.
+type ColumnDef struct {
+	Name string `yaml:"name"`
+	Type string `yaml:"type"`
+}
+
+// Generate makes rows: Count rows, each column from a rule:
+//
+//	seq            1, 2, 3, ...
+//	seq 100        100, 101, ...
+//	days 2024-01-01 [step]   one date per row, step days apart
+//	cycle a|b|c    a, b, c, a, ...; "null" is a NULL
+//	mod 7 a|b|c    cycle, but stepping every 7 rows
+type Generate struct {
+	Count  int               `yaml:"count"`
+	Values map[string]string `yaml:"values"`
+}
+
+// DefSQL is a view, a routine or a query from history.
+type DefSQL struct {
+	Name string `yaml:"name"`
+	SQL  string `yaml:"sql"`
+	Runs int64  `yaml:"runs"`
+	// Dialects limits where CI creates it, when its SQL isn't portable.
+	Dialects []string `yaml:"dialects"`
+}
+
+// Expect is what discovery must do with the fixture.
+type Expect struct {
+	// Main lists proposals that must exist, by table, expr and filter.
+	Main []MainDef `yaml:"main"`
+	// NotMain lists definitions that must never be the main one.
+	NotMain []MainDef `yaml:"not_main"`
+	// Declined lists text that must appear in a decline.
+	Declined []string `yaml:"declined"`
+	// Skipped is how many statements must be skipped, when set.
+	Skipped *int `yaml:"skipped"`
+	// NoDimension lists columns that must not be dimensions.
+	NoDimension []string `yaml:"no_dimension"`
+	// Dimensions lists dimensions that must be offered.
+	Dimensions []string `yaml:"dimensions"`
+	// Fiscal is the fiscal start month every proposal must have.
+	Fiscal *int `yaml:"fiscal_start_month"`
+	// Alternatives lists alternatives that must be worked out.
+	Alternatives []MainDef `yaml:"alternatives"`
+	// Notes lists text that must appear in some proposal's notes.
+	Notes []string `yaml:"notes"`
+	// None says discovery must propose nothing at all.
+	None bool `yaml:"none"`
+	// On replaces these expectations on one database, by flavor name, for
+	// a case where that database's own rules change the right answer. A
+	// golden.<flavor>.json beside golden.json goes with it.
+	On map[string]Expect `yaml:"on"`
+}
+
+// For is the case as it runs on one database: its expectations there.
+func (c *Case) For(flavor string) *Case {
+	e, ok := c.Expect.On[flavor]
+	if !ok {
+		return c
+	}
+	cc := *c
+	cc.Expect = e
+	return &cc
+}
+
+// GoldenFile is the golden file for the case on one database.
+func (c *Case) GoldenFile(flavor string) string {
+	if _, ok := c.Expect.On[flavor]; ok {
+		return "golden." + flavor + ".json"
+	}
+	return "golden.json"
+}
+
+// MainDef names a definition.
+type MainDef struct {
+	Name       string `yaml:"name"`
+	Table      string `yaml:"table"`
+	Expr       string `yaml:"expr"`
+	Filter     string `yaml:"filter"`
+	DateColumn string `yaml:"date_column"`
+	Grade      string `yaml:"grade"`
+}
+
+// Period is the dates a period case's data covers, and the check to run:
+// "partial" or "empty".
+type Period struct {
+	First string `yaml:"first"`
+	Last  string `yaml:"last"`
+	Now   string `yaml:"now"`
+	Check string `yaml:"check"`
+}
+
+// Answer is an agent reply and what scoring must make of it.
+type Answer struct {
+	Question string  `yaml:"question"`
+	Unit     string  `yaml:"unit"`
+	Expected float64 `yaml:"expected"`
+	Reply    string  `yaml:"reply"`
+	Verdict  string  `yaml:"verdict"` // pass, fail or unclear
+}
+
+// Load reads every case in dir, in order of ID.
+func Load(dir string) ([]*Case, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var out []*Case
+	seen := map[int]string{}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(dir, e.Name(), "case.yaml"))
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", e.Name(), err)
+		}
+		var c Case
+		dec := yaml.NewDecoder(strings.NewReader(string(b)))
+		dec.KnownFields(true)
+		if err := dec.Decode(&c); err != nil {
+			return nil, fmt.Errorf("%s/case.yaml: %w", e.Name(), err)
+		}
+		c.Dir = filepath.ToSlash(filepath.Join("testdata/edge-cases", e.Name()))
+		if c.Folder() != e.Name() {
+			return nil, fmt.Errorf("%s: its folder should be %s, from its id and slug", e.Name(), c.Folder())
+		}
+		if prev, ok := seen[c.ID]; ok {
+			return nil, fmt.Errorf("%s and %s have the same id", prev, e.Name())
+		}
+		seen[c.ID] = e.Name()
+		for _, f := range []struct{ k, v string }{{"title", c.Title}, {"description", c.Description}, {"trap", c.Trap}, {"must", c.Must}} {
+			if strings.TrimSpace(f.v) == "" {
+				return nil, fmt.Errorf("%s: no %s", e.Name(), f.k)
+			}
+		}
+		switch c.Kind {
+		case "discovery", "answer", "period":
+		default:
+			return nil, fmt.Errorf("%s: kind is %q, not discovery or answer", e.Name(), c.Kind)
+		}
+		c.Test = "TestEdgeCases/" + c.Folder()
+		out = append(out, &c)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
+}
+
+// Kind maps a fixture type to what discovery sees.
+func Kind(typ string) (discover.Kind, bool) {
+	switch typ {
+	case "int", "decimal":
+		return discover.KindNumber, false
+	case "text":
+		return discover.KindText, false
+	case "date", "timestamp":
+		return discover.KindDate, false
+	case "timestamptz":
+		return discover.KindDate, true
+	case "bool":
+		return discover.KindBool, false
+	}
+	return discover.KindOther, false
+}
+
+// Build makes the catalog discovery reads and the in-memory database its
+// prober counts, from the case's fixture.
+func (c *Case) Build() (*discover.Catalog, *memdb.DB, error) {
+	cat := &discover.Catalog{Unread: c.Unread, Denied: c.Denied}
+	db := &memdb.DB{Tables: map[string]*memdb.Table{}}
+	for _, td := range c.Tables {
+		rows, err := td.Data()
+		if err != nil {
+			return nil, nil, fmt.Errorf("%s: %w", td.Name, err)
+		}
+		t := discover.Table{Name: td.Name, Rows: int64(len(rows)), PK: td.PK, FKs: td.FKs, View: td.View}
+		for _, cd := range td.Columns {
+			k, zoned := Kind(cd.Type)
+			if k == discover.KindOther {
+				return nil, nil, fmt.Errorf("%s.%s: type %q isn't one the fixtures know", td.Name, cd.Name, cd.Type)
+			}
+			t.Columns = append(t.Columns, discover.Column{Name: cd.Name, Type: cd.Type, Kind: k, Zoned: zoned})
+		}
+		cat.Tables = append(cat.Tables, t)
+		db.Tables[strings.ToLower(td.Name)] = &memdb.Table{Table: t, Data: rows}
+	}
+	for _, v := range c.Views {
+		cat.Defs = append(cat.Defs, discover.Def{Kind: "view", Name: v.Name, SQL: v.SQL})
+	}
+	for _, r := range c.Routines {
+		cat.Defs = append(cat.Defs, discover.Def{Kind: "routine", Name: r.Name, SQL: r.SQL})
+	}
+	for _, h := range c.History {
+		runs := h.Runs
+		if runs == 0 {
+			runs = 1
+		}
+		cat.Defs = append(cat.Defs, discover.Def{Kind: "history", SQL: h.SQL, Runs: runs})
+	}
+	return cat, db, nil
+}
+
+// Data gives the table's rows, generated then explicit, each in column
+// order, typed: float64, string, bool, time.Time or nil.
+func (td *TableDef) Data() ([][]memdb.Value, error) {
+	var rows [][]memdb.Value
+	if g := td.Generate; g != nil {
+		for k := range g.Values {
+			found := false
+			for _, c := range td.Columns {
+				if c.Name == k {
+					found = true
+				}
+			}
+			if !found {
+				return nil, fmt.Errorf("generate names %s, which isn't a column", k)
+			}
+		}
+		for i := 0; i < g.Count; i++ {
+			row := make([]memdb.Value, len(td.Columns))
+			for j, c := range td.Columns {
+				rule, ok := g.Values[c.Name]
+				if !ok {
+					continue
+				}
+				v, err := generated(rule, i, c.Type)
+				if err != nil {
+					return nil, fmt.Errorf("%s: %w", c.Name, err)
+				}
+				row[j] = v
+			}
+			rows = append(rows, row)
+		}
+	}
+	for _, r := range td.Rows {
+		if len(r) != len(td.Columns) {
+			return nil, fmt.Errorf("a row has %d values for %d columns", len(r), len(td.Columns))
+		}
+		row := make([]memdb.Value, len(r))
+		for j, v := range r {
+			x, err := typed(v, td.Columns[j].Type)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", td.Columns[j].Name, err)
+			}
+			row[j] = x
+		}
+		rows = append(rows, row)
+	}
+	return rows, nil
+}
+
+func generated(rule string, i int, typ string) (memdb.Value, error) {
+	f := strings.Fields(rule)
+	if len(f) == 0 {
+		return nil, fmt.Errorf("an empty rule")
+	}
+	switch f[0] {
+	case "seq":
+		start := 1
+		if len(f) > 1 {
+			n, err := strconv.Atoi(f[1])
+			if err != nil {
+				return nil, err
+			}
+			start = n
+		}
+		return typed(start+i, typ)
+	case "days":
+		if len(f) < 2 {
+			return nil, fmt.Errorf("days needs a start date")
+		}
+		d, err := time.Parse("2006-01-02", f[1])
+		if err != nil {
+			return nil, err
+		}
+		step := 1
+		if len(f) > 2 {
+			if step, err = strconv.Atoi(f[2]); err != nil {
+				return nil, err
+			}
+		}
+		t := d.AddDate(0, 0, i*step)
+		if typ == "timestamp" || typ == "timestamptz" {
+			t = t.Add(23*time.Hour + 30*time.Minute) // late in the day: time zones move it
+		}
+		return t, nil
+	case "cycle", "mod":
+		every := 1
+		vals := f[1:]
+		if f[0] == "mod" {
+			if len(f) < 3 {
+				return nil, fmt.Errorf("mod needs a step and values")
+			}
+			n, err := strconv.Atoi(f[1])
+			if err != nil {
+				return nil, err
+			}
+			every, vals = n, f[2:]
+		}
+		parts := strings.Split(strings.Join(vals, " "), "|")
+		v := parts[(i/every)%len(parts)]
+		if v == "null" {
+			return nil, nil
+		}
+		return typed(v, typ)
+	}
+	return nil, fmt.Errorf("the rule %q isn't one of seq, days, cycle and mod", rule)
+}
+
+func typed(v any, typ string) (memdb.Value, error) {
+	if v == nil {
+		return nil, nil
+	}
+	s := fmt.Sprint(v)
+	if s == "null" {
+		return nil, nil
+	}
+	switch typ {
+	case "int", "decimal":
+		return strconv.ParseFloat(s, 64)
+	case "bool":
+		return strconv.ParseBool(s)
+	case "date":
+		return time.Parse("2006-01-02", s)
+	case "timestamp", "timestamptz":
+		for _, l := range []string{time.RFC3339, "2006-01-02 15:04:05", "2006-01-02"} {
+			if t, err := time.Parse(l, s); err == nil {
+				return t, nil
+			}
+		}
+		return nil, fmt.Errorf("%q isn't a time", s)
+	}
+	return s, nil
+}

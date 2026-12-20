@@ -27,6 +27,7 @@ func (a *App) root() *cobra.Command {
 			return nil
 		},
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+			a.ran = true
 			if a.Debug != "" && a.Debug != "redacted" && a.Debug != "full" {
 				return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{What: "--debug=" + a.Debug + " isn't known", Why: []string{"--debug takes no value, or full."},
 					Fixes: []ui.Fix{{Label: "Fix", Text: "use --debug for a log without data values, or --debug=full for everything"}}}}
@@ -52,11 +53,16 @@ func (a *App) root() *cobra.Command {
 			}
 			platform.DeviceCode = a.DeviceCode
 			platform.ConsentAsk = nil
-			if asksForWrite(cmd.Name()) && a.mode().Animate && a.Stdin != nil && !a.JSON {
+			if asksForWrite(cmd.Name()) && a.canAsk() && !a.JSON {
 				platform.ConsentAsk = a.askConsent
 			}
-			if a.Telemetry != nil && cmd.Name() != "telemetry" && !a.JSON && !a.Quiet {
-				a.Telemetry.Notice(a.Err)
+			if a.Telemetry != nil {
+				a.Telemetry.Terminal = a.inTerminal()
+				f := cmd.Flags().Lookup("yes")
+				a.Telemetry.Yes = f != nil && f.Value.String() == "true"
+				if cmd.Name() != "telemetry" && !a.JSON && !a.Quiet {
+					a.Telemetry.Notice(a.Err)
+				}
 			}
 			return nil
 		},
@@ -87,8 +93,9 @@ func (a *App) root() *cobra.Command {
 	})
 	root.CompletionOptions.DisableDefaultCmd = true
 
-	root.AddCommand(a.demoCmd(), a.initCmd(), a.doctorCmd(), a.genCmd(), a.runCmd(), a.reportCmd(), a.diffCmd(), a.ciCmd(),
+	root.AddCommand(a.demoCmd(), a.initCmd(), a.discoverCmd(), a.doctorCmd(), a.genCmd(), a.verifyCmd(), a.runCmd(), a.reportCmd(), a.diffCmd(), a.ciCmd(),
 		a.authCmd(), a.telemetryCmd(), a.selfUpdateCmd(), a.versionCmd())
+	root.AddCommand(a.extra...)
 	return root
 }
 

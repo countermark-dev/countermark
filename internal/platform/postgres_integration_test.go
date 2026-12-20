@@ -90,6 +90,7 @@ engine:
     auth: { method: password, user: cm_reader, password: "${CM_TEST_PG_PASSWORD}" }
 `
 	t.Run("measures", func(t *testing.T) { checkSQLSource(t, base+testMeasures("sales.orders", "COUNT(*)")) })
+	t.Run("definitions", func(t *testing.T) { checkSQLDefinitions(t, base+definitionMeasures("sales.orders")) })
 	t.Run("measures on a view", func(t *testing.T) { checkSQLSource(t, base+testMeasures("sales.v_orders", "COUNT(*)")) })
 	t.Run("table mode", func(t *testing.T) { checkSQLTables(t, base) })
 

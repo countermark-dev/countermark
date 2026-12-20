@@ -1,0 +1,51 @@
+{
+  "proposals": [
+    {
+      "sentence": "Number of order: the number of rows in order, by Région. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "number_of_order",
+      "table": "shop.order",
+      "expr": "COUNT(*)",
+      "date_column": "date",
+      "dimensions": [
+        {
+          "name": "Région",
+          "column": "Région",
+          "table": "shop.order"
+        }
+      ],
+      "grade": "C"
+    },
+    {
+      "sentence": "Größe: the sum of Größe on order, by Région. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "Größe",
+      "table": "shop.order",
+      "expr": "SUM(\"Größe\")",
+      "date_column": "date",
+      "dimensions": [
+        {
+          "name": "Région",
+          "column": "Région",
+          "table": "shop.order"
+        }
+      ],
+      "grade": "C"
+    },
+    {
+      "sentence": "Select: the sum of select on order, by Région. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "select",
+      "table": "shop.order",
+      "expr": "SUM(\"select\")",
+      "date_column": "date",
+      "dimensions": [
+        {
+          "name": "Région",
+          "column": "Région",
+          "table": "shop.order"
+        }
+      ],
+      "grade": "C"
+    }
+  ],
+  "parsed": 0,
+  "skipped": 0
+}

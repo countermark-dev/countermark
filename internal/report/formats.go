@@ -68,8 +68,12 @@ func FileName(f Format) string {
 	return "countermark-report.html"
 }
 
+// JSONSchema names the layout of the JSON report.
+const JSONSchema = "countermark.report/1"
+
 // JSONReport is the --format json output. Format 1; fields are only ever added.
 type JSONReport struct {
+	Schema    string       `json:"schema"`
 	Format    int          `json:"format"`
 	Version   string       `json:"countermark_version"`
 	Agent     string       `json:"agent"`
@@ -85,7 +89,10 @@ type JSONReport struct {
 	Since     *JSONSince   `json:"since_last_run,omitempty"`
 	Causes    []JSONCause  `json:"causes"`
 	Conflicts []string     `json:"conflicts"`
-	Tests     []JSONTest   `json:"tests"`
+	// Ambiguous lists answers that match another definition the database
+	// also supports.
+	Ambiguous []JSONAmbiguous `json:"ambiguous"`
+	Tests     []JSONTest      `json:"tests"`
 	// Repeat and Consistency are set only when each question was asked
 	// more than once (run --repeat).
 	Repeat      int              `json:"repeat,omitempty"`
@@ -93,6 +100,10 @@ type JSONReport struct {
 	// Credit says whether the "Tested with Countermark" link is on
 	// (report.credit), for tools that write their own comment.
 	Credit bool `json:"credit"`
+	// RunID names the run saved in .countermark/runs. Provenance is what
+	// the run was made from; countermark verify checks both.
+	RunID      string            `json:"run_id,omitempty"`
+	Provenance *model.Provenance `json:"provenance,omitempty"`
 }
 
 // JSONConsistency says how often repeated questions got the same answer.
@@ -114,6 +125,16 @@ type JSONFlip struct {
 	ID       string   `json:"id"`
 	Question string   `json:"question"`
 	Answers  []string `json:"answers"`
+}
+
+// JSONAmbiguous is one answer that matches another definition of a measure.
+type JSONAmbiguous struct {
+	ID        string `json:"id"`
+	Question  string `json:"question"`
+	Got       string `json:"got"`
+	Expected  string `json:"expected"`
+	Used      string `json:"definition_used"`
+	Supported string `json:"definition_supported"`
 }
 
 // JSONSince is the change from the previous run.
@@ -155,9 +176,13 @@ type JSONTest struct {
 
 // JSONOf builds the JSON report.
 func JSONOf(v View) JSONReport {
-	j := JSONReport{Format: 1, Version: v.Version, Agent: v.Agent, StartedAt: v.StartedAt, Seconds: v.Duration.Seconds(),
+	j := JSONReport{Schema: JSONSchema, Format: 1, Version: v.Version, Agent: v.Agent, StartedAt: v.StartedAt, Seconds: v.Duration.Seconds(),
 		Sample: v.Sample, Score: v.Score, Gate: v.Gate, GatePass: v.GatePass, Tolerance: v.Tolerance, Counts: v.Counts,
-		Causes: []JSONCause{}, Conflicts: v.Conflicts, Tests: []JSONTest{}, Credit: v.Credit}
+		Causes: []JSONCause{}, Conflicts: v.Conflicts, Ambiguous: []JSONAmbiguous{}, Tests: []JSONTest{}, Credit: v.Credit,
+		RunID: v.RunID, Provenance: v.Provenance}
+	for _, a := range v.Ambiguous {
+		j.Ambiguous = append(j.Ambiguous, JSONAmbiguous{ID: a.ID, Question: a.Question, Got: a.Said, Expected: a.Right, Used: a.Used, Supported: a.Supported})
+	}
 	if c := v.Consistency; c != nil {
 		j.Repeat = c.Repeat
 		j.Consistency = &JSONConsistency{Repeat: c.Repeat, Asked: c.Asked, RightEvery: c.RightEvery, Flipped: c.Flipped,
@@ -228,6 +253,9 @@ func MarkdownText(v View) string {
 		fmt.Fprintf(&b, " (%s since %s)", signed(*v.Delta), v.SinceDate)
 	}
 	fmt.Fprintf(&b, ". %d pass, %d fail, %d unclear", v.Counts.Pass, v.Counts.Fail, v.Counts.Unclear)
+	if v.Counts.Ambiguous > 0 {
+		fmt.Fprintf(&b, ", %d ambiguous", v.Counts.Ambiguous)
+	}
 	if v.Gate > 0 {
 		if v.GatePass {
 			fmt.Fprintf(&b, ". Gate %d: passed", v.Gate)
@@ -264,6 +292,13 @@ func MarkdownText(v View) string {
 		}
 		b.WriteString("\n")
 	}
+	if len(v.Ambiguous) > 0 {
+		b.WriteString("| Ambiguous | Question | Agent said | Definition the agent used | Definition the evidence supports |\n|---|---|---:|---|---|\n")
+		for _, a := range v.Ambiguous {
+			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s |\n", a.ID, mdCell(a.Question), mdCell(a.Said), mdCell(a.Used), mdCell(a.Supported))
+		}
+		b.WriteString("\n")
+	}
 	var kept []string
 	if v.Counts.GradeC > 0 {
 		kept = append(kept, plural(v.Counts.GradeC, "grade C test"))
@@ -276,6 +311,9 @@ func MarkdownText(v View) string {
 	}
 	if len(kept) > 0 {
 		fmt.Fprintf(&b, "Kept out of the score: %s.\n", strings.Join(kept, ", "))
+	}
+	if v.Proof != "" {
+		b.WriteString("\n<sub>" + v.Proof + "</sub>\n")
 	}
 	if v.Credit {
 		b.WriteString("\n<sub>Tested with [Countermark](" + SiteURL + ")</sub>\n")

@@ -1,0 +1,56 @@
+# Edge case 38. Docs: https://countermark.sh/docs/edge-cases
+id: 38
+slug: postgres-stored-views
+title: Views as Postgres stores them
+description: 'Postgres keeps a view''s SQL in its own words: casts written ::text, joins in parentheses, every condition in parentheses, and each column named by its table.'
+trap: Read as written, that SQL looks like nothing anyone typed, and the filter in it doesn't match the same filter in the team's queries.
+must: Read the stored form, drop the casts that change nothing, and find the same definition and filter as from the SQL the team wrote.
+kind: discovery
+tables:
+- name: shop.orders
+  columns:
+  - name: id
+    type: int
+  - name: order_date
+    type: date
+  - name: region
+    type: text
+  - name: channel
+    type: text
+  - name: status
+    type: text
+  - name: amount
+    type: decimal
+  - name: net_amount
+    type: decimal
+  generate:
+    count: 240
+    values:
+      id: seq
+      order_date: days 2024-01-01 3
+      region: cycle North|South|East|West
+      channel: mod 2 Online|Retail
+      status: cycle paid|paid|paid|cancelled
+      amount: cycle 10|20.5|30|45.25|12
+      net_amount: cycle 9|18|27|40
+  pk:
+  - id
+views:
+- name: shop.v_revenue
+  sql: " SELECT sum(orders.net_amount) AS revenue\n   FROM shop.orders\n  WHERE ((orders.status)::text <> 'cancelled'::text);"
+- name: shop.v_revenue_region
+  sql: " SELECT orders.region,\n    sum(orders.net_amount) AS revenue\n   FROM shop.orders\n  WHERE (orders.status <> 'cancelled'::text)\n  GROUP BY orders.region;"
+history:
+- sql: SELECT SUM(net_amount) FROM shop.orders WHERE status <> 'cancelled' AND order_date >= $1
+  runs: 40
+expect:
+  main:
+  - name: revenue
+    table: shop.orders
+    expr: SUM(net_amount)
+    filter: status <> 'cancelled'
+    grade: B
+  alternatives:
+  - table: shop.orders
+    expr: SUM(net_amount)
+    filter: ''

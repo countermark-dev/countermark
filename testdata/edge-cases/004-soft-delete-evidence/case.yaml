@@ -1,0 +1,57 @@
+# Edge case 4. Docs: https://countermark.sh/docs/edge-cases
+id: 4
+slug: soft-delete-evidence
+title: Soft deletes, with a view that leaves them out
+description: Orders are never deleted. A deleted_at time is set instead, and the team's views leave those rows out.
+trap: Adding up every row counts deleted orders.
+must: Make leaving out deleted rows part of the main definition, because the views do it, and work out the total with deleted rows as an alternative.
+kind: discovery
+tables:
+- name: shop.orders
+  columns:
+  - name: id
+    type: int
+  - name: order_date
+    type: date
+  - name: region
+    type: text
+  - name: channel
+    type: text
+  - name: status
+    type: text
+  - name: amount
+    type: decimal
+  - name: deleted_at
+    type: timestamp
+  generate:
+    count: 240
+    values:
+      id: seq
+      order_date: days 2024-01-01 3
+      region: cycle North|South|East|West
+      channel: mod 2 Online|Retail
+      status: cycle paid|paid|paid|cancelled
+      amount: cycle 10|20.5|30|45.25|12
+      deleted_at: cycle null|null|null|null|2025-02-01 10:00:00
+  pk:
+  - id
+views:
+- name: shop.v_revenue
+  sql: SELECT SUM(amount) AS revenue FROM shop.orders WHERE deleted_at IS NULL
+- name: shop.v_revenue_by_region
+  sql: SELECT region, SUM(amount) AS revenue FROM shop.orders WHERE deleted_at IS NULL GROUP BY region
+expect:
+  main:
+  - name: revenue
+    table: shop.orders
+    expr: SUM(amount)
+    filter: deleted_at IS NULL
+    grade: B
+  alternatives:
+  - table: shop.orders
+    expr: SUM(amount)
+    filter: ''
+  not_main:
+  - table: shop.orders
+    expr: SUM(amount)
+    filter: ''

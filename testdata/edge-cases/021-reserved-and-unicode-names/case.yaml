@@ -1,0 +1,41 @@
+# Edge case 21. Docs: https://countermark.sh/docs/edge-cases
+id: 21
+slug: reserved-and-unicode-names
+title: Reserved words and Unicode names
+description: A table named "order" has columns named "select", "Région" and "Größe".
+trap: Unquoted, these names break the query or name something else.
+must: Quote names as the database needs, keep Unicode names as they are, and name the measures after the columns.
+kind: discovery
+tables:
+- name: shop.order
+  pk:
+  - id
+  columns:
+  - name: id
+    type: int
+  - name: date
+    type: date
+  - name: Région
+    type: text
+  - name: select
+    type: decimal
+  - name: Größe
+    type: decimal
+  generate:
+    count: 120
+    values:
+      id: seq
+      date: days 2024-01-01 5
+      Région: cycle Île-de-France|Bretagne
+      select: cycle 1|2|3
+      Größe: cycle 5.5|7
+expect:
+  main:
+  - name: select
+    table: shop.order
+    expr: SUM("select")
+  - name: Größe
+    table: shop.order
+    expr: SUM("Größe")
+  dimensions:
+  - Région

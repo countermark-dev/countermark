@@ -1,0 +1,106 @@
+{
+  "proposals": [
+    {
+      "sentence": "Number of orders: the number of rows in orders, by region, channel or status. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "number_of_orders",
+      "table": "shop.orders",
+      "expr": "COUNT(*)",
+      "date_column": "order_date",
+      "dimensions": [
+        {
+          "name": "region",
+          "column": "region",
+          "table": "shop.orders"
+        },
+        {
+          "name": "channel",
+          "column": "channel",
+          "table": "shop.orders"
+        },
+        {
+          "name": "status",
+          "column": "status",
+          "table": "shop.orders"
+        }
+      ],
+      "grade": "C"
+    },
+    {
+      "sentence": "Amount: the sum of amount on orders, by region, channel or status. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "amount",
+      "table": "shop.orders",
+      "expr": "SUM(amount)",
+      "date_column": "order_date",
+      "dimensions": [
+        {
+          "name": "region",
+          "column": "region",
+          "table": "shop.orders"
+        },
+        {
+          "name": "channel",
+          "column": "channel",
+          "table": "shop.orders"
+        },
+        {
+          "name": "status",
+          "column": "status",
+          "table": "shop.orders"
+        }
+      ],
+      "grade": "C"
+    },
+    {
+      "sentence": "Revenue: the sum of net_amount on orders, leaving out orders where status is cancelled, by region, channel or status. Found in 3 views and 412 of your team's queries.",
+      "name": "revenue",
+      "table": "shop.orders",
+      "expr": "SUM(net_amount)",
+      "filter": "status \u003c\u003e 'cancelled'",
+      "date_column": "order_date",
+      "dimensions": [
+        {
+          "name": "region",
+          "column": "region",
+          "table": "shop.orders"
+        },
+        {
+          "name": "channel",
+          "column": "channel",
+          "table": "shop.orders"
+        },
+        {
+          "name": "status",
+          "column": "status",
+          "table": "shop.orders"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "view",
+          "name": "shop.v_revenue"
+        },
+        {
+          "kind": "view",
+          "name": "shop.v_revenue_channel"
+        },
+        {
+          "kind": "view",
+          "name": "shop.v_revenue_region"
+        },
+        {
+          "kind": "history",
+          "runs": 412
+        }
+      ],
+      "grade": "B",
+      "alternatives": [
+        {
+          "label": "with no filter",
+          "expr": "SUM(net_amount)"
+        }
+      ]
+    }
+  ],
+  "parsed": 5,
+  "skipped": 0
+}

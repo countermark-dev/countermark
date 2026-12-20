@@ -4,7 +4,39 @@ All notable changes to Countermark. Newest first.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, minor versions may include breaking changes, and we'll always call them out under **Breaking**.
 
-## [Unreleased]
+## [0.3.0] - 2026-12-20
+
+### Breaking
+
+- Exit codes are now fixed, and won't change without a major version: 0 passed, 1 a gate failed (the score, consistency, or an ambiguous answer with `--fail-on-ambiguous`) or `verify` found a change, 2 a problem in the config, the command or a permission, 3 can't reach or sign in to the platform or agent, 4 a bug in Countermark, 130 interrupted. Two of them moved: an interrupted run, or a no to "Go on?", now exits 130, the code shells expect after Ctrl+C. It was 4. Exit 4 now means a bug in Countermark. A failed sign-in now exits 3, with can't reach, instead of 2. If a script checks for 4 after Ctrl+C, change it to 130.
+- `doctor --json` is now an object: `{"schema": "countermark.doctor/1", "ok": true, "checks": [...]}`, with each check's `name`, `status` (ok, warn or fail), `detail`, `why`, `fix`, `command`, `note` and `code`. It was a bare list with capitalized keys.
+
+### Added
+
+- Discovery, in Public preview. `countermark init` reads the tables, keys, views, routines and query history your sign-in can already read on Postgres, SQL Server and Azure SQL, BigQuery and files, and proposes measures, each in one sentence. It asks one question, lets you leave any out by number, and writes them to countermark.yaml. Measures you write yourself always win. A measure with evidence from a view, a routine or your team's queries is grade B and scored; one from the schema alone is grade C and shown but not scored. Discovery uses no language model, only reads, and never asks for more access. `countermark discover` runs it on its own, `--yes` and `--drop 2,4` for CI, and `gen --discover` uses what it finds without writing anything. It never offers a column that looks like personal or secret data, like names, email, phone numbers or passwords, as a dimension, so their values never go into a question.
+- The ambiguous outcome: when an answer matches another definition of a measure the database also supports, it gets its own section in the report and is left out of the score. `score.fail_on_ambiguous` or `--fail-on-ambiguous` fails the run on one.
+- `countermark verify <report.json>`. Every report and saved run records the Countermark version, the sha256 of countermark.yaml and the test file, and a fingerprint of each table it used. `verify` checks each again and works the score out again from the recorded answers. `--offline` checks only the files and the score.
+- The agent's own SQL is run to explain a miss. When an answer fails and the agent shares its query (`agent.query`) in the language of the database Countermark reads, Countermark runs it read-only, after the guard. If it gives the right answer, the cause is `misreported`: the query was right and the reply wasn't.
+- TRUST.md: eight guarantees, each with the CI tests that hold it.
+- 40 numbered edge cases in `testdata/edge-cases`, each run in CI, the discovery ones on Postgres 17, SQL Server and DuckDB. The Break Countermark issue form turns a new one into a case.
+- `doctor` says what discovery can read with your sign-in, and what it couldn't.
+- `init --auth password` with `--engine postgres` or `--engine sqlserver` writes the user and password as environment variables, `${PGUSER}` and `${PGPASSWORD}` or `${SQLSERVER_USER}` and `${SQLSERVER_PASSWORD}`, so init connects and finds measures at once, with no secret in the file.
+- A discovery run on the Pagila sample database, on PostgreSQL 17 in GitHub Actions. `testdata/pagila` sets it up on any machine.
+- Every `--json` output has a `schema`: `countermark.report/1`, `discover/1`, `gen/1`, `verify/1`, `diff/1` and `version/1`.
+
+### Changed
+
+- Usage data no longer comes from CI or pipes. It's only sent from a terminal, after its notice has been shown there once. In CI, from a pipe or a script, with `--yes`, or with `--json` before the notice has been seen, nothing is sent. The `ci` field is gone, since a CI run sends nothing. `countermark telemetry status` says why it's off. This is guarantee 8 in TRUST.md.
+- `doctor` shows each status as a word beside its symbol, for screen readers, and every failed check has a fix line.
+- A bug in Countermark prints what happened and where to report it. The stack trace is shown only with `--debug`.
+- Ctrl+C in any command says nothing is half-written and gives the command to run again. Countermark writes every file whole or not at all.
+- Countermark asks a question only when both input and output are a terminal.
+- Discovery on files keeps one DuckDB open for its queries: 50 files of 5,000 rows each take about a third of the time.
+
+### Fixed
+
+- A long reply made of numbers and separators took time in the square of its length.
+- With less than a full year of data, `gen` asked only about last month and last quarter. It now asks about each month the data covers from its first day to its last.
 
 ## [0.2.18] - 2026-12-19
 

@@ -1,0 +1,45 @@
+{
+  "proposals": [
+    {
+      "sentence": "Number of orders: the number of rows in orders, by region, channel, status or currency. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "number_of_orders",
+      "table": "shop.orders",
+      "expr": "COUNT(*)",
+      "date_column": "order_date",
+      "dimensions": [
+        {
+          "name": "region",
+          "column": "region",
+          "table": "shop.orders"
+        },
+        {
+          "name": "channel",
+          "column": "channel",
+          "table": "shop.orders"
+        },
+        {
+          "name": "status",
+          "column": "status",
+          "table": "shop.orders"
+        },
+        {
+          "name": "currency",
+          "column": "currency",
+          "table": "shop.orders"
+        }
+      ],
+      "grade": "C",
+      "notes": [
+        "Counts rows in every currency in currency."
+      ]
+    }
+  ],
+  "declined": [
+    {
+      "what": "shop.orders: SUM of amount",
+      "why": "orders has more than one currency in currency, so adding it up would mix currencies. Write a measure that converts them first, or one per currency."
+    }
+  ],
+  "parsed": 0,
+  "skipped": 0
+}

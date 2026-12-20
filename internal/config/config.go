@@ -18,6 +18,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/countermark-dev/countermark/internal/fsx"
 	"github.com/countermark-dev/countermark/internal/model"
 	"github.com/countermark-dev/countermark/internal/score"
 )
@@ -153,6 +154,10 @@ type Score struct {
 	// questions whose runs gave different answers) is above it. Only with
 	// run.repeat above 1. Unset means no check; 0 allows no flips.
 	MinConsistency *int `yaml:"min_consistency,omitempty"`
+	// FailOnAmbiguous fails the run when an answer matches another
+	// definition of a measure (the ambiguous outcome) rather than the one
+	// in countermark.yaml.
+	FailOnAmbiguous bool `yaml:"fail_on_ambiguous,omitempty"`
 }
 
 // Run controls asking.
@@ -665,7 +670,7 @@ func Write(path string, c *Config) error {
 	if err := enc.Encode(minimal(c)); err != nil {
 		return err
 	}
-	return os.WriteFile(path, buf.Bytes(), 0o644)
+	return fsx.WriteAtomic(path, buf.Bytes())
 }
 
 // minimal drops settings that equal the defaults, so init writes a short file.
@@ -735,7 +740,7 @@ func SetAuthTenant(path, tenant string) error {
 	if err := enc.Encode(&doc); err != nil {
 		return err
 	}
-	return os.WriteFile(path, buf.Bytes(), 0o644)
+	return fsx.WriteAtomic(path, buf.Bytes())
 }
 
 // mapValue is the value node for key in a YAML map, or nil.
@@ -746,4 +751,84 @@ func mapValue(m *yaml.Node, key string) *yaml.Node {
 		}
 	}
 	return nil
+}
+
+// AddMeasures adds measures under engine.<engine>.measures and keeps
+// everything else in the file as it was. A measure whose name is already
+// there is left out: what a person wrote always wins. It returns the names
+// added.
+func AddMeasures(path, engine string, measures []*yaml.Node) ([]string, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, &Error{Path: path, What: err.Error(), Fix: "check the file can be read"}
+	}
+	var doc yaml.Node
+	if err := yaml.Unmarshal(b, &doc); err != nil {
+		var ce *Error
+		if errors.As(friendlyYAML(err), &ce) {
+			ce.Path = path
+			return nil, ce
+		}
+		return nil, err
+	}
+	if doc.Kind != yaml.DocumentNode || len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
+		return nil, &Error{Path: path, What: "the file has no settings in it", Fix: "start over: countermark init --force"}
+	}
+	block := func(parent *yaml.Node, key string, kind yaml.Kind) (*yaml.Node, error) {
+		v := mapValue(parent, key)
+		if v == nil {
+			tag := "!!map"
+			if kind == yaml.SequenceNode {
+				tag = "!!seq"
+			}
+			v = &yaml.Node{Kind: kind, Tag: tag}
+			parent.Content = append(parent.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, v)
+		}
+		if v.Kind == yaml.ScalarNode && v.Value == "" {
+			// engine: { postgres: } leaves the block empty.
+			v.Kind, v.Tag, v.Style = kind, "", 0
+		}
+		if v.Kind != kind {
+			return nil, &Error{Path: path, What: key + ": isn't laid out as expected", Fix: "check it against https://countermark.sh/docs/config"}
+		}
+		return v, nil
+	}
+	eng, err := block(doc.Content[0], "engine", yaml.MappingNode)
+	if err != nil {
+		return nil, err
+	}
+	one, err := block(eng, engine, yaml.MappingNode)
+	if err != nil {
+		return nil, err
+	}
+	list, err := block(one, "measures", yaml.SequenceNode)
+	if err != nil {
+		return nil, err
+	}
+	have := map[string]bool{}
+	for _, m := range list.Content {
+		if n := mapValue(m, "name"); n != nil {
+			have[strings.ToLower(n.Value)] = true
+		}
+	}
+	var added []string
+	for _, m := range measures {
+		n := mapValue(m, "name")
+		if n == nil || have[strings.ToLower(n.Value)] {
+			continue
+		}
+		have[strings.ToLower(n.Value)] = true
+		list.Content = append(list.Content, m)
+		added = append(added, n.Value)
+	}
+	if len(added) == 0 {
+		return nil, nil
+	}
+	var buf bytes.Buffer
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	if err := enc.Encode(&doc); err != nil {
+		return nil, err
+	}
+	return added, fsx.WriteAtomic(path, buf.Bytes())
 }

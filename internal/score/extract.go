@@ -66,11 +66,16 @@ var (
 	numRun   = regexp.MustCompile(`^[\d.,'\x{2019}\x{00a0}\x{202f}\x{2009}]+`)
 )
 
+// maxNumber is the longest number, in bytes, Countermark reads.
+// No real number is longer, and trying every length of a long run of
+// digits and commas would take time in the square of it.
+const maxNumber = 64
+
 // matchNumber returns the longest start of s that is a whole number and
 // isn't followed by a digit. A plain leftmost match can stop inside a number:
 // in "0.0525", ".052" looks like a thousands group, which would leave 0.052.
 func matchNumber(s string) string {
-	run := numRun.FindString(s)
+	run := numRun.FindString(s[:min(len(s), maxNumber)])
 	for l := len(run); l > 0; l-- {
 		if l < len(s) && (!utf8.RuneStart(s[l]) || isASCIIDigit(s[l])) {
 			continue // inside a separator's bytes, or the number goes on
@@ -102,6 +107,12 @@ func Extract(text string) []Number {
 			continue
 		}
 		if n, end, ok := parseAt(text, i); ok {
+			if k := len(out); k > 0 && n.Start < out[k-1].End {
+				// "5$10": the $ was the end of the first number, so it
+				// can't also start this one.
+				n.Start = out[k-1].End
+				n.Raw = strings.TrimSpace(text[n.Start:n.End])
+			}
 			out = append(out, n)
 			i = end
 			continue
@@ -217,7 +228,7 @@ func parseAt(text string, start int) (Number, int, bool) {
 		}
 	case strings.HasSuffix(t2, "("):
 		parenOpen = true
-	case strings.HasSuffix(strings.ToLower(t2), "minus "), strings.HasSuffix(strings.ToLower(t2), "minus"):
+	case hasWordSuffix(t2, "minus "), hasWordSuffix(t2, "minus"):
 		neg = true
 	}
 
@@ -302,7 +313,7 @@ func parseAt(text string, start int) (Number, int, bool) {
 	n.Year = plainInt && !n.Scaled && !n.Percent && n.Currency == "" && value >= 1900 && value <= 2100 && math.Trunc(value) == value
 	// Ordinals: 3rd, 2nd, 1st, 4th.
 	if !n.Scaled && !n.Percent && n.Currency == "" {
-		lr := strings.ToLower(rest)
+		lr := strings.ToLower(rest[:min(len(rest), 4)]) // the longest suffix, and the byte after it
 		for _, suf := range []string{"st", "nd", "rd", "th"} {
 			if strings.HasPrefix(lr, suf) {
 				after := lr[len(suf):]
@@ -313,6 +324,11 @@ func parseAt(text string, start int) (Number, int, bool) {
 		}
 	}
 	return n, n.End, true
+}
+
+// hasWordSuffix reports whether s ends with w, in any case.
+func hasWordSuffix(s, w string) bool {
+	return len(s) >= len(w) && strings.EqualFold(s[len(s)-len(w):], w)
 }
 
 func hasWordPrefix(s, w string) bool {

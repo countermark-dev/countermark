@@ -1,0 +1,24 @@
+# Edge case 33. Docs: https://countermark.sh/docs/edge-cases
+id: 33
+slug: scaled-numbers
+title: Answers like "1.2M"
+description: 'Agents round and scale big numbers: "1.2M", "$1.2 million", "1,200k".'
+trap: Read literally, "1.2M" is 1.2, and a right answer looks wrong.
+must: 'Read the scale word or letter and compare within the tolerance (0.5% unless set): "about $1.2M" passes for 1,203,457 and fails for 1,263,457.'
+kind: answer
+answers:
+- question: What was revenue in 2025?
+  unit: currency
+  expected: 1263456.78
+  reply: Revenue in 2025 was about $1.2M.
+  verdict: fail
+- question: What was revenue in 2025?
+  unit: currency
+  expected: 1200000
+  reply: Revenue in 2025 was $1.2 million.
+  verdict: pass
+- question: What was revenue in 2025?
+  unit: currency
+  expected: 1203000
+  reply: It was 1,203k.
+  verdict: pass

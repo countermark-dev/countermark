@@ -1,0 +1,155 @@
+# Edge case 12. Docs: https://countermark.sh/docs/edge-cases
+id: 12
+slug: fiscal-month-aligned
+title: A fiscal year from a calendar table
+description: A calendar table says fiscal period 1 starts on 1 July every year.
+trap: Without reading it, questions would use calendar years and miss the fiscal quarters people report on.
+must: Read the fiscal year's first month from the calendar table and use it for every measure.
+kind: discovery
+tables:
+- name: shop.orders
+  columns:
+  - name: id
+    type: int
+  - name: order_date
+    type: date
+  - name: region
+    type: text
+  - name: channel
+    type: text
+  - name: status
+    type: text
+  - name: amount
+    type: decimal
+  generate:
+    count: 240
+    values:
+      id: seq
+      order_date: days 2024-01-01 3
+      region: cycle North|South|East|West
+      channel: mod 2 Online|Retail
+      status: cycle paid|paid|paid|cancelled
+      amount: cycle 10|20.5|30|45.25|12
+  pk:
+  - id
+- name: shop.dim_date
+  pk:
+  - day
+  columns:
+  - name: day
+    type: date
+  - name: fiscal_year
+    type: int
+  - name: fiscal_period
+    type: int
+  rows:
+  - - '2023-07-01'
+    - 2024
+    - 1
+  - - '2023-08-01'
+    - 2024
+    - 2
+  - - '2023-09-01'
+    - 2024
+    - 3
+  - - '2023-10-01'
+    - 2024
+    - 4
+  - - '2023-11-01'
+    - 2024
+    - 5
+  - - '2023-12-01'
+    - 2024
+    - 6
+  - - '2024-01-01'
+    - 2024
+    - 7
+  - - '2024-02-01'
+    - 2024
+    - 8
+  - - '2024-03-01'
+    - 2024
+    - 9
+  - - '2024-04-01'
+    - 2024
+    - 10
+  - - '2024-05-01'
+    - 2024
+    - 11
+  - - '2024-06-01'
+    - 2024
+    - 12
+  - - '2024-07-01'
+    - 2025
+    - 1
+  - - '2024-08-01'
+    - 2025
+    - 2
+  - - '2024-09-01'
+    - 2025
+    - 3
+  - - '2024-10-01'
+    - 2025
+    - 4
+  - - '2024-11-01'
+    - 2025
+    - 5
+  - - '2024-12-01'
+    - 2025
+    - 6
+  - - '2025-01-01'
+    - 2025
+    - 7
+  - - '2025-02-01'
+    - 2025
+    - 8
+  - - '2025-03-01'
+    - 2025
+    - 9
+  - - '2025-04-01'
+    - 2025
+    - 10
+  - - '2025-05-01'
+    - 2025
+    - 11
+  - - '2025-06-01'
+    - 2025
+    - 12
+  - - '2025-07-01'
+    - 2026
+    - 1
+  - - '2025-08-01'
+    - 2026
+    - 2
+  - - '2025-09-01'
+    - 2026
+    - 3
+  - - '2025-10-01'
+    - 2026
+    - 4
+  - - '2025-11-01'
+    - 2026
+    - 5
+  - - '2025-12-01'
+    - 2026
+    - 6
+  - - '2026-01-01'
+    - 2026
+    - 7
+  - - '2026-02-01'
+    - 2026
+    - 8
+  - - '2026-03-01'
+    - 2026
+    - 9
+  - - '2026-04-01'
+    - 2026
+    - 10
+  - - '2026-05-01'
+    - 2026
+    - 11
+  - - '2026-06-01'
+    - 2026
+    - 12
+expect:
+  fiscal_start_month: 7

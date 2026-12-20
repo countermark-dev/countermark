@@ -1,0 +1,11 @@
+{
+  "proposals": null,
+  "declined": [
+    {
+      "what": "shop.orders",
+      "why": "It has no rows, so there's nothing to check answers against."
+    }
+  ],
+  "parsed": 0,
+  "skipped": 0
+}

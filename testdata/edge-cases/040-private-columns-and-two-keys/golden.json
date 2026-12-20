@@ -1,0 +1,102 @@
+{
+  "proposals": [
+    {
+      "sentence": "Number of orders: the number of rows in orders, by channel, language name or staff store. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "number_of_orders",
+      "table": "shop.orders",
+      "expr": "COUNT(*)",
+      "date_column": "order_date",
+      "dimensions": [
+        {
+          "name": "channel",
+          "column": "channel",
+          "table": "shop.orders"
+        },
+        {
+          "name": "languages.name",
+          "column": "name",
+          "table": "shop.languages"
+        },
+        {
+          "name": "staff.store",
+          "column": "store",
+          "table": "shop.staff"
+        }
+      ],
+      "joins": [
+        {
+          "table": "shop.languages",
+          "on": [
+            [
+              "language_id",
+              "id"
+            ]
+          ]
+        },
+        {
+          "table": "shop.staff",
+          "on": [
+            [
+              "staff_id",
+              "id"
+            ]
+          ]
+        }
+      ],
+      "grade": "C"
+    },
+    {
+      "sentence": "Amount: the sum of amount on orders, by channel, language name or staff store. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "amount",
+      "table": "shop.orders",
+      "expr": "SUM(amount)",
+      "date_column": "order_date",
+      "dimensions": [
+        {
+          "name": "channel",
+          "column": "channel",
+          "table": "shop.orders"
+        },
+        {
+          "name": "languages.name",
+          "column": "name",
+          "table": "shop.languages"
+        },
+        {
+          "name": "staff.store",
+          "column": "store",
+          "table": "shop.staff"
+        }
+      ],
+      "joins": [
+        {
+          "table": "shop.languages",
+          "on": [
+            [
+              "language_id",
+              "id"
+            ]
+          ]
+        },
+        {
+          "table": "shop.staff",
+          "on": [
+            [
+              "staff_id",
+              "id"
+            ]
+          ]
+        }
+      ],
+      "grade": "C"
+    }
+  ],
+  "declined": [
+    {
+      "what": "the join from orders to languages on original_language_id",
+      "why": "orders already joins languages on language_id, and a second join to the same table would make its columns ambiguous."
+    }
+  ],
+  "parsed": 0,
+  "skipped": 0
+}

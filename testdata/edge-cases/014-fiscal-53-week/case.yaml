@@ -1,0 +1,157 @@
+# Edge case 14. Docs: https://countermark.sh/docs/edge-cases
+id: 14
+slug: fiscal-53-week
+title: 53-week fiscal years
+description: A calendar table defines 52 or 53-week fiscal years that start on a different day each year.
+trap: The fiscal year doesn't start on the same date each year, so no month-based rule matches it.
+must: Decline the fiscal calendar and say why. Ask about calendar years only.
+kind: discovery
+tables:
+- name: shop.orders
+  columns:
+  - name: id
+    type: int
+  - name: order_date
+    type: date
+  - name: region
+    type: text
+  - name: channel
+    type: text
+  - name: status
+    type: text
+  - name: amount
+    type: decimal
+  generate:
+    count: 240
+    values:
+      id: seq
+      order_date: days 2024-01-01 3
+      region: cycle North|South|East|West
+      channel: mod 2 Online|Retail
+      status: cycle paid|paid|paid|cancelled
+      amount: cycle 10|20.5|30|45.25|12
+  pk:
+  - id
+- name: shop.dim_date
+  pk:
+  - day
+  columns:
+  - name: day
+    type: date
+  - name: fiscal_year
+    type: int
+  - name: fiscal_period
+    type: int
+  rows:
+  - - '2023-07-02'
+    - 2024
+    - 1
+  - - '2023-07-30'
+    - 2024
+    - 2
+  - - '2023-08-27'
+    - 2024
+    - 3
+  - - '2023-10-01'
+    - 2024
+    - 4
+  - - '2023-10-29'
+    - 2024
+    - 5
+  - - '2023-11-26'
+    - 2024
+    - 6
+  - - '2023-12-31'
+    - 2024
+    - 7
+  - - '2024-01-28'
+    - 2024
+    - 8
+  - - '2024-02-25'
+    - 2024
+    - 9
+  - - '2024-03-31'
+    - 2024
+    - 10
+  - - '2024-04-28'
+    - 2024
+    - 11
+  - - '2024-05-26'
+    - 2024
+    - 12
+  - - '2024-06-30'
+    - 2025
+    - 1
+  - - '2024-07-28'
+    - 2025
+    - 2
+  - - '2024-08-25'
+    - 2025
+    - 3
+  - - '2024-09-29'
+    - 2025
+    - 4
+  - - '2024-10-27'
+    - 2025
+    - 5
+  - - '2024-11-24'
+    - 2025
+    - 6
+  - - '2024-12-29'
+    - 2025
+    - 7
+  - - '2025-01-26'
+    - 2025
+    - 8
+  - - '2025-02-23'
+    - 2025
+    - 9
+  - - '2025-03-30'
+    - 2025
+    - 10
+  - - '2025-04-27'
+    - 2025
+    - 11
+  - - '2025-05-25'
+    - 2025
+    - 12
+  - - '2025-06-29'
+    - 2026
+    - 1
+  - - '2025-07-27'
+    - 2026
+    - 2
+  - - '2025-08-24'
+    - 2026
+    - 3
+  - - '2025-09-28'
+    - 2026
+    - 4
+  - - '2025-10-26'
+    - 2026
+    - 5
+  - - '2025-11-23'
+    - 2026
+    - 6
+  - - '2025-12-28'
+    - 2026
+    - 7
+  - - '2026-01-25'
+    - 2026
+    - 8
+  - - '2026-02-22'
+    - 2026
+    - 9
+  - - '2026-03-29'
+    - 2026
+    - 10
+  - - '2026-04-26'
+    - 2026
+    - 11
+  - - '2026-05-24'
+    - 2026
+    - 12
+expect:
+  declined:
+  - 53-week
+  fiscal_start_month: 0

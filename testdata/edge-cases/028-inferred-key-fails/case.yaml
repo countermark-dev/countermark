@@ -1,0 +1,58 @@
+# Edge case 28. Docs: https://countermark.sh/docs/edge-cases
+id: 28
+slug: inferred-key-fails
+title: A name that matches but values that don't
+description: orders.customer_id has values that aren't in customers.id.
+trap: Joining would drop or misplace orders.
+must: Decline the key and say why.
+kind: discovery
+tables:
+- name: shop.orders
+  columns:
+  - name: id
+    type: int
+  - name: order_date
+    type: date
+  - name: region
+    type: text
+  - name: channel
+    type: text
+  - name: status
+    type: text
+  - name: amount
+    type: decimal
+  - name: customer_id
+    type: int
+  generate:
+    count: 240
+    values:
+      id: seq
+      order_date: days 2024-01-01 3
+      region: cycle North|South|East|West
+      channel: mod 2 Online|Retail
+      status: cycle paid|paid|paid|cancelled
+      amount: cycle 10|20.5|30|45.25|12
+      customer_id: cycle 1|2|99|4
+  pk:
+  - id
+- name: shop.customers
+  pk:
+  - id
+  columns:
+  - name: id
+    type: int
+  - name: segment
+    type: text
+  - name: country
+    type: text
+  generate:
+    count: 30
+    values:
+      id: seq
+      segment: cycle Consumer|Business|Public
+      country: cycle NG|GH|KE|ZA|EG
+expect:
+  declined:
+  - aren't in
+  no_dimension:
+  - customers.segment

@@ -1,0 +1,121 @@
+# Edge case 40. Docs: https://countermark.sh/docs/edge-cases
+id: 40
+slug: private-columns-and-two-keys
+title: Personal data, one-value columns and two keys to one table
+description: Orders point to the staff member who took them and twice to a languages table, once for the language and once for the original language. Staff rows hold names, emails, usernames and passwords. One column has a single value, and active is a yes-or-no flag kept as a number.
+trap: Names, emails and passwords as dimensions would put their values into questions sent to the agent. A column with one value can't tell rows apart. Joining languages twice makes its name column ambiguous, and adding up active isn't a measure.
+must: Never offer a personal or secret column as a dimension, nor a column with one value. Join languages once, by language_id, which is filled in on every row, and say why the second key isn't joined. Don't propose the sum of active.
+kind: discovery
+tables:
+- name: shop.languages
+  pk:
+  - id
+  columns:
+  - name: id
+    type: int
+  - name: name
+    type: text
+  generate:
+    count: 3
+    values:
+      id: seq
+      name: cycle English|French|German
+- name: shop.staff
+  pk:
+  - id
+  columns:
+  - name: id
+    type: int
+  - name: first_name
+    type: text
+  - name: last_name
+    type: text
+  - name: email
+    type: text
+  - name: username
+    type: text
+  - name: password
+    type: text
+  - name: store
+    type: text
+  generate:
+    count: 4
+    values:
+      id: seq
+      first_name: cycle Ann|Bo|Cy|Di
+      last_name: cycle Ray|Lee|Kim|Fox
+      email: cycle ann@example.com|bo@example.com|cy@example.com|di@example.com
+      username: cycle ann|bo|cy|di
+      password: cycle 8d2f|1a9c|77e0|c3b5
+      store: cycle North|South
+- name: shop.orders
+  pk:
+  - id
+  fks:
+  - cols:
+    - original_language_id
+    ref: shop.languages
+    ref_cols:
+    - id
+  - cols:
+    - staff_id
+    ref: shop.staff
+    ref_cols:
+    - id
+  - cols:
+    - language_id
+    ref: shop.languages
+    ref_cols:
+    - id
+  columns:
+  - name: id
+    type: int
+  - name: order_date
+    type: date
+  - name: staff_id
+    type: int
+  - name: language_id
+    type: int
+  - name: original_language_id
+    type: int
+  - name: channel
+    type: text
+  - name: country
+    type: text
+  - name: active
+    type: int
+  - name: amount
+    type: decimal
+  generate:
+    count: 240
+    values:
+      id: seq
+      order_date: days 2024-01-01 3
+      staff_id: cycle 1|2|3|4
+      language_id: cycle 1|2|3
+      original_language_id: cycle null|null|2
+      channel: mod 2 Online|Retail
+      country: cycle Peru
+      active: cycle 1|1|1|0
+      amount: cycle 10|20.5|30|45.25|12
+expect:
+  main:
+  - table: shop.orders
+    expr: SUM(amount)
+    grade: C
+  not_main:
+  - table: shop.orders
+    expr: SUM(active)
+  dimensions:
+  - channel
+  - staff.store
+  - languages.name
+  no_dimension:
+  - country
+  - staff.first_name
+  - staff.last_name
+  - staff.email
+  - staff.username
+  - staff.password
+  declined:
+  - already joins languages on language_id, and a second join to the same table would make its columns ambiguous

@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -21,7 +22,7 @@ func (a *App) genCmd() *cobra.Command {
 	var max, phrasings int
 	var seed int64
 	var only []string
-	var refresh bool
+	var refresh, useDiscovery bool
 	cmd := &cobra.Command{
 		Use:   "gen",
 		Short: "Writes tests and gets right answers",
@@ -36,6 +37,11 @@ func (a *App) genCmd() *cobra.Command {
 			conn, err := a.connect(ctx, cfg)
 			if err != nil {
 				return err
+			}
+			if useDiscovery {
+				if conn, err = a.withDiscovered(ctx, cfg, conn); err != nil {
+					return err
+				}
 			}
 			defer func() { _ = conn.Close() }()
 
@@ -113,11 +119,13 @@ func (a *App) genCmd() *cobra.Command {
 	f.Int64Var(&seed, "seed", 7, "seed for picking questions; the same seed writes the same tests")
 	f.StringSliceVar(&only, "only", nil, "only these sources: model, examples, file, tables")
 	f.BoolVar(&refresh, "refresh", false, "ignore the existing test file and write it again")
+	f.BoolVar(&useDiscovery, "discover", false, "also use the measures discovery finds in your database, in memory, without writing them to countermark.yaml")
 	document(f,
 		flagDoc{Name: "max", When: "fewer tests for a quick, cheaper run; more for a big model", Example: "countermark gen --max 50"},
 		flagDoc{Name: "phrasings", When: "1 for a fast first run; more to check the agent copes with other wording", Example: "countermark gen --phrasings 1"},
 		flagDoc{Name: "seed", When: "you want a different set of questions from the same sources", Example: "countermark gen --seed 42"},
 		flagDoc{Name: "only", When: "one source changed and only its tests need writing again", Example: "countermark gen --only file"},
+		flagDoc{Name: "discover", When: "to try discovered measures before adding them with countermark discover", Example: "countermark gen --discover"},
 		flagDoc{Name: "refresh", When: "the test file is broken, or you want to start from scratch", Example: "countermark gen --refresh"},
 	)
 	return withExamples(cmd,
@@ -183,11 +191,35 @@ func (a *App) genSummary(out *gen.Output, path string) {
 	}
 	m := a.mode()
 	if a.JSON {
-		fmt.Fprintf(a.Out, `{"tests":%d,"added":%d,"changed":%d,"removed":%d,"failed":%d,"conflicts":%d,"file":%q}`+"\n",
-			out.Count(), added, changed, removed, len(out.Failed), out.Conflicts, path)
+		type failure struct {
+			ID       string `json:"id,omitempty"`
+			Question string `json:"question"`
+			Error    string `json:"error"`
+		}
+		fails := []failure{}
+		for _, f := range out.Failed {
+			fails = append(fails, failure{ID: f.Test.ID, Question: f.Test.Question, Error: f.Err.Error()})
+		}
+		_ = json.NewEncoder(a.Out).Encode(struct {
+			Schema    string    `json:"schema"`
+			Tests     int       `json:"tests"`
+			Added     int       `json:"added"`
+			Changed   int       `json:"changed"`
+			Removed   int       `json:"removed"`
+			Failed    int       `json:"failed"`
+			Conflicts int       `json:"conflicts"`
+			File      string    `json:"file"`
+			Failures  []failure `json:"failures"`
+		}{GenSchema, out.Count(), added, changed, removed, len(out.Failed), out.Conflicts, path, fails})
 		return
 	}
 	if a.Quiet || !m.Animate {
+		if !a.Quiet {
+			// Results go to stdout; why some were left out goes to stderr.
+			for _, f := range out.Failed {
+				fmt.Fprintf(a.Err, "warning: no right answer, left out: %s (%v)\n", f.Test.Question, f.Err)
+			}
+		}
 		ui.Printer{W: a.Out, M: ui.Plain}.Raw("tests=%d added=%d changed=%d removed=%d failed=%d conflicts=%d file=%s",
 			out.Count(), added, changed, removed, len(out.Failed), out.Conflicts, path)
 		return
@@ -209,6 +241,10 @@ func (a *App) genSummary(out *gen.Output, path string) {
 	p.Line("%s Next: %s", m.Arrow(), m.Bold("countermark run"))
 	p.Blank()
 }
+
+// GenSchema names the layout of gen --json. Fields are only ever added
+// within one schema.
+const GenSchema = "countermark.gen/1"
 
 func pluralWord(n int, one, many string) string {
 	if n == 1 {

@@ -1,0 +1,69 @@
+{
+  "proposals": [
+    {
+      "sentence": "Number of orders: the number of rows in orders, by region, channel or status. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "number_of_orders",
+      "table": "shop.orders",
+      "expr": "COUNT(*)",
+      "date_column": "order_date",
+      "dimensions": [
+        {
+          "name": "region",
+          "column": "region",
+          "table": "shop.orders"
+        },
+        {
+          "name": "channel",
+          "column": "channel",
+          "table": "shop.orders"
+        },
+        {
+          "name": "status",
+          "column": "status",
+          "table": "shop.orders"
+        }
+      ],
+      "grade": "C"
+    },
+    {
+      "sentence": "Paid revenue: the sum of amount on orders, only orders where status is paid, by region, channel or status. Found in the view shop.v_paid.",
+      "name": "paid_revenue",
+      "table": "shop.orders",
+      "expr": "SUM(amount)",
+      "filter": "status = 'paid'",
+      "date_column": "order_date",
+      "dimensions": [
+        {
+          "name": "region",
+          "column": "region",
+          "table": "shop.orders"
+        },
+        {
+          "name": "channel",
+          "column": "channel",
+          "table": "shop.orders"
+        },
+        {
+          "name": "status",
+          "column": "status",
+          "table": "shop.orders"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "view",
+          "name": "shop.v_paid"
+        }
+      ],
+      "grade": "B",
+      "alternatives": [
+        {
+          "label": "with no filter",
+          "expr": "SUM(amount)"
+        }
+      ]
+    }
+  ],
+  "parsed": 1,
+  "skipped": 0
+}

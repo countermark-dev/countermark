@@ -346,3 +346,95 @@ func insertRows(table string, date func(time.Time) string) []string {
 	}
 	return out
 }
+
+// definitionMeasures is a discovered measure: grade B, a filter from the
+// evidence, and one other definition without it.
+func definitionMeasures(table string) string {
+	return `
+    measures:
+      - name: web_revenue
+        expr: SUM(amount)
+        table: ` + table + `
+        date_column: order_date
+        dimensions: [region]
+        filter: channel = 'Web'
+        grade: B
+        evidence: 1 view
+        alternatives:
+          - label: revenue from every channel
+            filter: ""
+`
+}
+
+// checkSQLDefinitions checks the candidate answers of a discovered measure
+// against the rows: the right answer keeps the filter, the other definition
+// doesn't, and an agent that gives the other one is ambiguous, not wrong.
+func checkSQLDefinitions(t *testing.T, yml string) {
+	t.Helper()
+	ctx := context.Background()
+	c, err := openData(ctx, parseConfig(t, yml), "an HTTP agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if c.Close != nil {
+			_ = c.Close()
+		}
+	}()
+	out, err := gen.Generate(ctx, gen.Input{Sources: c.Sources, Engine: c.Engine, ComputedBy: c.ComputedBy,
+		Options: model.GenOptions{Max: 30, Phrasings: 1, Seed: 7, Now: testNow}, Tolerance: score.DefaultTolerance, Now: testNow}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Failed) > 0 {
+		t.Fatalf("%d answers failed, first: %v", len(out.Failed), out.Failed[0].Err)
+	}
+	rows := testOrders()
+	checked := 0
+	for _, tt := range out.Tests {
+		if tt.Query == nil || tt.Status == model.StatusConflict || tt.Unit == model.UnitList {
+			continue
+		}
+		if tt.Grade != model.GradeB || tt.Evidence != "1 view" {
+			t.Fatalf("%s: grade %s, evidence %q", tt.ID, tt.Grade, tt.Evidence)
+		}
+		web := *tt.Query
+		web.Filters = map[string]string{"orders[channel]": "Web"}
+		for k, v := range tt.Query.Filters {
+			web.Filters[k] = v
+		}
+		if want := oracle(t, rows, web); !sameAnswer(tt.Expected, want) {
+			t.Errorf("%s: right answer %s, want %s", tt.Question, answerText(tt.Expected), answerText(want))
+			continue
+		}
+		var alt *model.Alternate
+		for i := range tt.Alternates {
+			if tt.Alternates[i].Cause == score.CauseDefinition {
+				alt = &tt.Alternates[i]
+			}
+		}
+		all := oracle(t, rows, *tt.Query)
+		if alt == nil || alt.Value == nil {
+			if sameAnswer(tt.Expected, all) {
+				continue // both definitions give the same number here
+			}
+			t.Fatalf("%s: no candidate answer for the other definition", tt.Question)
+		}
+		if !sameAnswer(model.Answer{Num: alt.Value}, all) {
+			t.Errorf("%s: candidate %v, want %s", tt.Question, *alt.Value, answerText(all))
+		}
+		said := model.FormatPlain(*alt.Value)
+		if tt.Unit == model.UnitPercent {
+			said = model.FormatPlain(*alt.Value*100) + "%"
+		}
+		res := score.Judge(tt, &model.Reply{Text: "The answer is " + said + "."}, score.DefaultTolerance)
+		if res.Verdict != model.Ambiguous || res.CauseAgent != "revenue from every channel" {
+			t.Errorf("%s: said %s, verdict %s (%s)", tt.Question, said, res.Verdict, res.Cause)
+		}
+		checked++
+	}
+	if checked < 5 {
+		t.Fatalf("only %d tests had another definition to check", checked)
+	}
+	t.Logf("%d candidate answers checked", checked)
+}

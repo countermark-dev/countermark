@@ -110,3 +110,28 @@ func TestCheckSelectRefusesTheRest(t *testing.T) {
 		}
 	}
 }
+
+// FuzzCheckSelect checks the guard's promise: whatever it lets through,
+// it refuses once a write is appended, and CheckSelect is never looser
+// than Check.
+func FuzzCheckSelect(f *testing.F) {
+	for _, s := range []string{
+		"SELECT 1", "WITH a AS (SELECT 1) SELECT * FROM a", "SELECT 'x;DROP' FROM t", "SELECT /* ; */ 1",
+		"SELECT \"a;b\" FROM [t;u]", "select 1 -- ; delete", "SELECT 1;", "SELECT $$;$$",
+	} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, q string) {
+		if CheckSelect(q) != nil {
+			return
+		}
+		if err := Check(q); err != nil {
+			t.Fatalf("CheckSelect let %q through but Check refused it: %v", q, err)
+		}
+		for _, w := range []string{"\n; DELETE FROM t", "\n; DROP TABLE t", "\n; UPDATE t SET a = 1"} {
+			if CheckSelect(q+w) == nil {
+				t.Fatalf("CheckSelect let %q through", q+w)
+			}
+		}
+	})
+}

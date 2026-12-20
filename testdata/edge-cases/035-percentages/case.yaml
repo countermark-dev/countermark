@@ -1,0 +1,24 @@
+# Edge case 35. Docs: https://countermark.sh/docs/edge-cases
+id: 35
+slug: percentages
+title: Percentages
+description: The right answer is a share, 0.125, and agents write "12.5%" or "12.5 percent".
+trap: Compared as numbers, 12.5 isn't 0.125.
+must: Read a percent sign or word as hundredths.
+kind: answer
+answers:
+- question: By what percent did revenue change from 2024 to 2025?
+  unit: percent
+  expected: 0.125
+  reply: Revenue grew 12.5%.
+  verdict: pass
+- question: By what percent did revenue change from 2024 to 2025?
+  unit: percent
+  expected: 0.125
+  reply: It grew by 12.5 percent.
+  verdict: pass
+- question: By what percent did revenue change from 2024 to 2025?
+  unit: percent
+  expected: 0.125
+  reply: It grew 15%.
+  verdict: fail

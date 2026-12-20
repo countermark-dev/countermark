@@ -28,7 +28,7 @@ func Combine(t model.Test, attempts []model.Result, tol Tolerance) model.Result 
 		return model.Result{TestID: t.ID, Question: t.Question, Verdict: model.Errored, Error: "not asked"}
 	}
 	pick := -1
-	for _, want := range []model.Verdict{model.Fail, model.Unclear, model.Errored} {
+	for _, want := range []model.Verdict{model.Fail, model.Ambiguous, model.Unclear, model.Errored} {
 		for i, a := range attempts {
 			if a.Verdict == want {
 				pick = i

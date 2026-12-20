@@ -1,0 +1,35 @@
+# Edge case 9. Docs: https://countermark.sh/docs/edge-cases
+id: 9
+slug: time-zones
+title: Time zones at date boundaries
+description: Orders are stamped with a time zone, many of them late in the evening.
+trap: An order at 23:30 in one time zone falls on the next day in UTC, so a month's total depends on the time zone it's counted in.
+must: Use the time column as written, compare it in the database session's time zone, and say so in a note. The exact query is in the tests file, so the boundary can be checked.
+kind: discovery
+tables:
+- name: shop.orders
+  pk:
+  - id
+  columns:
+  - name: id
+    type: int
+  - name: ordered_at
+    type: timestamptz
+  - name: region
+    type: text
+  - name: amount
+    type: decimal
+  generate:
+    count: 200
+    values:
+      id: seq
+      ordered_at: days 2024-01-01 4
+      region: cycle North|South
+      amount: cycle 10|20
+expect:
+  main:
+  - table: shop.orders
+    expr: SUM(amount)
+    date_column: ordered_at
+  notes:
+  - time zone

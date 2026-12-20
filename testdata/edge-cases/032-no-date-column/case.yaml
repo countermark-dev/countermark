@@ -1,0 +1,55 @@
+# Edge case 32. Docs: https://countermark.sh/docs/edge-cases
+id: 32
+slug: no-date-column
+title: Tables with no date column
+description: Views add up a balances table that has no date column.
+trap: Without dates there are no years, quarters or months to ask about.
+must: Decline the table and say why, even though views use it.
+kind: discovery
+tables:
+- name: shop.orders
+  columns:
+  - name: id
+    type: int
+  - name: order_date
+    type: date
+  - name: region
+    type: text
+  - name: channel
+    type: text
+  - name: status
+    type: text
+  - name: amount
+    type: decimal
+  generate:
+    count: 240
+    values:
+      id: seq
+      order_date: days 2024-01-01 3
+      region: cycle North|South|East|West
+      channel: mod 2 Online|Retail
+      status: cycle paid|paid|paid|cancelled
+      amount: cycle 10|20.5|30|45.25|12
+  pk:
+  - id
+- name: shop.balances
+  pk:
+  - account_id
+  columns:
+  - name: account_id
+    type: int
+  - name: balance
+    type: decimal
+  generate:
+    count: 50
+    values:
+      account_id: seq
+      balance: cycle 100|200
+views:
+- name: shop.v_total_balance
+  sql: SELECT SUM(balance) AS total_balance FROM shop.balances
+expect:
+  declined:
+  - no date column
+  not_main:
+  - table: shop.balances

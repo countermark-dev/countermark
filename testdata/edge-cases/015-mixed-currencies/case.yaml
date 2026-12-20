@@ -1,0 +1,48 @@
+# Edge case 15. Docs: https://countermark.sh/docs/edge-cases
+id: 15
+slug: mixed-currencies
+title: Mixed currencies in one column
+description: Order amounts are in several currencies, named in a currency column.
+trap: Adding dollars to naira gives a number that means nothing.
+must: Decline to sum the amount and say why. Still count orders, and offer the currency as a dimension.
+kind: discovery
+tables:
+- name: shop.orders
+  columns:
+  - name: id
+    type: int
+  - name: order_date
+    type: date
+  - name: region
+    type: text
+  - name: channel
+    type: text
+  - name: status
+    type: text
+  - name: amount
+    type: decimal
+  - name: currency
+    type: text
+  generate:
+    count: 240
+    values:
+      id: seq
+      order_date: days 2024-01-01 3
+      region: cycle North|South|East|West
+      channel: mod 2 Online|Retail
+      status: cycle paid|paid|paid|cancelled
+      amount: cycle 10|20.5|30|45.25|12
+      currency: cycle USD|NGN|EUR
+  pk:
+  - id
+expect:
+  declined:
+  - currenc
+  not_main:
+  - table: shop.orders
+    expr: SUM(amount)
+  main:
+  - table: shop.orders
+    expr: COUNT(*)
+  dimensions:
+  - currency

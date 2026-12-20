@@ -45,6 +45,15 @@ const (
 	// question wasn't answered. The result is Errored, not Fail: the
 	// identity the agent runs as needs access, the agent isn't wrong.
 	CauseNoAccess = "no-access"
+	// CauseDefinition: the answer matches another definition of the
+	// measure that the database also supports, with less evidence. The
+	// result is Ambiguous, not Fail. Agent holds the definition the agent
+	// used, Right the one the evidence supports.
+	CauseDefinition = "definition"
+	// CauseMisreported: the agent's own query, run on the data, gives the
+	// right answer, but the reply says something else. Agent holds the
+	// number in the reply, Right the number the query gives.
+	CauseMisreported = "misreported"
 )
 
 // Named reports whether the cause says what went wrong, rather than
@@ -120,6 +129,10 @@ func (c Cause) Short() string {
 		return "the query works nothing out"
 	case CauseUnclear:
 		return "nothing in the query explains it"
+	case CauseDefinition:
+		return fmt.Sprintf("another definition (%s, not %s)", c.Agent, c.Right)
+	case CauseMisreported:
+		return fmt.Sprintf("its query gives %s, the reply says %s", c.Right, c.Agent)
 	default:
 		return "unknown"
 	}
@@ -162,6 +175,10 @@ func (c Cause) Long() string {
 		return "Unclear: the agent's query doesn't work out an answer"
 	case CauseUnclear:
 		return "Unclear: nothing in the agent's query explains the number"
+	case CauseDefinition:
+		return fmt.Sprintf("Another definition: the answer matches %s, the evidence supports %s", c.Agent, c.Right)
+	case CauseMisreported:
+		return "Misreported: the agent's query is right, the reply isn't"
 	default:
 		return "Cause unknown: the agent didn't share its query"
 	}
@@ -188,6 +205,10 @@ func (c Cause) Label() string {
 		return "different answers between runs"
 	case CauseNoAccess:
 		return "agent can't access the data"
+	case CauseDefinition:
+		return "another definition"
+	case CauseMisreported:
+		return "misreported result"
 	default:
 		return strings.ReplaceAll(c.Key, "-", " ")
 	}
@@ -234,10 +255,16 @@ func (c Cause) Explain() (why, fix string) {
 			"make the agent's instructions say exactly how to answer this kind of question, then ask it again with --repeat to check it gives one answer every time."
 	case CauseNoAccess:
 		return "The agent said it doesn't have access to the data it needs, so it didn't answer.", NoAccessFix + " Then ask again: countermark run --resume."
+	case CauseDefinition:
+		return fmt.Sprintf("The agent's number matches the measure %s. The evidence supports %s.", c.Agent, c.Right),
+			"decide which definition your team means, tell the agent, and keep that one in countermark.yaml."
 	case CauseNoAnswer:
 		return "The agent's query doesn't work out an answer, so there's nothing in it to compare.", "look at the reply: the agent may be missing data it needs."
 	case CauseUnclear:
 		return "Countermark read the agent's query and found nothing that explains the number.", "look at the reply, then add an example query for this question."
+	case CauseMisreported:
+		return fmt.Sprintf("The agent's own query, run on your data, gives %s, the right answer. The reply says %s.", c.Right, c.Agent),
+			"tell the agent to report the number its query returns, without rounding, converting or rewording it."
 	default:
 		return "The agent didn't share its query, so the cause can't be worked out.", "look at the reply, then add an example query for this question."
 	}

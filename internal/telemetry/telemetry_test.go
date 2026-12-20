@@ -30,9 +30,15 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Write([]byte(`{"status":"Ok"}`))
 }
 
+// client is a release build in a terminal that has shown its notice: the
+// only case where anything is sent.
 func client(t *testing.T, url string, env map[string]string) *Client {
-	return &Client{Version: "0.1.0", Dir: t.TempDir(), Endpoint: url, Key: "phc_test",
+	c := &Client{Version: "0.1.0", Dir: t.TempDir(), Endpoint: url, Key: "phc_test", Terminal: true,
 		Getenv: func(k string) string { return env[k] }, HTTP: &http.Client{Timeout: Timeout}}
+	if err := c.save(state{NoticeShown: true}); err != nil {
+		t.Fatal(err)
+	}
+	return c
 }
 
 func every() Event {
@@ -44,7 +50,7 @@ func TestOnlyAllowedFields(t *testing.T) {
 	f := &fake{}
 	srv := httptest.NewServer(f)
 	defer srv.Close()
-	c := client(t, srv.URL, map[string]string{"CI": "true"})
+	c := client(t, srv.URL, nil)
 	Wait(c.Send(every()))
 	if len(f.bodies) != 1 {
 		t.Fatalf("%d requests, want 1", len(f.bodies))
@@ -68,7 +74,7 @@ func TestOnlyAllowedFields(t *testing.T) {
 	if len(props) != len(AllowedFields) {
 		t.Errorf("sent %d fields, want all %d for a full event", len(props), len(AllowedFields))
 	}
-	if props["ci"] != true || props["run_seconds"] != float64(360) || props["score_band"] != "70-84" {
+	if props["run_seconds"] != float64(360) || props["score_band"] != "70-84" {
 		t.Errorf("properties: %v", props)
 	}
 	if id, _ := props["install_id"].(string); len(id) != 32 || body["distinct_id"] != id {
@@ -142,6 +148,7 @@ func TestSlowServerDoesNotBlock(t *testing.T) {
 
 func TestNoticeOnce(t *testing.T) {
 	c := client(t, "http://127.0.0.1:1", nil)
+	c.save(state{})
 	var a, b bytes.Buffer
 	c.Notice(&a)
 	c.Notice(&b)
@@ -165,27 +172,64 @@ func TestStatusShowsPayload(t *testing.T) {
 			t.Errorf("status is missing %q:\n%s", want, b.String())
 		}
 	}
-	if len(Fields(c.Payload(Event{Command: "version"}))) != 8 {
+	if len(Fields(c.Payload(Event{Command: "version"}))) != 7 {
 		t.Errorf("minimal event fields: %v", Fields(c.Payload(Event{Command: "version"})))
 	}
 }
 
-func TestCIAndInternal(t *testing.T) {
-	cases := []struct {
-		env          map[string]string
-		ci, internal bool
-	}{
-		{nil, false, false},
-		{map[string]string{"GITHUB_ACTIONS": "true"}, true, false},
-		{map[string]string{"TF_BUILD": "True"}, true, false},
-		{map[string]string{"CI": "false"}, false, false},
-		{map[string]string{"COUNTERMARK_INTERNAL": "1"}, false, true},
-		{map[string]string{"COUNTERMARK_INTERNAL": "yes", "CI": "1"}, true, false},
-	}
-	for _, c := range cases {
-		p := client(t, "http://127.0.0.1:1", c.env).Payload(Event{Command: "run"})["properties"].(map[string]any)
-		if p["ci"] != c.ci || p["internal"] != c.internal {
-			t.Errorf("%v: ci=%v internal=%v", c.env, p["ci"], p["internal"])
+func TestInternal(t *testing.T) {
+	for env, want := range map[string]bool{"": false, "1": true, "yes": false} {
+		p := client(t, "http://127.0.0.1:1", map[string]string{InternalEnv: env}).Payload(Event{Command: "run"})["properties"].(map[string]any)
+		if p["internal"] != want {
+			t.Errorf("%s=%q: internal=%v", InternalEnv, env, p["internal"])
 		}
+		if _, ok := p["ci"]; ok {
+			t.Error("a ci field is sent; a CI run never sends anything")
+		}
+	}
+}
+
+// TestNothingSentWithoutATerminal is guarantee 8 in TRUST.md: usage data is
+// only sent from a terminal, after its notice has been shown. In CI, from a
+// pipe, with --yes, with DO_NOT_TRACK or after `countermark telemetry off`,
+// nothing is sent, and the reason is given.
+func TestNothingSentWithoutATerminal(t *testing.T) {
+	f := &fake{}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	type tc struct {
+		name, why string
+		set       func(*Client)
+	}
+	cases := []tc{
+		{"no terminal", "isn't a terminal", func(c *Client) { c.Terminal = false }},
+		{"--yes", "--yes", func(c *Client) { c.Yes = true }},
+		{"notice not shown yet", "", func(c *Client) { c.save(state{}) }},
+		{"DO_NOT_TRACK", "DO_NOT_TRACK", func(c *Client) { c.Getenv = func(k string) string { return map[string]string{"DO_NOT_TRACK": "1"}[k] } }},
+		{"telemetry off", "telemetry off", func(c *Client) { c.SetEnabled(false) }},
+	}
+	for _, k := range CIVars {
+		k := k
+		cases = append(cases, tc{k, "CI run", func(c *Client) { c.Getenv = func(e string) string { return map[string]string{k: "true"}[e] } }})
+	}
+	for _, x := range cases {
+		c := client(t, srv.URL, nil)
+		x.set(c)
+		Wait(c.Send(every()))
+		on, why := c.Enabled()
+		if x.why != "" && (on || !strings.Contains(why, x.why)) {
+			t.Errorf("%s: enabled=%v, reason %q", x.name, on, why)
+		}
+		var notice bytes.Buffer
+		if c.Notice(&notice); x.why != "" && notice.Len() > 0 {
+			t.Errorf("%s: the notice was printed", x.name)
+		}
+	}
+	if len(f.bodies) != 0 {
+		t.Fatalf("%d requests sent", len(f.bodies))
+	}
+	Wait(client(t, srv.URL, nil).Send(every()))
+	if len(f.bodies) != 1 {
+		t.Fatalf("a terminal run after the notice sent %d requests, want 1", len(f.bodies))
 	}
 }

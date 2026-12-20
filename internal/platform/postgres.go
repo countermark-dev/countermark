@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/countermark-dev/countermark/internal/config"
+	"github.com/countermark-dev/countermark/internal/discover/dbread"
 	"github.com/countermark-dev/countermark/internal/engines/sqlm"
 	"github.com/countermark-dev/countermark/internal/entra"
 	"github.com/countermark-dev/countermark/internal/model"
@@ -72,7 +73,10 @@ func openPostgres(ctx context.Context, cfg *config.Config) (*Conn, error) {
 	}
 
 	method := cfg.Auth.Method
-	user, _ := authSetting(cfg, "user", "username")
+	user, err := authSetting(cfg, "user", "username")
+	if err != nil {
+		return nil, &config.Error{What: "engine.postgres." + err.Error(), Fix: "set it before running Countermark"}
+	}
 	if user == "" {
 		return nil, &config.Error{What: "engine.postgres.auth has no user", Fix: "add user: <role name>. With Microsoft Entra, it's the Entra user or group name"}
 	}
@@ -149,6 +153,7 @@ func openPostgres(ctx context.Context, cfg *config.Config) (*Conn, error) {
 		label:   "Postgres",
 		where:   fmt.Sprintf("%s, database %s, %s", host, database, who),
 		engine:  e,
+		read:    dbread.Postgres(dbread.Of(e.D)),
 		signIn:  signIn,
 		explain: explainPostgres,
 		ping:    "SELECT 1 AS v",

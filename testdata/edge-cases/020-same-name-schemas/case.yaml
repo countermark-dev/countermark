@@ -1,0 +1,66 @@
+# Edge case 20. Docs: https://countermark.sh/docs/edge-cases
+id: 20
+slug: same-name-schemas
+title: The same table name in several schemas
+description: sales.orders and archive.orders both exist. A query names just "orders".
+trap: Which table the query read depends on the search path, so its evidence could belong to either.
+must: Skip the query and count it as skipped. Name every table with its schema.
+kind: discovery
+tables:
+- name: sales.orders
+  columns:
+  - &id001
+    name: id
+    type: int
+  - &id002
+    name: order_date
+    type: date
+  - &id003
+    name: region
+    type: text
+  - &id004
+    name: channel
+    type: text
+  - &id005
+    name: status
+    type: text
+  - &id006
+    name: amount
+    type: decimal
+  generate:
+    count: 240
+    values:
+      id: seq
+      order_date: days 2024-01-01 3
+      region: cycle North|South|East|West
+      channel: mod 2 Online|Retail
+      status: cycle paid|paid|paid|cancelled
+      amount: cycle 10|20.5|30|45.25|12
+  pk:
+  - id
+- name: archive.orders
+  columns:
+  - *id001
+  - *id002
+  - *id003
+  - *id004
+  - *id005
+  - *id006
+  generate:
+    count: 90
+    values:
+      id: seq
+      order_date: days 2024-01-01 3
+      region: cycle North|South|East|West
+      channel: mod 2 Online|Retail
+      status: cycle paid|paid|paid|cancelled
+      amount: cycle 10|20.5|30|45.25|12
+  pk:
+  - id
+history:
+- sql: SELECT SUM(amount) AS revenue FROM orders
+  runs: 40
+expect:
+  skipped: 1
+  not_main:
+  - name: revenue

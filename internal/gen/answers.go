@@ -29,12 +29,15 @@ type Failed struct {
 // Tests that already have an expected answer (from a question file) are left alone.
 // Tests whose query fails or returns nothing are dropped and reported.
 // Alternates are worked out in the same batches; one that fails is dropped
-// quietly, because it only helps name a mistake.
+// quietly, because it only helps name a mistake. A definition alternate is
+// different: without its value an ambiguous answer would be called wrong,
+// so when it fails the test fails too.
 func Answer(ctx context.Context, eng model.QueryEngine, computedBy string, now time.Time, tests []model.Test, progress Progress) ([]model.Test, []Failed, error) {
 	type ref struct{ test, alt, part int } // alt -1 is the test itself; part 1 is an alternate's Less
 	var texts []string
 	var refs []ref
 	compileErr := map[int]error{}
+	defErr := map[int]error{} // a definition alternate that couldn't be worked out
 	run := map[int]bool{}
 	tests = append([]model.Test(nil), tests...)
 	for i := range tests {
@@ -67,6 +70,9 @@ func Answer(ctx context.Context, eng model.QueryEngine, computedBy string, now t
 				if *p.text == "" {
 					text, err := eng.Compile(*p.q)
 					if err != nil {
+						if alt.Cause == score.CauseDefinition && defErr[i] == nil {
+							defErr[i] = fmt.Errorf("another definition, %s, couldn't be worked out: %w", alt.Agent, err)
+						}
 						continue
 					}
 					*p.text = text
@@ -93,6 +99,9 @@ func Answer(ctx context.Context, eng model.QueryEngine, computedBy string, now t
 			continue
 		}
 		if errs[k] != nil {
+			if alt := tests[r.test].Alternates[r.alt]; alt.Cause == score.CauseDefinition && defErr[r.test] == nil {
+				defErr[r.test] = fmt.Errorf("another definition, %s, couldn't be worked out: %w", alt.Agent, errs[k])
+			}
 			continue
 		}
 		if a, ok := fromTable(res[k], model.UnitNumber); ok && a.Num != nil {
@@ -116,6 +125,9 @@ func Answer(ctx context.Context, eng model.QueryEngine, computedBy string, now t
 			continue
 		case j.err != nil:
 			failed = append(failed, Failed{t, j.err})
+			continue
+		case defErr[i] != nil:
+			failed = append(failed, Failed{t, defErr[i]})
 			continue
 		}
 		ans, ok := fromTable(j.table, t.Unit)

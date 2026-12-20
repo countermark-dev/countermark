@@ -1,0 +1,42 @@
+{
+  "proposals": [
+    {
+      "sentence": "Number of orders: the number of rows in orders, by region. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "number_of_orders",
+      "table": "shop.orders",
+      "expr": "COUNT(*)",
+      "date_column": "ordered_at",
+      "dimensions": [
+        {
+          "name": "region",
+          "column": "region",
+          "table": "shop.orders"
+        }
+      ],
+      "grade": "C",
+      "notes": [
+        "ordered_at has a time zone. Periods are compared in the database session's time zone."
+      ]
+    },
+    {
+      "sentence": "Amount: the sum of amount on orders, by region. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "amount",
+      "table": "shop.orders",
+      "expr": "SUM(amount)",
+      "date_column": "ordered_at",
+      "dimensions": [
+        {
+          "name": "region",
+          "column": "region",
+          "table": "shop.orders"
+        }
+      ],
+      "grade": "C",
+      "notes": [
+        "ordered_at has a time zone. Periods are compared in the database session's time zone."
+      ]
+    }
+  ],
+  "parsed": 0,
+  "skipped": 0
+}
