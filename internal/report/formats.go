@@ -135,8 +135,8 @@ type JSONPhrasings struct {
 	// all got the same answer, as a percent of Checked.
 	Rate      int                    `json:"consistency_rate"`
 	Questions []JSONPhrasingQuestion `json:"sensitive_questions"`
-	// FailOn is run --fail-on-phrasing, and Passed whether no question was
-	// phrasing-sensitive.
+	// FailOn is run --fail-on-phrasing. Passed is false only when FailOn
+	// is set and a question was phrasing-sensitive.
 	FailOn bool `json:"fail_on_phrasing"`
 	Passed bool `json:"passed"`
 }

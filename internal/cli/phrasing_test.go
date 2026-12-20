@@ -89,7 +89,7 @@ func TestPhrasings(t *testing.T) {
 		t.Fatalf("%v\n%s", err, r.out)
 	}
 	p := got.Phrasings
-	if p == nil || p.Max != 2 || p.Checked == 0 || p.Sensitive != 1 || len(p.Questions) != 1 || p.FailOn || p.Passed {
+	if p == nil || p.Max != 2 || p.Checked == 0 || p.Sensitive != 1 || len(p.Questions) != 1 || p.FailOn || !p.Passed {
 		t.Fatalf("phrasings: %+v", p)
 	}
 	q := p.Questions[0]

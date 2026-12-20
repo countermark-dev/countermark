@@ -36,7 +36,7 @@ func TestPhrasingView(t *testing.T) {
 	for _, in := range []Input{{Run: r, Currency: "$"}, {Run: r, Currency: "$", FailOnPhrasing: true}} {
 		v := Build(in)
 		p := v.Phrasing
-		if p == nil || p.Max != 2 || p.Checked < 20 || p.Sensitive != 1 || len(p.Questions) != 1 || p.Passed || p.Gate != in.FailOnPhrasing {
+		if p == nil || p.Max != 2 || p.Checked < 20 || p.Sensitive != 1 || len(p.Questions) != 1 || p.Passed == in.FailOnPhrasing || p.Gate != in.FailOnPhrasing {
 			t.Fatalf("phrasing view: %+v", p)
 		}
 		if p.Rate != (100*(p.Checked-1)+p.Checked/2)/p.Checked {

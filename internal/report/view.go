@@ -105,8 +105,8 @@ type Phrasing struct {
 	Sensitive int // questions where another phrasing got a different answer
 	Rate      int // phrasing consistency: questions whose phrasings agreed, as a percent of Checked
 	Questions []PhrasingRow
-	// Gate is set with run --fail-on-phrasing, and Passed is whether no
-	// question was phrasing-sensitive.
+	// Gate is set with run --fail-on-phrasing. Passed is false only when
+	// Gate is set and a question was phrasing-sensitive.
 	Gate   bool
 	Passed bool
 }
@@ -313,7 +313,7 @@ func Build(in Input) View {
 
 	if c := score.PhrasingOf(r.Phrasings, r.Tests, r.Results, r.Headline); c != nil {
 		v.Phrasing = &Phrasing{Max: c.Max, Checked: c.Checked, Sensitive: c.Sensitive, Rate: c.Rate,
-			Gate: in.FailOnPhrasing, Passed: c.Sensitive == 0}
+			Gate: in.FailOnPhrasing, Passed: !in.FailOnPhrasing || c.Sensitive == 0}
 		for _, id := range c.SensitiveIDs {
 			t, res := tests[id], results[id]
 			v.Phrasing.Questions = append(v.Phrasing.Questions, PhrasingRow{ID: id, Right: model.FormatAnswer(t.Expected, t.Unit, in.Currency),
