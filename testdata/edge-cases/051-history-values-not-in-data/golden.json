@@ -1,0 +1,14 @@
+{
+  "statements_read": 3,
+  "questions": [
+    {
+      "question": "What was revenue in South in 2025?",
+      "kind": "filtered",
+      "notes": "based on 100 queries from history"
+    }
+  ],
+  "left_out": {
+    "a value not in the data": 2
+  },
+  "usual_questions": 14
+}

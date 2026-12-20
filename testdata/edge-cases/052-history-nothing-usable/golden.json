@@ -1,0 +1,11 @@
+{
+  "statements_read": 6,
+  "questions": [],
+  "left_out": {
+    "SQL outside what Countermark reads with certainty": 1,
+    "a query Countermark sent": 3,
+    "a query on a table not in the catalog": 1,
+    "a query with no aggregate Countermark can use": 1
+  },
+  "usual_questions": 15
+}

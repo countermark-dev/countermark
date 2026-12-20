@@ -1,0 +1,24 @@
+{
+  "statements_read": 4,
+  "questions": [
+    {
+      "question": "What was revenue in North in 2025?",
+      "kind": "filtered",
+      "notes": "based on 300 queries from history"
+    },
+    {
+      "question": "What were the top 3 channels by revenue in 2025?",
+      "kind": "top",
+      "notes": "based on 120 queries from history"
+    },
+    {
+      "question": "What were the top 3 regions by revenue in 2025?",
+      "kind": "top",
+      "notes": "based on 12 queries from history"
+    }
+  ],
+  "left_out": {
+    "SQL outside what Countermark reads with certainty": 1
+  },
+  "usual_questions": 45
+}

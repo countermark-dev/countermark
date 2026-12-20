@@ -1,0 +1,22 @@
+{
+  "statements_read": 7,
+  "questions": [
+    {
+      "question": "What was revenue in North in 2025?",
+      "kind": "filtered",
+      "notes": "based on 60 queries from history"
+    },
+    {
+      "question": "What was revenue in East in 2025?",
+      "kind": "filtered",
+      "notes": "based on 50 queries from history"
+    },
+    {
+      "question": "What was revenue in South in 2025?",
+      "kind": "filtered",
+      "notes": "based on 50 queries from history"
+    }
+  ],
+  "capped": 3,
+  "usual_questions": 16
+}
