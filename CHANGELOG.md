@@ -33,6 +33,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Edge cases 049 to 054 for questions from history.
 - Retail calendars on KQL. A measure with `calendar:` under `engine: kql` keeps only the days of the fiscal year, quarter, period or week a question names, read from the calendar table, and `doctor` checks the calendar table as it does on SQL.
 - `gen --from-history` on KQL reads `.show queries` on Azure Data Explorer and Fabric Eventhouse, the same history discovery reads, and reads each query as KQL. `.show queries` lists only the queries your own sign-in ran, unless it is a database admin or monitor, and `gen` says so. Log Analytics keeps no history Countermark can read, and `gen` says that too.
+- Power BI report visuals as a source of truth, in Public preview: `- report: Sales Overview` under `sources:` for a Fabric agent. Countermark reads the report's definition (PBIR) with Microsoft's Get Report Definition API, only with the same OK it already asks for to read an agent's or a model's definition (`agent.discovery`). Each card, KPI, table, matrix, bar, column and line chart becomes grade A questions, with its report, page and visual title as evidence. The right answers are worked out with DAX on the report's semantic model through executeQueries, with every filter that applies to the visual: report, page and visual filters, and slicers at their saved selection. Relative date filters are worked out as of the run, and the question says the dates.
+- Visuals that can't be reproduced exactly in DAX are skipped and counted, each with a reason in plain words: visual calculations, custom visuals, R and Python visuals, field parameters, calculation groups, Top N filters, drillthrough and tooltip pages. `gen` lists them, and `gen --json` has them under `skipped`. A report saved in the older PBIR-Legacy format is refused, with a note on how to save it as PBIR.
+- `doctor` reads each report source, says how many of its visuals give questions, and names the permission that's missing: Contributor on the report's workspace (Microsoft's API asks for it even to read) and Build on its semantic model.
+- `init --source report=NAME` and `gen --only report`.
+- Edge cases 070 to 074, for report visuals.
 
 ### Changed
 
