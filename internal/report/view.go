@@ -79,7 +79,14 @@ type View struct {
 	Provenance *model.Provenance
 	// Proof is one line saying what the run was made from, for the footer.
 	Proof string
+	// FromHistory counts the tests gen took from query history, and
+	// HistoryQueries the queries from history they're based on.
+	FromHistory    int
+	HistoryQueries int64
 }
+
+// HistoryMarker is how every report format marks a test from query history.
+const HistoryMarker = "From query history"
 
 // Consistency says how often questions asked more than once got the same
 // answer.
@@ -167,9 +174,12 @@ type Seg struct {
 
 // Failure is one failed test, with everything needed to fix it.
 type Failure struct {
-	ID, Question  string
-	Grade         string
-	SourceLabel   string
+	ID, Question string
+	Grade        string
+	SourceLabel  string
+	// History is "based on N queries from history" for a test from query
+	// history, else empty.
+	History       string
 	Said          string
 	Reply         string
 	Right         string
@@ -215,6 +225,10 @@ type TestRow struct {
 	// asked them; PhrasingSensitive whether any of them differs.
 	Phrasings         []PhrasingSaid
 	PhrasingSensitive bool
+	// History is "based on N queries from history" for a test from query
+	// history, else empty; HistoryQueries is N.
+	History        string
+	HistoryQueries int64
 }
 
 // Build works a run into a View.
@@ -324,6 +338,11 @@ func Build(in Input) View {
 	for _, t := range r.Tests {
 		row := TestRow{ID: t.ID, Question: t.Question, Grade: string(t.Grade), Source: gen.Describe(t.Source),
 			InScore: score.InScore(t, r.Headline), Right: model.FormatAnswer(t.Expected, t.Unit, in.Currency)}
+		if t.FromHistory() {
+			row.History, row.HistoryQueries = model.HistoryNote(t.HistoryQueries), t.HistoryQueries
+			v.FromHistory++
+			v.HistoryQueries += t.HistoryQueries
+		}
 		res, ok := results[t.ID]
 		switch {
 		case t.Status == model.StatusConflict:
@@ -512,6 +531,9 @@ func failure(t model.Test, res model.Result, g score.Group, tol score.Tolerance,
 		Right: model.FormatAnswer(t.Expected, t.Unit, currency), RightLabel: rightLabel(t),
 		EngineLabel: engineLabel(t.ComputedBy), ExpectedQuery: t.QueryText,
 		AgentQuery: segments(res.AgentQuery, res.Diff), Cause: c.Label(), Why: why, Fix: fix,
+	}
+	if t.FromHistory() {
+		f.History = model.HistoryNote(t.HistoryQueries)
 	}
 	if t.Tolerance != "" {
 		if tt, err := score.ParseTolerance(t.Tolerance); err == nil {

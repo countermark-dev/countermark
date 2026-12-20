@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+
+	"github.com/countermark-dev/countermark/internal/model"
 )
 
 var (
@@ -25,9 +27,10 @@ var (
 const shownFailures = 5
 
 var page = template.Must(template.New("report").Funcs(template.FuncMap{
-	"sub":   func(a, b int) int { return a - b },
-	"deref": func(b *bool) bool { return b != nil && *b },
-	"num":   func(n *int) int { return *n },
+	"sub":         func(a, b int) int { return a - b },
+	"deref":       func(b *bool) bool { return b != nil && *b },
+	"num":         func(n *int) int { return *n },
+	"historyNote": model.HistoryNote,
 	"deltaText": func(d int) string {
 		switch {
 		case d > 0:
