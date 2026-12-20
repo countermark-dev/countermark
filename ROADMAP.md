@@ -4,36 +4,39 @@ What Countermark does now, what's being built next and what comes later. The sam
 
 No dates: each part ships when it's tested.
 
-## Now: in version 0.3.x
+## Now: in version 0.4.x
 
 Each platform's release stage is defined on [Release stages](https://countermark.sh/docs/release-stages).
 
 - Agents, generally available: Microsoft Fabric and Power BI data agents, Databricks Genie, Microsoft Foundry agents, and any HTTP or MCP agent
 - Agents in public preview: Snowflake Cortex Analyst and Snowflake Cortex Agents
 - Data and sources, generally available: dbt, SQL Server and Azure SQL, Postgres, and CSV, Parquet and Excel files
-- Data in public preview: BigQuery
+- Data in public preview: BigQuery, and KQL (Fabric Eventhouse and KQL databases, Azure Data Explorer and Azure Monitor Log Analytics)
 - Semantic models, example queries, test files and tables as sources of truth
+- Discovery: measures found in your database from the views, routines and queries your team already wrote, on SQL Server and Azure SQL, Postgres, BigQuery, files and KQL (public preview)
+- `countermark verify`, which checks a report against the config, tests and data it was made from (public preview)
 - Each question asked several times with `--repeat`, with a flip rate and a gate on it
 - HTML, Markdown, JSON and JUnit reports, a README badge and a GitHub Action
 - `countermark ci init`, which writes the CI workflow, and `doctor --ci`, which checks it can run with nobody there
 - Commands: `demo`, `init`, `discover`, `doctor`, `gen`, `run`, `report`, `diff`, `verify`, `ci init`, `auth signout`, `telemetry`, `self-update`, `version`
 - Install with the script, Homebrew, Scoop, Docker, `.deb` and `.rpm` packages or GitHub Releases, with signed checksums and an SBOM for each archive
 
-### New in 0.3.0, in public preview
+### New in 0.4.0, in public preview
 
-- Discovery: measures found in your database from the views, routines and queries your team already wrote, on SQL Server and Azure SQL, Postgres, BigQuery and files
-- `countermark verify`, which checks a report against the config, tests and data it was made from
+- KQL as a database: Fabric Eventhouse and KQL databases, Azure Data Explorer and Azure Monitor Log Analytics, with discovery and a read-only guard stricter than the SQL one
+- Power BI report visuals as a source of truth: each visual's number, with its filters and slicers, worked out with DAX against the report's semantic model
+- Databricks AI/BI dashboards as a source of truth: each widget's number, worked out from its dataset SQL on your SQL warehouse
+- Questions taken from query history, with `gen --from-history`: the filters, periods and groupings your team uses most
+- Phrasing checks: does the answer change when the question is reworded? With a gate, `--fail-on-phrasing`
+- Retail calendars in discovery: 4-4-5, 4-5-4 and 5-4-4 periods and 53-week years, read from your calendar table
 
 ## Next
 
-- KQL
+- Live tests for KQL, Power BI report visuals and Databricks dashboards, to move them out of public preview
+- Browser sign-in for KQL
 
 ## Later
 
-- Power BI report visuals and Databricks dashboards as sources of truth
-- Questions taken from query history
-- Phrasing checks: does the answer change when the question is reworded?
-- Retail calendars in discovery: 4-4-5 periods and 53-week years
 - Maybe a hosted version for teams, with score history, alerts and team admin. The CLI never loses features to it. See [GOVERNANCE.md](GOVERNANCE.md).
 
 ## Not planned
