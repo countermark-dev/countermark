@@ -97,11 +97,12 @@ func relativeAlternates(cal *model.Calendar, measure, unit string, start time.Ti
 // yearAlternate is the same question for the fiscal year with the same
 // number: what an agent gives when it reads "2026" as fiscal 2026.
 func yearAlternate(cal *model.Calendar, q model.Query, year string) []model.Alternate {
-	if !cal.HasFiscal() {
-		return nil
-	}
 	y, err := strconv.Atoi(year)
 	if err != nil {
+		return nil
+	}
+	fy, ok := fiscalYearValue(cal, y)
+	if !ok {
 		return nil
 	}
 	yearRef := cal.Table + "[" + cal.Year + "]"
@@ -111,7 +112,7 @@ func yearAlternate(cal *model.Calendar, q model.Query, year string) []model.Alte
 			f[k] = v
 		}
 	}
-	f[cal.Table+"["+cal.FiscalYear+"]"] = cal.FiscalYearValue(y)
+	f[cal.Table+"["+cal.FiscalYear+"]"] = fy
 	return []model.Alternate{{Cause: score.CauseFiscal, Agent: "fiscal " + year, Right: "calendar " + year,
 		Query: &model.Query{Measure: q.Measure, Filters: f}}}
 }
@@ -138,17 +139,69 @@ func changeAlternate(m model.Measure, yearRef, from, to string) []model.Alternat
 // fiscalChangeAlternate is a change between calendar years answered for the
 // fiscal years with the same numbers.
 func fiscalChangeAlternate(cal *model.Calendar, measure, from, to string) []model.Alternate {
-	if !cal.HasFiscal() {
-		return nil
-	}
 	f, err1 := strconv.Atoi(from)
 	t, err2 := strconv.Atoi(to)
 	if err1 != nil || err2 != nil {
 		return nil
 	}
+	fv, ok1 := fiscalYearValue(cal, f)
+	tv, ok2 := fiscalYearValue(cal, t)
+	if !ok1 || !ok2 {
+		return nil
+	}
 	fyRef := cal.Table + "[" + cal.FiscalYear + "]"
 	return []model.Alternate{{Cause: score.CauseFiscal, Agent: "fiscal " + from + " to " + to, Right: "calendar " + from + " to " + to,
-		Query: &model.Query{Measure: measure, Change: &model.Change{On: fyRef, From: cal.FiscalYearValue(f), To: cal.FiscalYearValue(t)}}}}
+		Query: &model.Query{Measure: measure, Change: &model.Change{On: fyRef, From: fv, To: tv}}}}
+}
+
+// fiscalYearValue is how a filter names the fiscal year with the number
+// y: from a start month, the year it ends in; in a retail calendar, the
+// calendar table's own number, when the table has that year.
+func fiscalYearValue(cal *model.Calendar, y int) (string, bool) {
+	switch {
+	case cal.HasRetail():
+		for _, ry := range cal.Retail.Years {
+			if ry.Year == y {
+				return strconv.Itoa(y), true
+			}
+		}
+	case cal.HasFiscal():
+		return cal.FiscalYearValue(y), true
+	}
+	return "", false
+}
+
+// monthsAlternate is a retail quarter or period answered for the calendar
+// months it mostly falls in: the month of each period's middle day. One
+// month is a month; three that make a calendar quarter are that quarter.
+// Months that don't make one of those, or that run past the data, give
+// no alternate.
+func monthsAlternate(cal *model.Calendar, measure string, ps []model.RetailPeriod, right string) []model.Alternate {
+	if len(ps) == 0 {
+		return nil
+	}
+	mid := func(p model.RetailPeriod) time.Time {
+		m := p.Start.AddDate(0, 0, int(p.End.Sub(p.Start).Hours()/24)/2)
+		return monthStart(m)
+	}
+	from, to := mid(ps[0]), mid(ps[len(ps)-1])
+	if from.Before(dayOf(cal.First)) || to.AddDate(0, 1, -1).After(dayOf(cal.Last)) {
+		return nil
+	}
+	var unit, agent string
+	switch {
+	case from.Equal(to):
+		unit, agent = PeriodMonth, "calendar "+PeriodLabel(PeriodMonth, from)
+	case to.Equal(from.AddDate(0, 2, 0)) && (int(from.Month())-1)%3 == 0:
+		unit, agent = PeriodQuarter, "calendar "+PeriodLabel(PeriodQuarter, from)
+	default:
+		return nil
+	}
+	f, ok := periodFilters(cal, unit, from)
+	if !ok {
+		return nil
+	}
+	return []model.Alternate{{Cause: score.CauseFiscal, Agent: agent, Right: right, Query: &model.Query{Measure: measure, Filters: f}}}
 }
 
 // Rebase rebuilds a relative test for the period that holds now: its query,
