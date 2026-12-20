@@ -16,7 +16,7 @@ import (
 	"github.com/countermark-dev/countermark/internal/score"
 )
 
-const reportSource = "  discovery: true\nsources:\n  - report: Sales Overview\n"
+const reportSource = "  discovery: true\nsources:\n  - report: Sales Overview\n    api: true\n"
 
 // A report as a source: its definition read as a long-running operation,
 // its visuals turned into grade A questions with evidence, and the right
@@ -141,11 +141,21 @@ func TestFabricReportDoctor(t *testing.T) {
 	if c := seen["Report Sales Overview visuals"]; !c.OK || !strings.Contains(c.Detail, "skipped") {
 		t.Errorf("visuals: %+v", c)
 	}
+	// The API route says plainly what Microsoft requires, and where to run it.
+	c := seen["Report Sales Overview read with Microsoft's API"]
+	for _, want := range []string{"Contributor", "Item.ReadWrite.All", "only reads"} {
+		if !c.Warn || !strings.Contains(c.Detail, want) {
+			t.Errorf("API route check lacks %q: %+v", want, c)
+		}
+	}
+	if !strings.Contains(c.Fix, "test workspace") || !strings.Contains(c.Fix, "path:") {
+		t.Errorf("API route fix: %+v", c)
+	}
 
 	// No permission on the report: the check says which roles.
 	f.Deny["/v1/workspaces/"+fabrictest.Workspace+"/reports/"+fabrictest.Report+"/getDefinition"] = true
 	conn, _ = Open(ctx, fabricConfig(t, reportSource))
-	c := reportCheckNamed(t, conn.Doctor(ctx), "Report Sales Overview read")
+	c = reportCheckNamed(t, conn.Doctor(ctx), "Report Sales Overview read")
 	if c.OK || c.Code != "permission" || !strings.Contains(c.Fix, "Contributor") || !strings.Contains(c.Fix, "Build") {
 		t.Errorf("denied: %+v", c)
 	}
@@ -162,7 +172,7 @@ func TestFabricReportDoctor(t *testing.T) {
 
 	// The person said no when asked.
 	FabricEnv.Tokens = declining{f.Token}
-	conn, _ = Open(ctx, fabricConfig(t, "sources:\n  - report: Sales Overview\n"))
+	conn, _ = Open(ctx, fabricConfig(t, "sources:\n  - report: Sales Overview\n    api: true\n"))
 	c = reportCheckNamed(t, conn.Doctor(ctx), "Report Sales Overview read")
 	if c.OK || !strings.Contains(c.Detail, "wasn't granted") || !strings.Contains(c.Why, "never writes") {
 		t.Errorf("declined: %+v", c)
@@ -170,7 +180,7 @@ func TestFabricReportDoctor(t *testing.T) {
 	FabricEnv.Tokens = entra.Static(f.Token)
 
 	// A report that isn't there.
-	conn, err = Open(ctx, fabricConfig(t, "  discovery: true\nsources:\n  - report: Nope\n"))
+	conn, err = Open(ctx, fabricConfig(t, "  discovery: true\nsources:\n  - report: Nope\n    api: true\n"))
 	if err == nil {
 		_, err = conn.TruthSources(ctx)
 	}
@@ -195,16 +205,19 @@ func TestFabricReportConfig(t *testing.T) {
 	fakeFabric(t)
 	ctx := context.Background()
 	for bad, want := range map[string]string{
-		"  discovery: false\nsources:\n  - report: Sales Overview\n":            "agent.discovery is false",
-		"  discovery: true\nsources:\n  - report: Sales Overview\n    max: 0\n": "max for the report",
-		"  discovery: true\nsources:\n  - report: Sales Overview\n    max: x\n": "max for the report",
+		"  discovery: false\nsources:\n  - report: Sales Overview\n    api: true\n": "agent.discovery is false",
+		"sources:\n  - report: Sales Overview\n    path: x\n    max: 0\n":           "max for the report",
+		"sources:\n  - report: Sales Overview\n":                                    "has no path:",
+		"sources:\n  - report: Sales Overview\n    path: x\n    api: true\n":        "both path: and api: true",
+		"sources:\n  - report: Sales Overview\n    api: yes please\n":               "api for the report",
+		"sources:\n  - report: Sales Overview\n    path: x\n    max: x\n":           "max for the report",
 	} {
 		_, err := Open(ctx, fabricConfig(t, bad))
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: got %v, want %q", bad, err, want)
 		}
 	}
-	conn, err := Open(ctx, fabricConfig(t, "  discovery: true\nsources:\n  - report: Sales Overview\n    workspace: Sales Analytics\n    max: 3\n"))
+	conn, err := Open(ctx, fabricConfig(t, "  discovery: true\nsources:\n  - report: Sales Overview\n    api: true\n    workspace: Sales Analytics\n    max: 3\n"))
 	if err != nil {
 		t.Fatal(err)
 	}

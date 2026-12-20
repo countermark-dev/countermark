@@ -214,9 +214,11 @@ func fabricSettings(cfg *config.Config) (fabric.Settings, []model.TruthSource, e
 			return s, nil, &config.Error{What: fmt.Sprintf("a Fabric agent can't use a %s source", src.Kind), Fix: "use auto, model:, tables:, report: or file:"}
 		}
 	}
-	if len(s.Reports) > 0 && s.NoDiscovery {
-		return s, nil, &config.Error{What: "a report source needs the report's definition, and agent.discovery is false",
-			Fix: "set agent.discovery: true, or take the report out of sources:"}
+	for _, r := range s.Reports {
+		if r.API && s.NoDiscovery {
+			return s, nil, &config.Error{What: fmt.Sprintf("the report %s has api: true, which reads its definition from Fabric, and agent.discovery is false", r.Name),
+				Fix: "read it from its Power BI project folder instead: path: reports/Sales.Report, or set agent.discovery: true"}
+		}
 	}
 	if s.Workspace == "" && cfg.Agent.DataOnly {
 		return s, nil, &config.Error{What: "engine.powerbi.workspace is missing",
@@ -238,19 +240,39 @@ func fabricSettings(cfg *config.Config) (fabric.Settings, []model.TruthSource, e
 	return s, files, nil
 }
 
-// reportRef reads a report source: report: <name or ID>, with optional
-// workspace:, model_workspace: and max:.
+// reportRef reads a report source: report: <name>, with path: to its Power
+// BI project folder (the default route, which needs no write permission),
+// or api: true to read it from Fabric with Get Report Definition. Optional:
+// model:, workspace:, model_workspace: and max:.
 func reportRef(src config.Source) (fabric.ReportRef, error) {
 	name, ok := src.Value.(string)
 	if !ok || strings.TrimSpace(name) == "" {
-		return fabric.ReportRef{}, &config.Error{What: "a report source needs the report's name or ID", Fix: "write it like - report: Sales Overview"}
+		return fabric.ReportRef{}, &config.Error{What: "a report source needs a name",
+			Fix: "write it like - report: Sales Overview, with path: reports/Sales.Report under it"}
 	}
 	ref := fabric.ReportRef{Name: strings.TrimSpace(name)}
-	if v, ok := src.Settings["workspace"]; ok {
-		ref.Workspace = fmt.Sprint(v)
+	str := func(k string) string {
+		if v, ok := src.Settings[k]; ok && v != nil {
+			return strings.TrimSpace(fmt.Sprint(v))
+		}
+		return ""
 	}
-	if v, ok := src.Settings["model_workspace"]; ok {
-		ref.ModelWorkspace = fmt.Sprint(v)
+	ref.Path, ref.Model, ref.Workspace, ref.ModelWorkspace = str("path"), str("model"), str("workspace"), str("model_workspace")
+	if v, ok := src.Settings["api"]; ok {
+		b, isBool := v.(bool)
+		if !isBool {
+			return ref, &config.Error{What: fmt.Sprintf("api for the report %s is %v", ref.Name, v), Fix: "use api: true, or leave it out to read the report's folder"}
+		}
+		ref.API = b
+	}
+	switch {
+	case ref.API && ref.Path != "":
+		return ref, &config.Error{What: fmt.Sprintf("the report %s has both path: and api: true", ref.Name),
+			Fix: "keep path: to read its Power BI project folder (no write permission needed), or api: true to read it from Fabric"}
+	case !ref.API && ref.Path == "":
+		return ref, &config.Error{What: fmt.Sprintf("the report %s has no path:", ref.Name),
+			Fix: "point path: at the report's Power BI project folder, like path: reports/Sales.Report, and name its published semantic model with model: and workspace:. " +
+				"Reading a report by name or ID from Fabric needs api: true, and Microsoft requires Contributor and Item.ReadWrite.All for it"}
 	}
 	if v, ok := src.Settings["max"]; ok {
 		n, err := strconv.Atoi(fmt.Sprint(v))
@@ -459,11 +481,21 @@ func reportChecks(ctx context.Context, s *fabric.Session, add func(Check)) {
 	infos, errs := s.Reports(ctx)
 	for i, r := range infos {
 		name := "Report " + r.Name
+		if r.API {
+			add(Check{Name: name + " read with Microsoft's API", Warn: true,
+				Detail: "api: true reads the report with Get Report Definition. Microsoft requires Contributor on the workspace and the write-capable Item.ReadWrite.All scope for that call, even though Countermark only reads",
+				Why:    "Countermark never writes: its Fabric client refuses any request that isn't a read. See " + ReadOnlyProof,
+				Fix:    "Run it against a test workspace, or read the report from its Power BI project folder with path: instead, which needs only Build on the semantic model."})
+		}
 		if err := errs[i]; err != nil {
 			add(reportCheck(name+" read", err))
 			continue
 		}
-		add(Check{Name: name + " read", OK: true, Detail: fmt.Sprintf("PBIR, %d pages, semantic model %s", r.Pages, r.Model)})
+		where := "from Fabric"
+		if r.Folder != "" {
+			where = "from the folder " + r.Folder
+		}
+		add(Check{Name: name + " read", OK: true, Detail: fmt.Sprintf("PBIR %s, %d pages, semantic model %s", where, r.Pages, r.Model)})
 		d := fmt.Sprintf("%d visuals give %d questions, %d skipped", r.Visuals, r.Questions, len(r.Skipped))
 		c := Check{Name: name + " visuals", OK: true, Detail: d}
 		if len(r.Skipped) > 0 {
@@ -476,9 +508,14 @@ func reportChecks(ctx context.Context, s *fabric.Session, add func(Check)) {
 		}
 		add(c)
 		if r.ModelNote != "" {
-			add(Check{Name: name + " semantic model definition", Warn: true, Detail: r.ModelNote,
-				Why: "Reading the model's definition needs SemanticModel.ReadWrite.All, asked for with the same OK as the report's, and Contributor on the model's workspace.",
-				Fix: "Allow it when asked, or set agent.discovery: true. Without it, the report is still read."})
+			c := Check{Name: name + " semantic model definition", Warn: true, Detail: r.ModelNote,
+				Why: "With path:, the model's definition is read from the model folder beside the report, if there is one. Nothing is read from Fabric for it.",
+				Fix: "Keep the <name>.SemanticModel folder beside the report in the project, or leave it: the report is still read."}
+			if r.API {
+				c.Why = "Reading the model's definition needs SemanticModel.ReadWrite.All, asked for with the same OK as the report's, and Contributor on the model's workspace."
+				c.Fix = "Allow it when asked, or set agent.discovery: true. Without it, the report is still read."
+			}
+			add(c)
 		}
 	}
 }
@@ -503,7 +540,7 @@ func reportCheck(name string, err error) Check {
 		return apiCheck(name, err, "Check the report source in countermark.yaml.")
 	}
 	c := Check{Name: name, Code: "config", Detail: ErrText(err),
-		Fix: "Check the report source in countermark.yaml. If its semantic model is in another workspace, add model_workspace: under it."}
+		Fix: "Check the report source in countermark.yaml. If its semantic model is in another workspace, add workspace: under it (model_workspace: with api: true)."}
 	problemCheck(&c, err)
 	return c
 }
