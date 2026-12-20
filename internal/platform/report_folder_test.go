@@ -79,7 +79,7 @@ func TestFabricReportFolder(t *testing.T) {
 		}
 		var reasons []string
 		for _, k := range out.Skipped {
-			reasons = append(reasons, k.Why)
+			reasons = append(reasons, k.Reason)
 		}
 		all := strings.Join(reasons, "\n")
 		if !strings.Contains(all, "visual calculation") || !strings.Contains(all, "top or bottom items") {

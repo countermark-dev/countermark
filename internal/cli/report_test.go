@@ -72,7 +72,7 @@ func TestReportSourceEndToEnd(t *testing.T) {
 		Tests   int `json:"tests"`
 		Failed  int `json:"failed"`
 		Skipped []struct {
-			Source, What, Why string
+			Source, Item, Reason string
 		} `json:"skipped"`
 	}
 	if err := json.Unmarshal([]byte(r.out), &out); err != nil {
@@ -82,7 +82,7 @@ func TestReportSourceEndToEnd(t *testing.T) {
 		t.Fatalf("%+v", out)
 	}
 	for _, k := range out.Skipped {
-		if k.Source != "report:Sales" || !strings.HasPrefix(k.What, "page ") || k.Why == "" {
+		if k.Source != "report:Sales" || !strings.HasPrefix(k.Item, "page ") || k.Reason == "" {
 			t.Errorf("skip %+v", k)
 		}
 	}

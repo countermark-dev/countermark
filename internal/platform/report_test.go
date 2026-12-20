@@ -103,10 +103,10 @@ func TestFabricReportEndToEnd(t *testing.T) {
 	}
 	reasons := map[string]bool{}
 	for _, k := range out.Skipped {
-		if k.Source != "report:Sales Overview" || !strings.HasPrefix(k.What, "page ") || k.Why == "" {
+		if k.Source != "report:Sales Overview" || !strings.HasPrefix(k.Item, "page ") || k.Reason == "" {
 			t.Errorf("skip %+v", k)
 		}
-		reasons[k.Why] = true
+		reasons[k.Reason] = true
 	}
 	for _, want := range []string{"visual calculation", "custom visual", "top or bottom items"} {
 		var found bool
