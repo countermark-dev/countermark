@@ -24,6 +24,7 @@ var sqlEngines = map[string][]string{
 	"postgres": {"postgres", "postgresql", "pg"},
 	"bigquery": {"bigquery", "googlesql"},
 	"duckdb":   {"duckdb"},
+	"kql":      {"kql", "kusto"},
 }
 
 // sameLanguage reports whether a query the agent wrote in dialect can run
@@ -36,7 +37,8 @@ func sameLanguage(dialect, engine string) bool {
 	case !ok || strings.Contains(d, "dax") || strings.Contains(d, "python"):
 		return false
 	case d == "" || d == "sql":
-		return true
+		// SQL is never KQL: a KQL agent names its language.
+		return e != "kql"
 	}
 	for _, a := range names {
 		if strings.Contains(d, a) {
@@ -60,7 +62,11 @@ func CheckAgentQuery(ctx context.Context, eng model.QueryEngine, t model.Test, r
 	if !sameLanguage(res.AgentDialect, eng.Dialect()) {
 		return
 	}
-	if err := readonly.CheckSelect(res.AgentQuery); err != nil {
+	check := readonly.CheckSelect
+	if strings.EqualFold(eng.Dialect(), "kql") {
+		check = readonly.CheckKQL
+	}
+	if err := check(res.AgentQuery); err != nil {
 		res.AgentQueryNote = "Countermark didn't run the agent's query: " + strings.TrimSuffix(err.Error(), ".") + "."
 		return
 	}
