@@ -35,7 +35,6 @@ func TestOpenKQLRefusesBadSettings(t *testing.T) {
 		{"    kind: loganalytics\n    workspace: abc\n    database: Sales\n", "cluster or database"},
 		{"    kind: sql\n    cluster: https://x.kusto.windows.net\n    database: Sales\n", "kind is"},
 		{"    cluster: https://x.kusto.windows.net\n    database: Sales\n    auth: { method: password }\n", "doesn't work with KQL"},
-		{"    cluster: https://x.kusto.windows.net\n    database: Sales\n    auth: { method: user }\n", "user doesn't work with KQL yet"},
 		{"    cluster: https://x.kusto.windows.net\n    database: Sales\n    measures:\n      - { name: r, expr: sum(Amount), table: Orders }\n", "date_column"},
 	} {
 		_, err := openData(context.Background(), parseConfig(t, kqlBase+tc.yml), "an HTTP agent")

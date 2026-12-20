@@ -114,25 +114,20 @@ func openKQL(ctx context.Context, cfg *config.Config) (*Conn, error) {
 			Fix: "use kusto (Fabric Eventhouse, KQL database or Azure Data Explorer) or loganalytics (an Azure Monitor Log Analytics workspace)"}
 	}
 
-	// A person signs in through the Azure CLI. The Countermark app isn't
-	// registered for Kusto or Log Analytics yet, so auth.method user, which
-	// signs in through it, would fail with AADSTS650057.
+	// A person signs in through the Azure CLI: auth.method user, the
+	// default, means azure-cli here. The Countermark app isn't registered
+	// for Kusto or Log Analytics yet, so its browser sign-in would fail with
+	// AADSTS650057.
 	s.method = cfg.Auth.Method
 	switch s.method {
-	case "", "azure-cli", "service-principal", "env":
-	case "user":
-		return nil, &config.Error{What: "engine.kql.auth.method user doesn't work with KQL yet",
-			Fix: "sign in with the Azure CLI (az login) and use method azure-cli, or use service-principal or env"}
+	case "", "user":
+		s.method = "azure-cli"
+	case "azure-cli", "service-principal", "env":
 	default:
 		return nil, &config.Error{What: fmt.Sprintf("engine.kql.auth.method %q doesn't work with KQL", s.method),
-			Fix: "use azure-cli, service-principal or env: KQL signs in with Microsoft Entra"}
+			Fix: "use azure-cli (after az login), service-principal or env: KQL signs in with Microsoft Entra"}
 	}
-	if s.method == "" {
-		s.method = "azure-cli"
-	}
-	if cfg.Auth.Method == "" {
-		cfg.Auth.Method = s.method
-	}
+	cfg.Auth.Method = s.method
 	s.tokens = KQLEnv.Tokens
 	s.signed = func() string { return "auth.method " + s.method }
 	if s.tokens == nil {
