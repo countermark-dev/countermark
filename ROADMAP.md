@@ -34,6 +34,7 @@ Each platform's release stage is defined on [Release stages](https://countermark
 
 - Live tests for KQL, Power BI report visuals and Databricks dashboards, to move them out of public preview
 - Browser sign-in for KQL
+- Countermark for Fabric: a Fabric workload so teams can run Countermark inside their own Fabric workspace. Public preview for pilot partners first.
 
 ## Later
 
