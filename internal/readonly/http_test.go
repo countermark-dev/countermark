@@ -152,6 +152,7 @@ var allowed = []struct{ call, why string }{
 	{"internal/databricks/statements.go Client.Warehouse GET /api/2.0/sql/warehouses/", "reads a SQL warehouse's state"},
 	{"internal/databricks/statements.go Client.cancel POST /api/2.0/sql/statements/", "cancels Countermark's own query when a run stops"},
 	{"internal/fabric/client.go Client.Definition POST (no path)", "reads an item's definition: Microsoft's getDefinition API is a POST that changes nothing"},
+	{"internal/fabric/report.go Client.ReportDefinition POST (no path)", "reads a Power BI report's definition: Microsoft's Get Report Definition API is a POST that changes nothing"},
 	{"internal/fabric/client.go Client.getJSON GET (no path)", "reads workspaces, items and settings"},
 	{"internal/fabric/client.go Client.waitOperation GET (no path)", "polls a long-running getDefinition"},
 	{"internal/fabric/client.go Client.waitOperation GET (no path)", "reads a long-running getDefinition's result"},

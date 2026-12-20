@@ -35,6 +35,20 @@ type named[T any] struct {
 	eng  T
 	cat  *model.Catalog
 	tm   *TMDLModel
+	// report is set for a model only a report source uses. Its queries
+	// always name it, so it's never the one a query without a name means.
+	report bool
+}
+
+// unnamed leaves out models only report sources use.
+func unnamed(all []named[*DAXEngine]) []named[*DAXEngine] {
+	var out []named[*DAXEngine]
+	for _, e := range all {
+		if !e.report {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 func (r *Router) daxEngines() []named[*DAXEngine] {
@@ -42,7 +56,7 @@ func (r *Router) daxEngines() []named[*DAXEngine] {
 	defer r.s.mu.Unlock()
 	var out []named[*DAXEngine]
 	for _, st := range r.s.models {
-		out = append(out, named[*DAXEngine]{st.name, st.eng, st.cat, st.tm})
+		out = append(out, named[*DAXEngine]{st.name, st.eng, st.cat, st.tm, st.forReport})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].name < out[j].name })
 	return out
@@ -93,8 +107,8 @@ func (r *Router) daxFor(measure, table string) (named[*DAXEngine], bool, int) {
 			}
 		}
 	}
-	if len(all) == 1 {
-		return all[0], true, 1
+	if u := unnamed(all); len(u) == 1 {
+		return u[0], true, len(all)
 	}
 	return named[*DAXEngine]{}, false, len(all)
 }
@@ -152,8 +166,9 @@ func (r *Router) pick(text string) (model.QueryEngine, *DAXEngine, error) {
 	name, dia := target(text)
 	if dia == "dax" {
 		all := r.daxEngines()
+		u := unnamed(all)
 		for _, e := range all {
-			if name == "" && len(all) == 1 || strings.EqualFold(e.name, name) {
+			if name == "" && len(u) == 1 && !e.report || strings.EqualFold(e.name, name) {
 				return e.eng, e.eng, nil
 			}
 		}

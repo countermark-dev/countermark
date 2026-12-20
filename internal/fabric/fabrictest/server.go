@@ -67,6 +67,11 @@ type Server struct {
 	Asked    []string
 	Sessions int
 	Token    string
+	// ReportFiles is the fake report's definition, by path. New sets it to
+	// ReportFiles(); a test may change it.
+	ReportFiles map[string]string
+	// MemberQueries are the queries that listed a grouped visual's rows.
+	MemberQueries []string
 	// WriteToken, when set, is the token getDefinition and its operations
 	// need, as Fabric asks for a write scope there and checks the operation
 	// against the same scope.
@@ -75,7 +80,7 @@ type Server struct {
 
 // New starts a fake.
 func New(t testing.TB) *Server {
-	s := &Server{Token: "test-token", Values: map[string]float64{}, Deny: map[string]bool{}}
+	s := &Server{Token: "test-token", Values: map[string]float64{}, Deny: map[string]bool{}, ReportFiles: ReportFiles()}
 	s.Answer = func(q string) string { return "I don't know." }
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.Close)
@@ -97,6 +102,7 @@ func fabricError(w http.ResponseWriter, code int, errCode, msg string) {
 var (
 	reItems     = regexp.MustCompile(`^/v1/workspaces/([^/]+)/items$`)
 	reDef       = regexp.MustCompile(`^/v1/workspaces/([^/]+)/items/([^/]+)/getDefinition$`)
+	reReportDef = regexp.MustCompile(`^/v1/workspaces/([^/]+)/reports/([^/]+)/getDefinition$`)
 	reOp        = regexp.MustCompile(`^/v1/operations/([^/]+)(/result)?$`)
 	reLakehouse = regexp.MustCompile(`^/v1/workspaces/([^/]+)/lakehouses/([^/]+)$`)
 	reDataset   = regexp.MustCompile(`^/v1.0/myorg/groups/([^/]+)/datasets/([^/]+)$`)
@@ -109,7 +115,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	want := s.Token
-	if s.WriteToken != "" && (reDef.MatchString(r.URL.Path) || reOp.MatchString(r.URL.Path)) {
+	if s.WriteToken != "" && (reDef.MatchString(r.URL.Path) || reReportDef.MatchString(r.URL.Path) || reOp.MatchString(r.URL.Path)) {
 		want = s.WriteToken
 	}
 	if r.Header.Get("Authorization") != "Bearer "+want {
@@ -146,6 +152,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			{"id": Model, "displayName": "Sales Model", "type": "SemanticModel", "workspaceId": Workspace},
 			{"id": OtherModel, "displayName": "Finance Model", "type": "SemanticModel", "workspaceId": Workspace},
 			{"id": Lakehouse, "displayName": "SalesLH", "type": "Lakehouse", "workspaceId": Workspace},
+			{"id": Report, "displayName": "Sales Overview", "type": "Report", "workspaceId": Workspace},
 		}
 		var out []map[string]any
 		for _, it := range all {
@@ -168,6 +175,17 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		default:
 			fabricError(w, 404, "ItemNotFound", "The requested item was not found")
 		}
+	case reReportDef.MatchString(p) && r.Method == http.MethodPost:
+		id := reReportDef.FindStringSubmatch(p)[2]
+		if id != Report {
+			fabricError(w, 404, "ItemNotFound", "The requested item was not found")
+			return
+		}
+		// Get Report Definition answers as a long-running operation.
+		w.Header().Set("Location", s.URL+"/v1/operations/op-"+id)
+		w.Header().Set("x-ms-operation-id", "op-"+id)
+		w.Header().Set("Retry-After", "1")
+		w.WriteHeader(http.StatusAccepted)
 	case reOp.MatchString(p):
 		m := reOp.FindStringSubmatch(p)
 		id := strings.TrimPrefix(m[1], "op-")
@@ -177,6 +195,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		parts := ModelParts()
+		if id == Report {
+			writeJSON(w, 200, map[string]any{"definition": map[string]any{"parts": ReportParts(s.ReportFiles)}})
+			return
+		}
 		if id == OtherModel {
 			parts = []map[string]string{{"path": "definition/tables/Budget.tmdl", "payload": b64("table Budget\n\tmeasure Budget = SUM(Budget[Amount])\n\t\tformatString: \\$#,0\n"), "payloadType": "InlineBase64"}}
 		}
@@ -201,7 +223,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 var (
 	reScalar = regexp.MustCompile(`(?s)^\s*(?:--[^\n]*\n)*\s*EVALUATE\s+ROW\((.*)\)\s*$`)
 	reValues = regexp.MustCompile(`(?s)FILTER\(VALUES\(('[^']*'\[[^\]]*\])\)`)
-	space    = regexp.MustCompile(`\s+`)
+	// reMembers is the query that lists a grouped report visual's rows.
+	reMembers = regexp.MustCompile(`(?s)^EVALUATE\s+TOPN\((\d+),.*SUMMARIZECOLUMNS\(((?:'[^']*'\[[^\]]*\],\s*)+)"@v"`)
+	reColRef  = regexp.MustCompile(`'([^']*)'\[([^\]]*)\]`)
+	space     = regexp.MustCompile(`\s+`)
 )
 
 // Column values the fake knows.
@@ -212,6 +237,60 @@ var columnValues = map[string][]string{
 	"'Date'[Month]":          {"2025-01", "2025-02", "2025-03"},
 	"'Product'[Category]":    {"Accessories", "Bikes", "Clothing"},
 	"'Customer'[Country]":    {"Germany", "United Kingdom", "United States"},
+}
+
+// More column values, only for the rows of report visuals.
+var memberValues = map[string][]any{
+	"'Date'[Year]": {2026, 2025},
+	"'Date'[Date]": {"2026-12-18T00:00:00", "2026-12-17T00:00:00"},
+}
+
+// memberRows answers the query for a grouped visual's rows: the first n
+// combinations of the values the fake knows, with falling values. It's nil
+// when a column isn't known.
+func memberRows(q string) []map[string]any {
+	m := reMembers.FindStringSubmatch(q)
+	n := 0
+	fmt.Sscan(m[1], &n)
+	var cols [][]any
+	var keys []string
+	for _, c := range reColRef.FindAllStringSubmatch(m[2], -1) {
+		ref := c[0]
+		var vals []any
+		if v, ok := columnValues[ref]; ok {
+			for _, x := range v {
+				vals = append(vals, x)
+			}
+		} else if v, ok := memberValues[ref]; ok {
+			vals = v
+		} else {
+			return nil
+		}
+		cols = append(cols, vals)
+		keys = append(keys, c[1]+"["+c[2]+"]")
+	}
+	var rows []map[string]any
+	var walk func(i int, row map[string]any)
+	walk = func(i int, row map[string]any) {
+		if len(rows) >= n {
+			return
+		}
+		if i == len(cols) {
+			r := map[string]any{}
+			for k, v := range row {
+				r[k] = v
+			}
+			r["[@v]"] = float64(1000 - 10*len(rows))
+			rows = append(rows, r)
+			return
+		}
+		for _, v := range cols[i] {
+			row[keys[i]] = v
+			walk(i+1, row)
+		}
+	}
+	walk(0, map[string]any{})
+	return rows
 }
 
 // Num is the fake's answer for an expression.
@@ -261,6 +340,15 @@ func (s *Server) execute(w http.ResponseWriter, r *http.Request) {
 		key := strings.Split(col, "'")[1] + strings.SplitN(col, "'", 3)[2]
 		for _, v := range vals {
 			rows = append(rows, map[string]any{key: v})
+		}
+	case reMembers.MatchString(q):
+		s.mu.Lock()
+		s.MemberQueries = append(s.MemberQueries, q)
+		s.mu.Unlock()
+		rows = memberRows(q)
+		if rows == nil {
+			daxError(w, "Query (1, 1) Cannot find a column of "+reMembers.FindStringSubmatch(q)[1]+".")
+			return
 		}
 	case reScalar.MatchString(q):
 		args := splitArgs(reScalar.FindStringSubmatch(q)[1])
@@ -521,6 +609,12 @@ relationship 5e6f
 
 	column Month = FORMAT('Date'[Date], "yyyy-mm")
 		dataType: string
+
+	hierarchy Calendar
+		level Year
+			column: Year
+		level Month
+			column: Month
 
 	column 'Fiscal Year' = "FY" & IF(MONTH('Date'[Date]) >= 7, YEAR('Date'[Date]) + 1, YEAR('Date'[Date]))
 		dataType: string

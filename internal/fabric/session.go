@@ -36,6 +36,11 @@ type Settings struct {
 	// TableMax caps table-mode questions per lakehouse or warehouse.
 	TableMax int
 	Version  string
+	// Reports are Power BI reports whose visuals become questions.
+	Reports []ReportRef
+	// Now resolves relative date filters in reports; zero means the time
+	// of the run, in UTC.
+	Now time.Time
 }
 
 // ModelRef is a semantic model named in the config.
@@ -66,6 +71,7 @@ type Session struct {
 	denied    bool
 	srcs      []model.TruthSource
 	router    *Router
+	reports   []*reportState
 }
 
 type modelState struct {
@@ -79,6 +85,9 @@ type modelState struct {
 	err          error
 	done         bool
 	mu           sync.Mutex
+	// forReport is set for a model only a report source uses: its
+	// definition is read only to help read the report.
+	forReport bool
 }
 
 // Workspace finds the workspace.
@@ -260,6 +269,25 @@ func (s *Session) Build(ctx context.Context) ([]model.TruthSource, error) {
 			continue
 		}
 		out = append(out, s.modelSource(ws, it.ID, it.DisplayName, m.FiscalStart, m.Measures))
+	}
+	for _, ref := range s.S.Reports {
+		ws := w.ID
+		if ref.Workspace != "" {
+			rw, err := s.C.ResolveWorkspace(ctx, ref.Workspace)
+			if err != nil {
+				return nil, err
+			}
+			ws = rw.ID
+		}
+		if s.S.NoDiscovery {
+			return nil, fmt.Errorf("discovery is off (agent.discovery: false), so the definition of the report %s isn't read, and a report source needs it. "+
+				"Set agent.discovery: true, or take the report out of sources:", ref.Name)
+		}
+		it, err := s.C.FindItem(ctx, ws, "Report", ref.Name)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, s.reportSource(ws, ref, *it))
 	}
 	for _, t := range s.S.Tables {
 		it, err := s.findTables(ctx, w.ID, t)
@@ -524,7 +552,7 @@ func (s *Session) Models() []ModelInfo {
 	defer s.mu.Unlock()
 	var out []ModelInfo
 	for _, st := range s.models {
-		out = append(out, ModelInfo{Workspace: st.ws, ID: st.id, Name: st.name, Engine: st.eng})
+		out = append(out, ModelInfo{Workspace: st.ws, ID: st.id, Name: st.name, Engine: st.eng, ForReport: st.forReport})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
@@ -534,6 +562,8 @@ func (s *Session) Models() []ModelInfo {
 type ModelInfo struct {
 	Workspace, ID, Name string
 	Engine              *DAXEngine
+	// ForReport is set when only a report source uses the model.
+	ForReport bool
 }
 
 // ByHand says whether a model read so far was built from measures named by
