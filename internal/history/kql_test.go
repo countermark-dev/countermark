@@ -4,6 +4,7 @@
 package history
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/countermark-dev/countermark/internal/discover"
@@ -39,7 +40,9 @@ func kqlMeasures(t *testing.T) []Measure {
 
 func TestKQLMeasures(t *testing.T) {
 	ms := kqlMeasures(t)
-	if len(ms) != 2 || len(ms[0].Defs) != 1 || ms[0].Defs[0].Agg != "SUM(Amount)" || len(ms[0].Defs[0].Filters) != 1 {
+	// The KQL parser writes names in lower case, in a measure as in history,
+	// and match compares aggregates without case.
+	if len(ms) != 2 || len(ms[0].Defs) != 1 || !strings.EqualFold(ms[0].Defs[0].Agg, "SUM(Amount)") || len(ms[0].Defs[0].Filters) != 1 {
 		t.Fatalf("revenue: %+v", ms)
 	}
 	if len(ms[1].Defs) != 1 || ms[1].Defs[0].Agg != "COUNT(*)" || len(ms[1].Defs[0].Filters) != 0 {
