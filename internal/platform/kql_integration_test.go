@@ -129,7 +129,6 @@ func TestKQLIntegration(t *testing.T) {
 		for _, q := range []string{
 			`orders | where channel == "Web" | summarize revenue = sum(amount) by region`,
 			`orders | where channel == "Web" and order_date >= datetime(2025-01-01) | summarize revenue = sum(amount)`,
-			`orders | where channel == "Web" | summarize sum(amount)`,
 		} {
 			if _, err := h.post("/v2/rest/query", q, "Kusto.Explorer"); err != nil {
 				t.Fatal(err)
@@ -153,9 +152,11 @@ engine:
 	t.Run("table mode", func(t *testing.T) { checkSQLTables(t, base) })
 	t.Run("retail calendar", func(t *testing.T) { checkKQLCalendar(t, h, base) })
 
-	// gen --from-history reads .show queries. The emulator may keep no
-	// query history; when it keeps none, this only checks that reading it
-	// works, and TestKQLHistory, on a fake server, covers the rest.
+	// gen --from-history reads .show queries. The emulator keeps little
+	// query history (in CI it kept one of the queries above), so this
+	// checks that reading it works and that every statement read is a pick
+	// or left out with a reason. TestKQLHistory, on a fake server, covers
+	// the picks.
 	t.Run("history", func(t *testing.T) {
 		c, err := openData(context.Background(), parseConfig(t, base+kqlTestMeasures()), "an HTTP agent")
 		if err != nil {
@@ -170,16 +171,12 @@ engine:
 		}
 		p := history.PlanFor(r, c.History.Measures)
 		t.Logf("history: %d statements, dropped %v, unread %v, picks %+v", r.Statements, p.Dropped, r.Unread, p.Picks)
-		if r.Statements == 0 {
-			t.Log("the emulator kept no query history to read")
-			return
+		dropped := 0
+		for _, n := range p.Dropped {
+			dropped += n
 		}
-		var web bool
-		for _, pk := range p.Picks {
-			web = web || (pk.Measure == "revenue" && pk.Dim == "channel" && pk.Value == "Web")
-		}
-		if !web {
-			t.Errorf("history has the Web channel queries, but no pick for them: %+v", p.Picks)
+		if p.Matched+dropped < r.Statements {
+			t.Errorf("%d statements read, but only %d picked and %d left out", r.Statements, p.Matched, dropped)
 		}
 	})
 

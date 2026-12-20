@@ -403,12 +403,12 @@ func ParseKQLDef(expr, filter string) (Def, bool) {
 // Measures turns the measures of a SQL engine into what history is
 // matched to: each one's own definition and its alternatives, and its
 // dimensions on its own table.
-func Measures(ms []sqlm.Measure) []Measure { return measures(ms, ParseDef) }
+func Measures(ms []sqlm.Measure) []Measure { return measuresWith(ms, ParseDef) }
 
 // KQLMeasures is Measures for measures written in KQL.
-func KQLMeasures(ms []sqlm.Measure) []Measure { return measures(ms, ParseKQLDef) }
+func KQLMeasures(ms []sqlm.Measure) []Measure { return measuresWith(ms, ParseKQLDef) }
 
-func measures(ms []sqlm.Measure, parse func(expr, filter string) (Def, bool)) []Measure {
+func measuresWith(ms []sqlm.Measure, parse func(expr, filter string) (Def, bool)) []Measure {
 	var out []Measure
 	for _, m := range ms {
 		hm := Measure{Name: m.Name, Table: m.Table, DateColumn: m.DateColumn, FiscalStart: m.FiscalStart}
