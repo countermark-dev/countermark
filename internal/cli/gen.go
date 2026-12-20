@@ -172,7 +172,7 @@ func historyInput(conn *platform.Conn, discovered *discover.Catalog) (*gen.Histo
 			Why:   []string{why},
 			Fixes: []ui.Fix{{Label: "Fix", Text: "find measures first:", Command: "countermark discover"}, {Label: "Or", Text: "leave out --from-history"}}}}
 	}
-	in := &gen.HistoryInput{Source: conn.History.Source, Measures: conn.History.Measures}
+	in := &gen.HistoryInput{Source: conn.History.Source, Measures: conn.History.Measures, Note: conn.History.Note}
 	if discovered != nil {
 		in.Source = history.Catalog(discovered)
 	}
@@ -273,8 +273,13 @@ func (a *App) genSummary(out *gen.Output, path string) {
 			line += fmt.Sprintf(" from_history=%d", out.FromHistory)
 		}
 		ui.Printer{W: a.Out, M: ui.Plain}.Raw("%s file=%s", line, path)
-		if !a.Quiet && out.History != nil && out.FromHistory == 0 {
-			fmt.Fprintf(a.Err, "warning: %s\n", noHistoryNote(out.History))
+		if !a.Quiet && out.History != nil {
+			if out.History.Note != "" {
+				fmt.Fprintf(a.Err, "note: %s\n", out.History.Note)
+			}
+			if out.FromHistory == 0 {
+				fmt.Fprintf(a.Err, "warning: %s\n", noHistoryNote(out.History))
+			}
 		}
 		return
 	}
@@ -290,6 +295,9 @@ func (a *App) genSummary(out *gen.Output, path string) {
 				model.HistoryNote(h.Queries))))
 		} else {
 			p.Line("%s %s", m.Warn(), noHistoryNote(h))
+		}
+		if h.Note != "" {
+			p.Line("  %s", m.Grey(h.Note))
 		}
 	}
 	if out.Conflicts > 0 {
@@ -334,6 +342,9 @@ type historyJSON struct {
 	Capped     int            `json:"capped"`
 	Dropped    map[string]int `json:"left_out"`
 	Unread     []string       `json:"unread,omitempty"`
+	// Note says what this engine's history can't give, like filter values
+	// on Postgres.
+	Note string `json:"note,omitempty"`
 }
 
 func historyOf(out *gen.Output) *historyJSON {
@@ -341,7 +352,7 @@ func historyOf(out *gen.Output) *historyJSON {
 	if h == nil {
 		return nil
 	}
-	j := &historyJSON{Tests: out.FromHistory, Queries: h.Queries, Statements: h.Statements, Capped: h.Capped, Dropped: h.Dropped, Unread: h.Unread}
+	j := &historyJSON{Tests: out.FromHistory, Queries: h.Queries, Statements: h.Statements, Capped: h.Capped, Dropped: h.Dropped, Unread: h.Unread, Note: h.Note}
 	if j.Dropped == nil {
 		j.Dropped = map[string]int{}
 	}

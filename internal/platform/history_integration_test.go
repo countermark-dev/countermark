@@ -34,7 +34,7 @@ type wantHistory struct {
 
 // checkHistory opens the config, runs gen with history, and checks the
 // questions from history and their answers.
-func checkHistory(t *testing.T, yml string, want []wantHistory, leftOut []string) {
+func checkHistory(t *testing.T, yml string, want []wantHistory, leftOut []string, note string) {
 	t.Helper()
 	ctx := context.Background()
 	c, err := openData(ctx, parseConfig(t, yml), "an HTTP agent")
@@ -48,6 +48,9 @@ func checkHistory(t *testing.T, yml string, want []wantHistory, leftOut []string
 	}()
 	if c.History == nil {
 		t.Fatal("no history on a database with measures")
+	}
+	if c.History.Note != note {
+		t.Errorf("history note %q, want %q", c.History.Note, note)
 	}
 	out, err := gen.Generate(ctx, gen.Input{Sources: c.Sources, Engine: c.Engine, ComputedBy: c.ComputedBy,
 		Options: model.GenOptions{Max: 60, Phrasings: 1, Seed: 7, Now: testNow}, Tolerance: score.DefaultTolerance, Now: testNow,
@@ -192,7 +195,7 @@ engine:
 	checkHistory(t, yml, []wantHistory{
 		{"top 3 regions by revenue", 30},
 		{"top 3 regions by orders", 12},
-	}, []string{history.ReasonParam, gen.ReasonFewValues})
+	}, []string{history.ReasonParam, gen.ReasonFewValues}, history.PostgresNote)
 }
 
 // TestHistoryIntegrationSQLServer runs on the SQL Server service
@@ -272,5 +275,5 @@ engine:
 		{"top 3 regions by revenue in calendar year 2025", 30},
 		{"for the Web channel", 12},
 		{"top 3 regions by orders", 6},
-	}, []string{gen.ReasonNotInData})
+	}, []string{gen.ReasonNotInData}, "")
 }

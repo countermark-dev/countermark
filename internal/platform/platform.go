@@ -135,6 +135,8 @@ type History struct {
 	Label    string // "Postgres"
 	Source   history.Source
 	Measures []history.Measure
+	// Note says what this engine's history can't give, from history.NoteFor.
+	Note string
 }
 
 // Discovery is what countermark discover needs from a connection.

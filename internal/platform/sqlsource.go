@@ -139,7 +139,7 @@ func openSQLSource(cfg *config.Config, s *sqlSource) (*Conn, error) {
 			Session: s.session}
 		if len(ms) > 0 {
 			read := s.read
-			c.History = &History{Label: s.label, Measures: history.Measures(ms), Source: history.SQL{
+			c.History = &History{Label: s.label, Measures: history.Measures(ms), Note: history.NoteFor(s.name), Source: history.SQL{
 				ReadCatalog: func(ctx context.Context) (*discover.Catalog, error) { return read(ctx, s.engine.Execute) }}}
 		}
 	}

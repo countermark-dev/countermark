@@ -248,3 +248,15 @@ func TestSameTable(t *testing.T) {
 		}
 	}
 }
+
+// TestNoteFor: only Postgres history drops values, so only it has a note.
+func TestNoteFor(t *testing.T) {
+	if NoteFor("postgres") != PostgresNote || !strings.Contains(PostgresNote, "no filter values") {
+		t.Errorf("postgres: %q", NoteFor("postgres"))
+	}
+	for _, e := range []string{"sqlserver", "bigquery", "duckdb", ""} {
+		if n := NoteFor(e); n != "" {
+			t.Errorf("%s: %q", e, n)
+		}
+	}
+}

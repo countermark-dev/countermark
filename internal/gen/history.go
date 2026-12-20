@@ -26,6 +26,9 @@ type HistoryInput struct {
 	Measures []history.Measure
 	// Max is the most questions taken from history. Zero is DefaultHistoryMax.
 	Max int
+	// Note says what this engine's history can't give, like filter values
+	// on Postgres. It's shown once per run.
+	Note string
 }
 
 // HistoryInfo says what gen made of the history.
@@ -43,6 +46,8 @@ type HistoryInfo struct {
 	Dropped map[string]int
 	// Unread says what the sign-in couldn't read of the history.
 	Unread []string
+	// Note is the input's Note: what this engine's history can't give.
+	Note string
 }
 
 // More reasons a pick is left out, once the catalogs and values are known.
@@ -71,7 +76,7 @@ func pickHistory(ctx context.Context, in Input, cats []*model.Catalog, values ma
 		return nil, err
 	}
 	plan := history.PlanFor(read, h.Measures)
-	info := &HistoryInfo{Statements: read.Statements, Dropped: plan.Dropped, Unread: read.Unread}
+	info := &HistoryInfo{Statements: read.Statements, Dropped: plan.Dropped, Unread: read.Unread, Note: h.Note}
 	type cand struct {
 		pick model.HistoryPick
 		dim  model.Dimension
