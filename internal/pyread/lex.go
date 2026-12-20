@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
+
 // Package pyread reads the Python an agent wrote, usually pandas, and works
 // out what it asks of the data: which columns it adds up, how it filters and
 // which period it covers. It parses the code. It never runs it.

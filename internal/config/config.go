@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
+
 // Package config loads, checks and fills in defaults for countermark.yaml.
 package config
 

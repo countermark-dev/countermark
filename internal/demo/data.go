@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
+
 // Package demo is the built-in sample: a sales model, its data, example
 // queries, a question file, an in-process engine and a sample agent built to
 // make common mistakes. It needs no network and no accounts.

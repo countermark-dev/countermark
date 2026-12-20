@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
+
 // Package metricflow reads dbt MetricFlow metrics and works out right answers
 // with the mf command line: mf query only reads.
 //

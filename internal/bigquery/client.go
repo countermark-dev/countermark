@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
+
 // Package bigquery runs read-only queries on Google BigQuery through its REST
 // API, with no Google SDK: one dry run that must say the query is a SELECT,
 // then the query itself, with a cap on the bytes it may bill.

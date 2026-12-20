@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
+
 // Package score reads numbers out of agent replies, compares them with the
 // expected answers, labels the cause of each failure and works out the score.
 package score

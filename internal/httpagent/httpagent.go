@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
+
 // Package httpagent asks an agent you built over plain HTTP: it sends the
 // question in a body template, and finds the answer (and, if you say where,
 // the query the agent ran) in the reply with JSONPath. JSON, NDJSON,

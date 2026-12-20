@@ -11,6 +11,8 @@
   <a href="https://github.com/countermark-dev/countermark/releases"><img src="https://img.shields.io/github/v/release/countermark-dev/countermark" alt="Release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue" alt="Licence"></a>
   <a href="https://github.com/countermark-dev/countermark/actions/workflows/ci.yml"><img src="https://github.com/countermark-dev/countermark/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://scorecard.dev/viewer/?uri=github.com/countermark-dev/countermark"><img src="https://api.scorecard.dev/projects/github.com/countermark-dev/countermark/badge" alt="OpenSSF Scorecard"></a>
+  <a href="https://www.bestpractices.dev/projects/18403"><img src="https://www.bestpractices.dev/projects/18403/badge" alt="OpenSSF Best Practices"></a>
   <a href="https://countermark.sh/docs/quickstart"><img src="https://img.shields.io/badge/docs-countermark.sh-16181D" alt="Docs"></a>
 </p>
 
@@ -182,6 +184,30 @@ If it has an HTTP endpoint or speaks MCP, it works. See [Your own agent](https:/
 ## Contributing
 
 Bug reports, question ideas and new platforms are all welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md). Security problems go to security@countermark.sh, not public issues. See [SECURITY.md](SECURITY.md).
+
+## Cite Countermark
+
+If you use Countermark in research or a report, please cite it. GitHub's "Cite this repository" button reads [CITATION.cff](CITATION.cff), and [codemeta.json](codemeta.json) has the same details for software catalogues. More formats: [countermark.sh/cite](https://countermark.sh/cite).
+
+<!-- cite:start (written by tools/citation from CITATION.cff) -->
+APA:
+
+> Izuafa, A. (2026). *Countermark* (Version 0.2.18) [Computer software]. Izusoft Technologies. https://github.com/countermark-dev/countermark
+
+BibTeX:
+
+```bibtex
+@software{izuafa_countermark_2026,
+  author    = {Izuafa, Abdulrafiu},
+  title     = {Countermark},
+  version   = {0.2.18},
+  year      = {2026},
+  publisher = {Izusoft Technologies},
+  url       = {https://github.com/countermark-dev/countermark},
+  license   = {Apache-2.0}
+}
+```
+<!-- cite:end -->
 
 ## Licence
 

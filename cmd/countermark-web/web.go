@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
+
 // Command countermark-web is `countermark demo` for the browser. The website
 // compiles it to WebAssembly and runs it when a visitor asks for it. It uses
 // the same sample model, tests, sample agent, scoring, terminal screens and

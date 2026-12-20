@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
+
 // Command sbom writes an SPDX SBOM for a release archive with syft, and
 // makes it reproducible: syft stamps each SBOM with the current time and a
 // random document namespace, so the same archive gives a different file

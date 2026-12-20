@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
+
 // Package databricks talks to a Databricks workspace: the Genie Conversation
 // API, the SQL Statement Execution API, SQL warehouses, and Unity Catalog
 // metric views. Request and answer shapes follow the official REST

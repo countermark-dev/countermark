@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
+
 // Package custom holds what the agent kinds for your own agents share:
 // JSONPath for finding the answer in a reply, body templates, and reading
 // JSON, NDJSON and server-sent event replies.

@@ -19,7 +19,7 @@ You can also use GitHub's private vulnerability reporting: the **Security** tab 
 
 | When | What |
 | --- | --- |
-| Within 2 working days | We confirm we got your report |
+| Within 3 working days | We confirm we got your report |
 | Within 10 working days | We tell you whether we can reproduce it and how serious we think it is |
 | As soon as it's fixed | We release a patched version and publish a GitHub security advisory |
 | After the fix is out | We credit you in the advisory and the changelog, if you want |

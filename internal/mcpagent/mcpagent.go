@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
+
 // Package mcpagent asks an agent that answers through an MCP tool. It uses
 // the official Go MCP SDK, over the streamable HTTP transport (a server URL)
 // or stdio (a command Countermark starts). Each question is one tools/call

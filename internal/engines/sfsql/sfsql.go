@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
+
 // Package sfsql compiles structured queries into Snowflake SQL: metrics on
 // semantic views with the SEMANTIC_VIEW clause, and table-mode counts and
 // sums on plain tables.

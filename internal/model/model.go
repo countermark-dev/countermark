@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
+
 // Package model holds the types shared by every part of Countermark.
 // It imports nothing from the rest of the module.
 package model

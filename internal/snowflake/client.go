@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
+
 // Package snowflake talks to a Snowflake account: the SQL API, the Cortex
 // Analyst REST API, and semantic views. Request and answer shapes follow
 // the official docs at docs.snowflake.com (SQL API reference, Cortex

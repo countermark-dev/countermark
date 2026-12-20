@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
+
 // Command siteref writes the facts the website's reference pages are built
 // from: commands and flags, config keys, exit codes, failure causes, the
 // usage data event, every message doctor and the other commands can print,

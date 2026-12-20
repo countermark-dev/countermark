@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
+
 // Package databrickstest is a fake Databricks workspace for tests. Its
 // requests and answers follow the shapes in the official REST reference:
 // Genie spaces and conversations, SQL statements, SQL warehouses and the

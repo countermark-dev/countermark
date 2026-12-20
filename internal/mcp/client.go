@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
+
 // Package mcp is a small Model Context Protocol client over the streamable
 // HTTP transport: initialize, tools/list and tools/call. It is what
 // Countermark needs to ask an agent questions, and no more.

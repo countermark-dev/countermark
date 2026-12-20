@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
+
 // Package tsql compiles table-mode queries into T-SQL for SQL Server style
 // engines, such as the Fabric SQL analytics endpoint and Fabric warehouses.
 package tsql

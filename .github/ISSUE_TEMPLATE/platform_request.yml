@@ -1,0 +1,39 @@
+name: New platform or agent
+description: Ask for a new agent, source of truth or query engine to be supported
+labels: ["platform", "enhancement", "needs-triage"]
+body:
+  - type: input
+    id: platform
+    attributes:
+      label: Which platform or agent?
+      placeholder: Looker, Cube, Copilot in Power BI, a specific agent framework
+    validations:
+      required: true
+  - type: checkboxes
+    id: parts
+    attributes:
+      label: Which part do you need?
+      options:
+        - label: Ask the agent (send a question, get a reply)
+        - label: Read a source of truth (where the right answers are defined)
+        - label: Run the query that gives the right answer
+  - type: textarea
+    id: api
+    attributes:
+      label: Is there a public API for it?
+      description: Links to the docs for its API, query language or config format.
+    validations:
+      required: true
+  - type: textarea
+    id: who
+    attributes:
+      label: How many people would use it?
+      description: Your team, your clients, your community. Rough is fine.
+  - type: dropdown
+    id: help
+    attributes:
+      label: Could you help build it?
+      options:
+        - Yes, I'd like to write it
+        - I can test it on a real account
+        - I can only describe what I need

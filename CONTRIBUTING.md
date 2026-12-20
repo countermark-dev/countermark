@@ -85,6 +85,19 @@ Rules for platform code:
 4. **Add a `doctor` check** for every permission or setting the code needs, with the exact fix in the message.
 5. **Write the docs page** in the website repo.
 
+## Adding an edge case
+
+An edge case is a small database built to trip discovery or scoring, with the answer Countermark must give for it. Every case runs in CI on DuckDB, Postgres and SQL Server, so a fix can never quietly come undone.
+
+1. Copy the newest folder in `testdata/edge-cases` to the next number, like `040-your-case`.
+2. Edit its `case.yaml`: the id and slug, a title, what the database looks like, the `trap` (what could go wrong) and the `must` (what Countermark has to do). Describe the tables and how their rows are made under `tables`. Use made-up names, and the smallest database that shows the problem.
+3. Say what discovery must and must not propose. If one database rightly differs, say so under `on:`.
+4. Run `go test ./internal/discover/edgecases -update` to write `golden.json`, then read it line by line. It's the answer every database must give from then on.
+5. Run `go run ./tools/siteref`, which updates the edge-case list on the site.
+6. If it came from a Break Countermark issue, link the issue and say how you'd like to be credited.
+
+The same cases run against Postgres and SQL Server in CI, so you only need DuckDB on your machine.
+
 ## Sending a pull request
 
 1. Fork the repo and create a branch from `main`.

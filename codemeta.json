@@ -1,0 +1,26 @@
+{
+  "@context": "https://w3id.org/codemeta/3.0",
+  "@type": "SoftwareSourceCode",
+  "name": "Countermark",
+  "description": "Countermark tests data agents, such as Microsoft Fabric data agents, Databricks Genie and Snowflake Cortex Analyst. It generates questions with right answers from the semantic model, example queries or the tables, asks the agent, compares each number and names the cause of every failure. It only reads from the data and runs on your own machine.",
+  "version": "0.2.18",
+  "dateModified": "2026-12-19",
+  "datePublished": "2026-12-09",
+  "license": "https://spdx.org/licenses/Apache-2.0",
+  "codeRepository": "https://github.com/countermark-dev/countermark",
+  "url": "https://countermark.sh",
+  "issueTracker": "https://github.com/countermark-dev/countermark/issues",
+  "programmingLanguage": "Go",
+  "runtimePlatform": ["Linux", "macOS", "Windows"],
+  "developmentStatus": "active",
+  "keywords": ["data agents", "testing", "evaluation", "semantic models", "business intelligence", "text to SQL"],
+  "author": [
+    {
+      "@type": "Person",
+      "givenName": "Abdulrafiu",
+      "familyName": "Izuafa",
+      "affiliation": { "@type": "Organization", "name": "Izusoft Technologies" }
+    }
+  ],
+  "copyrightHolder": { "@type": "Organization", "name": "Izusoft Technologies" }
+}

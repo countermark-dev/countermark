@@ -10,3 +10,4 @@ This folder holds what belongs with the code:
 | [assets/brand/](assets/brand/) | Logo, icon, favicon and social card files |
 | [maintainers/releasing.md](maintainers/releasing.md) | How a release is cut |
 | [maintainers/triage.md](maintainers/triage.md) | How issues and pull requests are handled |
+| [maintainers/openssf-best-practices.md](maintainers/openssf-best-practices.md) | Answers for the OpenSSF Best Practices badge |

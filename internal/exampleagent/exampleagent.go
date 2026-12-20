@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
+
 // Package exampleagent is a tiny agent over the built-in sample data, served
 // over HTTP and MCP. The programs in testdata/ run it, so the http and mcp
 // agent kinds can be tried, and tested, without building an agent first.

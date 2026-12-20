@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
+
 // Package fabric talks to Microsoft Fabric and Power BI: the Fabric REST API
 // for items and their definitions, the Power BI executeQueries API for DAX,
 // and the data agent MCP endpoint.

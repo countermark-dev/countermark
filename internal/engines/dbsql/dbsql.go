@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izusoft Technologies and the Countermark contributors
+
 // Package dbsql compiles structured queries into Databricks SQL: measures on
 // Unity Catalog metric views with MEASURE(), and table-mode counts and sums
 // on plain tables.
