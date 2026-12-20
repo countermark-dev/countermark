@@ -13,10 +13,32 @@ import (
 
 	"github.com/countermark-dev/countermark/internal/discover"
 	"github.com/countermark-dev/countermark/internal/engines/kql"
-	"github.com/countermark-dev/countermark/internal/kusto"
 	"github.com/countermark-dev/countermark/internal/model"
 	"github.com/countermark-dev/countermark/internal/readonly"
 )
+
+// AppName is the application name Countermark sends with every KQL
+// request (kusto.AppName); queries under it in history are its own.
+const AppName = "countermark"
+
+// Metadata is what discovery reads of a Log Analytics workspace. dbread
+// can't reach the network, so the caller fetches it.
+type Metadata struct {
+	Tables    []MetaTable
+	Functions []MetaFunction
+}
+
+// MetaTable is one table of a workspace.
+type MetaTable struct {
+	Name    string
+	Columns []MetaColumn
+}
+
+// MetaColumn is one column, with its KQL type.
+type MetaColumn struct{ Name, Type string }
+
+// MetaFunction is one saved function: its body, and its parameters if any.
+type MetaFunction struct{ Name, Body, Parameters string }
 
 // Show sends one .show command that readonly.CheckKQLShow allows.
 type Show func(ctx context.Context, cmd string) (*model.ResultTable, error)
@@ -213,7 +235,7 @@ func kqlHistory(t *model.ResultTable, database string) []discover.Def {
 		if s := cell(t, r, "State"); s != "" && !strings.EqualFold(s, "Completed") {
 			continue
 		}
-		if strings.EqualFold(cell(t, r, "Application"), kusto.AppName) {
+		if strings.EqualFold(cell(t, r, "Application"), AppName) {
 			continue
 		}
 		q := strings.TrimSpace(cell(t, r, "Text"))
@@ -262,7 +284,7 @@ const laCountAll = 50
 // may propose on: every table in a small workspace, or the tables saved
 // functions name in a large one. A workspace keeps no query history
 // Countermark can read.
-func LogAnalytics(meta func(ctx context.Context) (*kusto.Metadata, error)) Reader {
+func LogAnalytics(meta func(ctx context.Context) (*Metadata, error)) Reader {
 	return func(ctx context.Context, run Exec) (*discover.Catalog, error) {
 		m, err := meta(ctx)
 		if err != nil {

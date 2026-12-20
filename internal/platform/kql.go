@@ -114,15 +114,24 @@ func openKQL(ctx context.Context, cfg *config.Config) (*Conn, error) {
 			Fix: "use kusto (Fabric Eventhouse, KQL database or Azure Data Explorer) or loganalytics (an Azure Monitor Log Analytics workspace)"}
 	}
 
+	// A person signs in through the Azure CLI. The Countermark app isn't
+	// registered for Kusto or Log Analytics yet, so auth.method user, which
+	// signs in through it, would fail with AADSTS650057.
 	s.method = cfg.Auth.Method
 	switch s.method {
-	case "", "user", "service-principal", "env", "azure-cli":
+	case "", "azure-cli", "service-principal", "env":
+	case "user":
+		return nil, &config.Error{What: "engine.kql.auth.method user doesn't work with KQL yet",
+			Fix: "sign in with the Azure CLI (az login) and use method azure-cli, or use service-principal or env"}
 	default:
 		return nil, &config.Error{What: fmt.Sprintf("engine.kql.auth.method %q doesn't work with KQL", s.method),
-			Fix: "use user, azure-cli, service-principal or env: KQL signs in with Microsoft Entra"}
+			Fix: "use azure-cli, service-principal or env: KQL signs in with Microsoft Entra"}
 	}
 	if s.method == "" {
-		s.method = "user"
+		s.method = "azure-cli"
+	}
+	if cfg.Auth.Method == "" {
+		cfg.Auth.Method = s.method
 	}
 	s.tokens = KQLEnv.Tokens
 	s.signed = func() string { return "auth.method " + s.method }
@@ -239,7 +248,7 @@ func openKQLSource(cfg *config.Config, s *kqlSource) (*Conn, error) {
 	c := s.client
 	var read dbread.Reader
 	if c.Kind == kusto.KindLogAnalytics {
-		read = dbread.LogAnalytics(c.Metadata)
+		read = dbread.LogAnalytics(func(ctx context.Context) (*dbread.Metadata, error) { return laMetadata(ctx, c) })
 	} else {
 		read = dbread.Kusto(c.Database, c.Show)
 	}
@@ -253,6 +262,26 @@ func openKQLSource(cfg *config.Config, s *kqlSource) (*Conn, error) {
 			Prober: func() discover.Prober { return &dbread.KQLProber{Run: s.engine.Execute} },
 			Finish: func(r *discover.Result) { discover.ToKQL(r, kql.Ident) }},
 	}, nil
+}
+
+// laMetadata fetches a workspace's metadata for discovery.
+func laMetadata(ctx context.Context, c *kusto.Client) (*dbread.Metadata, error) {
+	m, err := c.Metadata(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := &dbread.Metadata{}
+	for _, t := range m.Tables {
+		mt := dbread.MetaTable{Name: t.Name}
+		for _, col := range t.Columns {
+			mt.Columns = append(mt.Columns, dbread.MetaColumn{Name: col.Name, Type: col.Type})
+		}
+		out.Tables = append(out.Tables, mt)
+	}
+	for _, f := range m.Functions {
+		out.Functions = append(out.Functions, dbread.MetaFunction{Name: f.Name, Body: f.Body, Parameters: f.Parameters})
+	}
+	return out, nil
 }
 
 var kqlNumeric = map[string]bool{"int": true, "long": true, "real": true, "double": true, "decimal": true}

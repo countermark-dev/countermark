@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/countermark-dev/countermark/internal/discover"
-	"github.com/countermark-dev/countermark/internal/kusto"
 	"github.com/countermark-dev/countermark/internal/model"
 	"github.com/countermark-dev/countermark/internal/readonly"
 )
@@ -42,7 +41,7 @@ func TestKustoReader(t *testing.T) {
 				{txt("DailyRevenue"), txt("Orders"), txt("Orders | summarize Revenue = sum(Amount) by Day = bin(OrderDate, 1d)")},
 			}}, nil
 		case ".show queries":
-			return nil, &kusto.APIError{Status: 403, Code: "Forbidden", Service: "Kusto"}
+			return nil, errors.New("forbidden: principal can't see other users' queries")
 		}
 		return nil, errors.New("unexpected")
 	}
@@ -118,26 +117,13 @@ func TestKQLHistory(t *testing.T) {
 }
 
 func TestLogAnalyticsReader(t *testing.T) {
-	meta := func(context.Context) (*kusto.Metadata, error) {
-		m := &kusto.Metadata{}
-		m.Tables = make([]struct {
-			Name    string `json:"name"`
-			Columns []struct {
-				Name string `json:"name"`
-				Type string `json:"type"`
-			} `json:"columns"`
-		}, 1)
-		m.Tables[0].Name = "AppRequests"
-		m.Tables[0].Columns = []struct {
-			Name string `json:"name"`
-			Type string `json:"type"`
-		}{{Name: "TimeGenerated", Type: "datetime"}, {Name: "DurationMs", Type: "real"}, {Name: "Success", Type: "bool"}}
-		m.Functions = []struct {
-			Name       string `json:"name"`
-			Body       string `json:"body"`
-			Parameters string `json:"parameters"`
-		}{{Name: "Failed", Body: "AppRequests | where Success == false | summarize count()"}, {Name: "Slow", Body: "AppRequests | take 1", Parameters: "n:long"}}
-		return m, nil
+	meta := func(context.Context) (*Metadata, error) {
+		return &Metadata{
+			Tables: []MetaTable{{Name: "AppRequests", Columns: []MetaColumn{
+				{Name: "TimeGenerated", Type: "datetime"}, {Name: "DurationMs", Type: "real"}, {Name: "Success", Type: "bool"}}}},
+			Functions: []MetaFunction{{Name: "Failed", Body: "AppRequests | where Success == false | summarize count()"},
+				{Name: "Slow", Body: "AppRequests | take 1", Parameters: "n:long"}},
+		}, nil
 	}
 	run := func(_ context.Context, q string) (*model.ResultTable, error) {
 		n := 9.0
