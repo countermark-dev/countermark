@@ -245,6 +245,27 @@ var memberValues = map[string][]any{
 	"'Date'[Date]": {"2026-12-18T00:00:00", "2026-12-17T00:00:00"},
 }
 
+// keepIn leaves out the values a filter in the query leaves out, like
+// NOT ('Customer'[Country] IN {"Germany"}), as the real model would.
+func keepIn(q, ref string, vals []any) []any {
+	i := strings.Index(q, "NOT ("+ref+" IN {")
+	if i < 0 {
+		return vals
+	}
+	rest := q[i+len("NOT ("+ref+" IN {"):]
+	if j := strings.Index(rest, "}"); j >= 0 {
+		rest = rest[:j]
+	}
+	var out []any
+	for _, v := range vals {
+		if s, ok := v.(string); ok && strings.Contains(rest, `"`+s+`"`) {
+			continue
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
 // memberRows answers the query for a grouped visual's rows: the first n
 // combinations of the values the fake knows, with falling values. It's nil
 // when a column isn't known.
@@ -266,6 +287,7 @@ func memberRows(q string) []map[string]any {
 		} else {
 			return nil
 		}
+		vals = keepIn(q, ref, vals)
 		cols = append(cols, vals)
 		keys = append(keys, c[1]+"["+c[2]+"]")
 	}
