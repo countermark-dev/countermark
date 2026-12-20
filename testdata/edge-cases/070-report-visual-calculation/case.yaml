@@ -1,0 +1,18 @@
+# Edge case 70. Docs: https://countermark.sh/docs/edge-cases
+id: 70
+slug: report-visual-calculation
+title: "A report visual with a visual calculation"
+description: "A table visual in a Power BI report shows a running total made with a visual calculation, beside a card on the same page."
+trap: "A visual calculation is worked out inside the visual, not in the semantic model, so no DAX query on the model gives the number the visual shows."
+must: "Skip the table and count it, with the reason in plain words. Keep the card beside it, whose number the model does give."
+kind: report
+report:
+  now: "2026-12-20"
+  files:
+    definition/pages/p/page.json: "{\"name\": \"p\", \"displayName\": \"Overview\"}"
+    definition/pages/p/visuals/card1/visual.json: "{\"name\": \"card1\", \"visual\": {\"visualType\": \"card\", \"query\": {\"queryState\": {\"Values\": {\"projections\": [{\"field\": {\"Measure\": {\"Expression\": {\"SourceRef\": {\"Entity\": \"Sales\"}}, \"Property\": \"Revenue\"}}, \"queryRef\": \"q0\"}]}}}, \"visualContainerObjects\": {\"title\": [{\"properties\": {\"text\": {\"expr\": {\"Literal\": {\"Value\": \"'Total revenue'\"}}}}}]}}}"
+    definition/pages/p/visuals/table1/visual.json: "{\"name\": \"table1\", \"visual\": {\"visualType\": \"tableEx\", \"query\": {\"queryState\": {\"Values\": {\"projections\": [{\"field\": {\"Column\": {\"Expression\": {\"SourceRef\": {\"Entity\": \"Product\"}}, \"Property\": \"Category\"}}, \"queryRef\": \"q0\"}, {\"field\": {\"Measure\": {\"Expression\": {\"SourceRef\": {\"Entity\": \"Sales\"}}, \"Property\": \"Revenue\"}}, \"queryRef\": \"q1\"}, {\"field\": {\"NativeVisualCalculation\": {\"Language\": \"dax\", \"Expression\": \"RUNNINGSUM([Revenue])\", \"Name\": \"Running revenue\"}}, \"queryRef\": \"q2\"}]}}}, \"visualContainerObjects\": {\"title\": [{\"properties\": {\"text\": {\"expr\": {\"Literal\": {\"Value\": \"'Running revenue'\"}}}}}]}}}"
+  dax:
+  - "[Revenue]"
+  skipped:
+  - "visual calculation"

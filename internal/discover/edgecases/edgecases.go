@@ -35,8 +35,8 @@ type Case struct {
 	Must        string `yaml:"must" json:"must"`
 	// Kind is "discovery" (a fixture database), "answer" (agent replies),
 	// "period" (which periods questions ask about), "dashboard" (an AI/BI
-	// dashboard's widgets made into questions) or "history" (questions
-	// taken from query history).
+	// dashboard's widgets made into questions), "history" (questions
+	// taken from query history) or "report" (a Power BI report's visuals).
 	Kind string `yaml:"kind" json:"kind"`
 	// Dialect is "kql" for a KQL database: views are materialized views,
 	// routines stored functions and history .show queries, all written in
@@ -57,7 +57,8 @@ type Case struct {
 	Dashboard *Dashboard `yaml:"dashboard" json:"-"`
 	// Measures are the measures in countermark.yaml a history case matches
 	// its history to, written as under engine:.
-	Measures any `yaml:"measures" json:"-"`
+	Measures any     `yaml:"measures" json:"-"`
+	Report   *Report `yaml:"report" json:"-"`
 	// Dir is the case's folder.
 	Dir string `yaml:"-" json:"dir"`
 	// Test is the test that runs it.
@@ -208,6 +209,20 @@ type Dashboard struct {
 	NotSent []string `yaml:"not_sent"`
 }
 
+// Report is a Power BI report in PBIR files and what Countermark must make
+// of its visuals. Files holds the report's files by path; definition.pbir,
+// definition/report.json and definition/pages/pages.json are filled in when
+// a case leaves them out. Each list holds text that must appear somewhere:
+// in a question, in a DAX query, or in the reason a visual was skipped.
+type Report struct {
+	Now       string            `yaml:"now"`
+	Files     map[string]string `yaml:"files"`
+	Questions []string          `yaml:"questions"`
+	DAX       []string          `yaml:"dax"`
+	NotDAX    []string          `yaml:"not_dax"`
+	Skipped   []string          `yaml:"skipped"`
+}
+
 // Answer is an agent reply and what scoring must make of it.
 type Answer struct {
 	Question string  `yaml:"question"`
@@ -264,13 +279,13 @@ func Load(dir string) ([]*Case, error) {
 			}
 		}
 		switch c.Kind {
-		case "discovery", "answer", "period", "history":
+		case "discovery", "answer", "period", "history", "report":
 		case "dashboard":
 			if c.Dashboard == nil || c.Dashboard.Definition == nil {
 				return nil, fmt.Errorf("%s: a dashboard case with no dashboard definition", e.Name())
 			}
 		default:
-			return nil, fmt.Errorf("%s: kind is %q, not discovery, answer, period, dashboard or history", e.Name(), c.Kind)
+			return nil, fmt.Errorf("%s: kind is %q, not discovery, answer, period, dashboard, history or report", e.Name(), c.Kind)
 		}
 		if c.Dialect != "" && (c.Dialect != "kql" || c.Kind != "discovery") {
 			return nil, fmt.Errorf("%s: dialect is %q; only a discovery case may have one, and it must be kql", e.Name(), c.Dialect)

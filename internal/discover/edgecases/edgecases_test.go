@@ -47,6 +47,8 @@ func TestEdgeCases(t *testing.T) {
 				runDashboard(t, c)
 			case "history":
 				runHistory(t, c)
+			case "report":
+				runReport(t, c)
 			default:
 				runDiscovery(t, c)
 			}

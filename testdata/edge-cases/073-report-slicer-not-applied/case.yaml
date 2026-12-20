@@ -1,0 +1,19 @@
+# Edge case 73. Docs: https://countermark.sh/docs/edge-cases
+id: 73
+slug: report-slicer-not-applied
+title: "A report slicer that doesn't filter one visual"
+description: "A slicer saved on Bikes filters one card but not another: the page's visual interactions say it doesn't apply to the revenue card."
+trap: "Applying every slicer on the page to every visual gives the wrong number for the card the slicer leaves alone."
+must: "Respect the interaction the definition sets: the revenue card is asked about every category, the orders card about Bikes."
+kind: report
+report:
+  now: "2026-12-20"
+  files:
+    definition/pages/p/page.json: "{\"name\": \"p\", \"displayName\": \"Overview\", \"visualInteractions\": [{\"source\": \"slicer1\", \"target\": \"card1\", \"type\": \"NoFilter\"}]}"
+    definition/pages/p/visuals/card1/visual.json: "{\"name\": \"card1\", \"visual\": {\"visualType\": \"card\", \"query\": {\"queryState\": {\"Values\": {\"projections\": [{\"field\": {\"Measure\": {\"Expression\": {\"SourceRef\": {\"Entity\": \"Sales\"}}, \"Property\": \"Revenue\"}}, \"queryRef\": \"q0\"}]}}}, \"visualContainerObjects\": {\"title\": [{\"properties\": {\"text\": {\"expr\": {\"Literal\": {\"Value\": \"'Total revenue'\"}}}}}]}}}"
+    definition/pages/p/visuals/card2/visual.json: "{\"name\": \"card2\", \"visual\": {\"visualType\": \"card\", \"query\": {\"queryState\": {\"Values\": {\"projections\": [{\"field\": {\"Measure\": {\"Expression\": {\"SourceRef\": {\"Entity\": \"Sales\"}}, \"Property\": \"Orders\"}}, \"queryRef\": \"q0\"}]}}}, \"visualContainerObjects\": {\"title\": [{\"properties\": {\"text\": {\"expr\": {\"Literal\": {\"Value\": \"'Orders'\"}}}}}]}}}"
+    definition/pages/p/visuals/slicer1/visual.json: "{\"name\": \"slicer1\", \"visual\": {\"visualType\": \"slicer\", \"query\": {\"queryState\": {\"Values\": {\"projections\": [{\"field\": {\"Column\": {\"Expression\": {\"SourceRef\": {\"Entity\": \"Product\"}}, \"Property\": \"Category\"}}, \"queryRef\": \"q0\"}]}}}, \"visualContainerObjects\": {\"title\": [{\"properties\": {\"text\": {\"expr\": {\"Literal\": {\"Value\": \"'Category'\"}}}}}]}, \"objects\": {\"general\": [{\"properties\": {\"filter\": {\"filter\": {\"Version\": 2, \"From\": [{\"Name\": \"p\", \"Entity\": \"Product\", \"Type\": 0}], \"Where\": [{\"Condition\": {\"In\": {\"Expressions\": [{\"Column\": {\"Expression\": {\"SourceRef\": {\"Source\": \"p\"}}, \"Property\": \"Category\"}}], \"Values\": [[{\"Literal\": {\"Value\": \"'Bikes'\"}}]]}}}]}}}}]}}}"
+  dax:
+  - "TREATAS({\"Bikes\"}, 'Product'[Category])"
+  - "[Orders]"
+  - "[Revenue]"
