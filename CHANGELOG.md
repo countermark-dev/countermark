@@ -31,6 +31,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `--history-max` and `gen.history_max` cap the questions from history. The default is 40. They're mixed with the usual questions, and one asked both ways is kept once, marked as from history.
 - Tests from history carry `origin: history` and `history_queries` in the tests file. Reports mark them "From query history", with the count, in HTML, Markdown, JUnit and `--json`.
 - Edge cases 049 to 054 for questions from history.
+- Retail calendars on KQL. A measure with `calendar:` under `engine: kql` keeps only the days of the fiscal year, quarter, period or week a question names, read from the calendar table, and `doctor` checks the calendar table as it does on SQL.
+- `gen --from-history` on KQL reads `.show queries` on Azure Data Explorer and Fabric Eventhouse, the same history discovery reads, and reads each query as KQL. `.show queries` lists only the queries your own sign-in ran, unless it is a database admin or monitor, and `gen` says so. Log Analytics keeps no history Countermark can read, and `gen` says that too.
 
 ### Changed
 
