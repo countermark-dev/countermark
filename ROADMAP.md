@@ -13,6 +13,8 @@ Each platform's release stage is defined on [Release stages](https://countermark
 - Data and sources, generally available: dbt, SQL Server and Azure SQL, Postgres, and CSV, Parquet and Excel files
 - Data in public preview: BigQuery, and KQL (Fabric Eventhouse and KQL databases, Azure Data Explorer and Azure Monitor Log Analytics)
 - Semantic models, example queries, test files and tables as sources of truth
+- New in 0.4.0: Power BI report visuals as a source of truth: each visual's number, with its filters and slicers, worked out with DAX against the report's semantic model
+- New in 0.4.0: Databricks AI/BI dashboards as a source of truth: each widget's number, worked out from its dataset SQL on your SQL warehouse
 - Discovery: measures found in your database from the views, routines and queries your team already wrote, on SQL Server and Azure SQL, Postgres, BigQuery, files and KQL (public preview)
 - `countermark verify`, which checks a report against the config, tests and data it was made from (public preview)
 - Each question asked several times with `--repeat`, with a flip rate and a gate on it
@@ -23,16 +25,14 @@ Each platform's release stage is defined on [Release stages](https://countermark
 
 ### New in 0.4.0, in public preview
 
-- KQL as a database: Fabric Eventhouse and KQL databases, Azure Data Explorer and Azure Monitor Log Analytics, with discovery and a read-only guard stricter than the SQL one
-- Power BI report visuals as a source of truth: each visual's number, with its filters and slicers, worked out with DAX against the report's semantic model
-- Databricks AI/BI dashboards as a source of truth: each widget's number, worked out from its dataset SQL on your SQL warehouse
+- KQL as a database: Fabric Eventhouse and KQL databases, Azure Data Explorer and Azure Monitor Log Analytics, with discovery and a read-only guard stricter than the SQL one. Tested against the Kusto emulator so far, not yet a real cluster.
 - Questions taken from query history, with `gen --from-history`: the filters, periods and groupings your team uses most
 - Phrasing checks: does the answer change when the question is reworded? With a gate, `--fail-on-phrasing`
 - Retail calendars in discovery: 4-4-5, 4-5-4 and 5-4-4 periods and 53-week years, read from your calendar table
 
 ## Next
 
-- Live tests for KQL, Power BI report visuals and Databricks dashboards, to move them out of public preview
+- A live test for KQL on a real cluster, to move it out of public preview
 - Browser sign-in for KQL
 - Countermark for Fabric: a Fabric workload so teams can run Countermark inside their own Fabric workspace. Public preview for pilot partners first.
 
