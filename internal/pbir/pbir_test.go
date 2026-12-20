@@ -215,7 +215,7 @@ func TestPlanFixture(t *testing.T) {
 	}
 	m := "2025-03"
 	qs, _ = line.Questions([][]model.Value{{{Text: m}, {Num: &v}}})
-	if qs[0].Phrasings[0] != "What was revenue in 2025-03 in FY2026 from 21 September 2026 to 20 December 2026?" {
+	if qs[0].Phrasings[0] != "What was revenue in March 2025 in FY2026 from 21 September 2026 to 20 December 2026?" {
 		t.Errorf("line question %q", qs[0].Phrasings[0])
 	}
 
@@ -474,5 +474,26 @@ func TestMeasureNamesAndUnits(t *testing.T) {
 	qs, _ = plans[0].Questions(nil)
 	if qs[0].Phrasings[0] != "What was the sum of amount overall?" || qs[0].Unit != model.UnitNumber || len(qs[0].Phrasings) != 2 {
 		t.Errorf("%q %s", qs[0].Phrasings, qs[0].Unit)
+	}
+}
+
+// A month is said the way gen says months, and a year it already carries
+// isn't said again.
+func TestMonthWords(t *testing.T) {
+	for in, want := range map[string]string{"2025-04": "April 2025", "2025-13": "2025-13", "Bikes": "Bikes", "2025": "2025"} {
+		if got := monthText(in); got != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
+	}
+	for _, c := range []struct{ in, want []string }{
+		{[]string{"in April 2025", "in 2025"}, []string{"in April 2025"}},
+		{[]string{"on 18 December 2026", "in 2026"}, []string{"on 18 December 2026"}},
+		{[]string{"in April 2025", "in 2024"}, []string{"in April 2025", "in 2024"}},
+		{[]string{"for Bikes", "in 2025"}, []string{"for Bikes", "in 2025"}},
+		{[]string{"from 1 December 2025 to 31 January 2026", "in 2026"}, []string{"from 1 December 2025 to 31 January 2026", "in 2026"}},
+	} {
+		if got := dropImpliedYears(c.in); strings.Join(got, "|") != strings.Join(c.want, "|") {
+			t.Errorf("%v: got %v, want %v", c.in, got, c.want)
+		}
 	}
 }

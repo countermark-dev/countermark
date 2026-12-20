@@ -642,6 +642,7 @@ func (p *Plan) question(m Measure, member []string, memberPhrases []phrase, note
 			}
 		}
 	}
+	words = dropImpliedYears(words)
 	if len(p.clauses) > 0 {
 		words = append(words, "where "+strings.Join(p.clauses, " and "))
 	}

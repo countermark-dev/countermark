@@ -4,7 +4,9 @@
 package pbir
 
 import (
+	"regexp"
 	"strings"
+	"time"
 
 	"github.com/countermark-dev/countermark/internal/gen"
 	"github.com/countermark-dev/countermark/internal/model"
@@ -25,7 +27,50 @@ func litText(l Lit) string {
 	case LitNull:
 		return "(blank)"
 	}
-	return l.Text
+	return monthText(l.Text)
+}
+
+var reMonth = regexp.MustCompile(`^(\d{4})-(\d{2})$`)
+
+// monthText says a month label like 2025-04 the way gen says months:
+// "April 2025". Other text is left as it is.
+func monthText(v string) string {
+	if !reMonth.MatchString(v) {
+		return v
+	}
+	t, err := time.Parse("2006-01", v)
+	if err != nil {
+		return v
+	}
+	return gen.PeriodLabel(gen.PeriodMonth, t)
+}
+
+var (
+	reYearOnly = regexp.MustCompile(`^in (\d{4})$`)
+	reHasYear  = regexp.MustCompile(`(?:January|February|March|April|May|June|July|August|September|October|November|December) (\d{4})$`)
+)
+
+// dropImpliedYears leaves out "in 2025" when another phrase already says a
+// month or a day of 2025: "in April 2025", not "in April 2025 in 2025".
+// A range keeps it, since a range can cross into another year.
+func dropImpliedYears(phrases []string) []string {
+	said := map[string]bool{}
+	for _, p := range phrases {
+		if strings.HasPrefix(p, "from ") || strings.HasPrefix(p, "between ") {
+			continue
+		}
+		if m := reHasYear.FindStringSubmatch(p); m != nil {
+			said[m[1]] = true
+		}
+	}
+	out := phrases[:0:0]
+	for _, p := range phrases {
+		if m := reYearOnly.FindStringSubmatch(p); m != nil && said[m[1]] {
+			continue
+		}
+		out = append(out, p)
+	}
+	return out
 }
 
 func dimOf(f Field) model.Dimension {
