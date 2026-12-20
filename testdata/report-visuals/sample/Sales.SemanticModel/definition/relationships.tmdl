@@ -1,0 +1,11 @@
+relationship 6f1d2c4e-0a1b-4c2d-8e3f-000000000001
+	fromColumn: Sales.OrderDate
+	toColumn: Date.Date
+
+relationship 6f1d2c4e-0a1b-4c2d-8e3f-000000000002
+	fromColumn: Sales.ProductKey
+	toColumn: Product.ProductKey
+
+relationship 6f1d2c4e-0a1b-4c2d-8e3f-000000000003
+	fromColumn: Sales.CustomerKey
+	toColumn: Customer.CustomerKey

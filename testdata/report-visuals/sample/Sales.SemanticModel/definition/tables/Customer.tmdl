@@ -1,0 +1,20 @@
+table Customer
+
+	column CustomerKey
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: CustomerKey
+
+	column Country
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Country
+
+	partition Customer = m
+		mode: import
+		source =
+				let
+				    Source = #table(type table [CustomerKey = Int64.Type, Country = text], {{1, "Germany"}, {2, "United Kingdom"}, {3, "United States"}})
+				in
+				    Source
