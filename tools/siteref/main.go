@@ -789,6 +789,8 @@ func area(rel string) string {
 		return "BigQuery"
 	case strings.HasPrefix(base, "postgres"):
 		return "Postgres"
+	case strings.HasPrefix(base, "kql") || strings.Contains(rel, "/kusto/"):
+		return "KQL"
 	case base == "files.go":
 		return "CSV, Parquet and Excel files"
 	case base == "sqlsource.go":
@@ -835,6 +837,7 @@ var readmeIDs = map[string]string{
 	"CSV, Parquet and Excel files":                 "files",
 	"Postgres":                                     "postgres",
 	"BigQuery":                                     "bigquery",
+	"KQL: Fabric Eventhouse and KQL databases, Azure Data Explorer, Azure Monitor Log Analytics": "kql",
 }
 
 // readmeStages are the only release stages the README may show.
