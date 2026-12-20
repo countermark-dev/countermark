@@ -500,7 +500,7 @@ func (e *Engine) HasValues(ctx context.Context, dim model.Dimension, values []st
 	for i, v := range values {
 		lits[i] = e.D.Lit(v)
 	}
-	t, err := e.Execute(ctx, "SELECT DISTINCT "+c+" AS countermark_k FROM "+e.from(m)+" WHERE "+cmp+" IN ("+strings.Join(lits, ", ")+")")
+	t, err := e.Execute(ctx, "SELECT DISTINCT "+c+" AS countermark_k FROM "+e.from(m, nil)+" WHERE "+cmp+" IN ("+strings.Join(lits, ", ")+")")
 	if err != nil {
 		return nil, err
 	}
