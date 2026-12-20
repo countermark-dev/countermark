@@ -15,7 +15,9 @@ import (
 
 // SQL is the history of a SQL engine: Postgres pg_stat_statements, SQL
 // Server Query Store, BigQuery INFORMATION_SCHEMA.JOBS_BY_USER, as
-// discovery's reader for that engine reads them. ReadCatalog reads the
+// discovery's reader for that engine reads them. It reads KQL history too,
+// .show queries on Azure Data Explorer and Fabric Eventhouse, which the KQL
+// reader keeps as definitions in KQL. ReadCatalog reads the
 // database once; a catalog discovery already read is handed over as it is
 // with Catalog.
 type SQL struct {
@@ -38,11 +40,12 @@ func Catalog(cat *discover.Catalog) Source {
 }
 
 // unreadHistory picks out what the sign-in couldn't read of the history.
-var unreadHistory = regexp.MustCompile(`(?i)pg_stat_statements|query store|jobs_by_user`)
+var unreadHistory = regexp.MustCompile(`(?i)pg_stat_statements|query store|jobs_by_user|\.show queries|keeps no history`)
 
 // FromSQL turns the history in a catalog into uses, with the same parser
 // and the same rules discovery uses: SQL it can't read with certainty and
-// Countermark's own queries are counted and left out.
+// Countermark's own queries are counted and left out. History in KQL is
+// read with the KQL parser, into the same tree.
 func FromSQL(cat *discover.Catalog) *Read {
 	r := &Read{Dropped: map[string]int{}}
 	if cat == nil {
@@ -58,7 +61,13 @@ func FromSQL(cat *discover.Catalog) *Read {
 			continue
 		}
 		r.Statements++
-		sel, err := sqlparse.ParseDateParts(d.SQL)
+		var sel *sqlparse.Select
+		var err error
+		if d.Lang == "kql" {
+			sel, err = sqlparse.ParseKQL(d.SQL)
+		} else {
+			sel, err = sqlparse.ParseDateParts(d.SQL)
+		}
 		if err != nil {
 			r.Dropped[ReasonUnreadable]++
 			continue
@@ -368,14 +377,42 @@ func ParseDef(expr, filter string) (Def, bool) {
 	return d, true
 }
 
+// ParseKQLDef reads a measure's expression and filter written in KQL, in
+// the same normal form as a Use read from KQL history.
+func ParseKQLDef(expr, filter string) (Def, bool) {
+	q := "t"
+	if strings.TrimSpace(filter) != "" {
+		q += " | where " + filter
+	}
+	q += " | summarize " + expr
+	sel, err := sqlparse.ParseKQL(q)
+	if err != nil || len(sel.Items) != 1 {
+		return Def{}, false
+	}
+	agg, f, ok := discover.Aggregate(sel.Items[0].Expr)
+	if !ok {
+		return Def{}, false
+	}
+	d := Def{Agg: aggKey(agg)}
+	for _, c := range append(sqlparse.Conjuncts(sel.Where), sqlparse.Conjuncts(f)...) {
+		d.Filters = append(d.Filters, c.String())
+	}
+	return d, true
+}
+
 // Measures turns the measures of a SQL engine into what history is
 // matched to: each one's own definition and its alternatives, and its
 // dimensions on its own table.
-func Measures(ms []sqlm.Measure) []Measure {
+func Measures(ms []sqlm.Measure) []Measure { return measures(ms, ParseDef) }
+
+// KQLMeasures is Measures for measures written in KQL.
+func KQLMeasures(ms []sqlm.Measure) []Measure { return measures(ms, ParseKQLDef) }
+
+func measures(ms []sqlm.Measure, parse func(expr, filter string) (Def, bool)) []Measure {
 	var out []Measure
 	for _, m := range ms {
 		hm := Measure{Name: m.Name, Table: m.Table, DateColumn: m.DateColumn, FiscalStart: m.FiscalStart}
-		if d, ok := ParseDef(m.Expr, m.Filter); ok {
+		if d, ok := parse(m.Expr, m.Filter); ok {
 			hm.Defs = append(hm.Defs, d)
 		}
 		for _, a := range m.Alts {
@@ -383,7 +420,7 @@ func Measures(ms []sqlm.Measure) []Measure {
 			if expr == "" {
 				expr = m.Expr
 			}
-			if d, ok := ParseDef(expr, a.Filter); ok {
+			if d, ok := parse(expr, a.Filter); ok {
 				hm.Defs = append(hm.Defs, d)
 			}
 		}

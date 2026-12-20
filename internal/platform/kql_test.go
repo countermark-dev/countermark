@@ -10,8 +10,11 @@ import (
 	"testing"
 
 	"github.com/countermark-dev/countermark/internal/config"
+	"github.com/countermark-dev/countermark/internal/history"
 	"github.com/countermark-dev/countermark/internal/kusto"
 	"github.com/countermark-dev/countermark/internal/kusto/kustotest"
+	"github.com/countermark-dev/countermark/internal/model"
+	"github.com/countermark-dev/countermark/internal/readonly"
 )
 
 const kqlBase = `version: 1
@@ -147,5 +150,105 @@ func TestExplainKQL(t *testing.T) {
 		if c.Code != tc.code || c.Fix == "" {
 			t.Errorf("%d: %+v", tc.status, c)
 		}
+	}
+}
+
+// TestKQLHistory reads .show queries from a fake Kusto server for gen
+// --from-history: only the .show commands the guard allows are sent, other
+// applications' completed queries are read, and Countermark's own are not.
+// The Kusto emulator may keep no query history, so this test, not the
+// emulator's, is what covers reading it.
+func TestKQLHistory(t *testing.T) {
+	srv := kustotest.New()
+	defer srv.Close()
+	srv.Query = func(db, q string) (*kustotest.Table, error) {
+		return kustotest.One("countermark_n", "long", 1000), nil
+	}
+	queries := &kustotest.Table{Columns: []kustotest.Col{{Name: "Database", Type: "string"}, {Name: "State", Type: "string"},
+		{Name: "Application", Type: "string"}, {Name: "Text", Type: "string"}}}
+	add := func(n int, app, state, q string) {
+		for i := 0; i < n; i++ {
+			queries.Rows = append(queries.Rows, []any{"Sales", state, app, q})
+		}
+	}
+	add(5, "Kusto.Explorer", "Completed", `Orders | where Region == "West" | summarize sum(Amount)`)
+	add(3, "Kusto.WebExplorer", "Completed", `Orders | summarize revenue = sum(Amount) by Region | sort by revenue desc`)
+	add(2, "Kusto.Explorer", "Completed", `Orders | where OrderDate >= datetime(2025-04-01) and OrderDate < datetime(2025-07-01) | summarize sum(Amount)`)
+	add(9, "countermark", "Completed", `Orders | where Region == "East" | summarize sum(Amount)`)
+	add(4, "Kusto.Explorer", "Failed", `Orders | where Region == "North" | summarize sum(Amount)`)
+	srv.Mgmt = func(db, cmd string) (*kustotest.Table, error) {
+		switch {
+		case strings.HasPrefix(cmd, ".show database"):
+			return kustotest.One("DatabaseSchema", "string", `{"Databases":{"Sales":{"Tables":{"Orders":{"Name":"Orders","OrderedColumns":[`+
+				`{"Name":"OrderDate","CslType":"datetime"},{"Name":"Region","CslType":"string"},{"Name":"Amount","CslType":"real"}]}}}}}`), nil
+		case cmd == ".show queries":
+			return queries, nil
+		}
+		return &kustotest.Table{Columns: []kustotest.Col{{Name: "Name", Type: "string"}}}, nil
+	}
+	KQLEnv.Tokens = noToken{}
+	t.Cleanup(func() { KQLEnv.Tokens = nil })
+	yml := kqlBase + "    cluster: " + srv.URL + "\n    database: Sales\n" +
+		"    measures:\n      - { name: revenue, expr: sum(Amount), table: Orders, date_column: OrderDate, dimensions: [Region] }\n"
+	c, err := openData(context.Background(), parseConfig(t, yml), "an HTTP agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.History == nil {
+		t.Fatal("no history on KQL")
+	}
+	if c.History.Note != history.KQLNote {
+		t.Errorf("note %q", c.History.Note)
+	}
+	r, err := c.History.Source.Read(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Statements != 3 {
+		t.Errorf("read %d statements, want 3: Countermark's own and failed queries aren't read", r.Statements)
+	}
+	p := history.PlanFor(r, c.History.Measures)
+	want := []model.HistoryPick{
+		{Measure: "revenue", Dim: "Region", Value: "West", Queries: 5},
+		{Measure: "revenue", Dim: "Region", Top: true, Queries: 3},
+		{Measure: "revenue", Period: model.HistoryPeriod{Unit: history.UnitQuarter, Year: 2025, N: 2}, Queries: 2},
+	}
+	if len(p.Picks) != len(want) {
+		t.Fatalf("picks %+v, want %+v (dropped %v)", p.Picks, want, p.Dropped)
+	}
+	for i := range want {
+		if p.Picks[i] != want[i] {
+			t.Errorf("pick %d: %+v, want %+v", i, p.Picks[i], want[i])
+		}
+	}
+	sawShow := false
+	for _, req := range srv.Requests() {
+		switch req.Path {
+		case "/v1/rest/mgmt":
+			if err := readonly.CheckKQLShow(req.CSL); err != nil {
+				t.Errorf("sent %q: %v", req.CSL, err)
+			}
+			sawShow = sawShow || req.CSL == ".show queries"
+		case "/v2/rest/query":
+			if err := readonly.CheckKQL(req.CSL); err != nil {
+				t.Errorf("sent %q: %v", req.CSL, err)
+			}
+		default:
+			t.Errorf("sent %s %s", req.Method, req.Path)
+		}
+	}
+	if !sawShow {
+		t.Error(".show queries wasn't sent")
+	}
+
+	// Log Analytics keeps no history, and gen says so.
+	la := kqlBase + "    kind: loganalytics\n    workspace: 11111111-2222-3333-4444-555555555555\n" +
+		"    measures:\n      - { name: revenue, expr: sum(Amount), table: Orders, date_column: OrderDate }\n"
+	c, err = openData(context.Background(), parseConfig(t, la), "an HTTP agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.History == nil || c.History.Note != "" {
+		t.Errorf("Log Analytics history: %+v", c.History)
 	}
 }

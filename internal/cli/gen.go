@@ -163,7 +163,7 @@ func (a *App) genCmd() *cobra.Command {
 // or the catalog gen --discover already read, so the database is read once.
 func historyInput(conn *platform.Conn, discovered *discover.Catalog) (*gen.HistoryInput, error) {
 	if conn.History == nil {
-		why := "Query history is read on Postgres, SQL Server, Azure SQL and BigQuery, and matched to the measures under engine: in countermark.yaml."
+		why := "Query history is read on Postgres, SQL Server, Azure SQL, BigQuery and KQL (Azure Data Explorer and Fabric Eventhouse), and matched to the measures under engine: in countermark.yaml."
 		if conn.Discovery != nil {
 			why = "There are no measures in countermark.yaml to match the history to."
 		}

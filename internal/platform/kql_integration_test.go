@@ -9,17 +9,23 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/countermark-dev/countermark/internal/discover"
 	"github.com/countermark-dev/countermark/internal/discover/dbread"
+	"github.com/countermark-dev/countermark/internal/gen"
+	"github.com/countermark-dev/countermark/internal/history"
 	"github.com/countermark-dev/countermark/internal/kusto"
 	"github.com/countermark-dev/countermark/internal/kusto/kustotest"
+	"github.com/countermark-dev/countermark/internal/model"
 	"github.com/countermark-dev/countermark/internal/readonly"
+	"github.com/countermark-dev/countermark/internal/score"
 )
 
 // kustoDB is the database the Kusto emulator starts with.
@@ -123,6 +129,7 @@ func TestKQLIntegration(t *testing.T) {
 		for _, q := range []string{
 			`orders | where channel == "Web" | summarize revenue = sum(amount) by region`,
 			`orders | where channel == "Web" and order_date >= datetime(2025-01-01) | summarize revenue = sum(amount)`,
+			`orders | where channel == "Web" | summarize sum(amount)`,
 		} {
 			if _, err := h.post("/v2/rest/query", q, "Kusto.Explorer"); err != nil {
 				t.Fatal(err)
@@ -144,6 +151,37 @@ engine:
 	t.Run("measures", func(t *testing.T) { checkSQLSource(t, base+kqlTestMeasures()) })
 	t.Run("definitions", func(t *testing.T) { checkSQLDefinitions(t, base+kqlDefinitionMeasures()) })
 	t.Run("table mode", func(t *testing.T) { checkSQLTables(t, base) })
+	t.Run("retail calendar", func(t *testing.T) { checkKQLCalendar(t, h, base) })
+
+	// gen --from-history reads .show queries. The emulator may keep no
+	// query history; when it keeps none, this only checks that reading it
+	// works, and TestKQLHistory, on a fake server, covers the rest.
+	t.Run("history", func(t *testing.T) {
+		c, err := openData(context.Background(), parseConfig(t, base+kqlTestMeasures()), "an HTTP agent")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.History == nil {
+			t.Fatal("no history on KQL")
+		}
+		r, err := c.History.Source.Read(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := history.PlanFor(r, c.History.Measures)
+		t.Logf("history: %d statements, dropped %v, unread %v, picks %+v", r.Statements, p.Dropped, r.Unread, p.Picks)
+		if r.Statements == 0 {
+			t.Log("the emulator kept no query history to read")
+			return
+		}
+		var web bool
+		for _, pk := range p.Picks {
+			web = web || (pk.Measure == "revenue" && pk.Dim == "channel" && pk.Value == "Web")
+		}
+		if !web {
+			t.Errorf("history has the Web channel queries, but no pick for them: %+v", p.Picks)
+		}
+	})
 
 	t.Run("discovery", func(t *testing.T) {
 		c, err := openData(context.Background(), parseConfig(t, base), "an HTTP agent")
@@ -351,4 +389,176 @@ func kqlDefinitionMeasures() string {
           - label: revenue from every channel
             filter: ""
 `
+}
+
+// calDay is one day of the test retail calendar.
+type calDay struct {
+	Day           time.Time
+	Year, Per, Wk int
+}
+
+// testRetailCalendar is a 4-4-5 calendar from 2023-12-31, a Sunday:
+// FY2024 and FY2025 of 52 weeks and FY2026 of 53, with the extra week in
+// period 12. It has every day of testOrders.
+func testRetailCalendar() []calDay {
+	var out []calDay
+	d := time.Date(2023, 12, 31, 0, 0, 0, 0, time.UTC)
+	for y := 2024; y <= 2026; y++ {
+		wk := 0
+		for p, w := range []int{4, 4, 5, 4, 4, 5, 4, 4, 5, 4, 4, 5} {
+			if y == 2026 && p == 11 {
+				w++
+			}
+			for k := 0; k < w; k++ {
+				wk++
+				for i := 0; i < 7; i++ {
+					out = append(out, calDay{Day: d, Year: y, Per: p + 1, Wk: wk})
+					d = d.AddDate(0, 0, 1)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// checkKQLCalendar loads the calendar table, checks doctor reads it, and
+// checks each fiscal question gen writes on it against the rows, worked
+// out in Go from the same calendar.
+func checkKQLCalendar(t *testing.T, h kustoHarness, base string) {
+	h.t = t
+	cal := testRetailCalendar()
+	h.mgmt(".drop table retail_calendar ifexists")
+	h.mgmt(".create table retail_calendar (day:datetime, fiscal_year:long, fiscal_period:long, fiscal_week:long)")
+	// The other emulator tests read the whole database, so the calendar goes
+	// when this test is done.
+	t.Cleanup(func() {
+		_, _ = h.post("/v1/rest/mgmt", ".drop table retail_calendar ifexists", "countermark-test-harness")
+	})
+	for i := 0; i < len(cal); i += 300 {
+		var b strings.Builder
+		for _, c := range cal[i:min(i+300, len(cal))] {
+			fmt.Fprintf(&b, "%s,%d,%d,%d\n", c.Day.Format("2006-01-02"), c.Year, c.Per, c.Wk)
+		}
+		h.mgmt(".ingest inline into table retail_calendar <|\n" + b.String())
+	}
+	yml := base + `
+    measures:
+      - name: revenue
+        expr: sum(amount)
+        table: orders
+        date_column: order_date
+        dimensions: [region, channel]
+        calendar: { table: retail_calendar, date_column: day, fiscal_year: fiscal_year, fiscal_period: fiscal_period, fiscal_week: fiscal_week }
+`
+	ctx := context.Background()
+	c, err := openData(ctx, parseConfig(t, yml), "an HTTP agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sawCal bool
+	for _, ch := range c.Doctor(ctx) {
+		if !ch.OK || ch.Warn {
+			t.Fatalf("doctor %s: %s %s %s", ch.Name, ch.Detail, ch.Why, ch.Fix)
+		}
+		if ch.Name == "Fiscal calendar for orders" {
+			sawCal = strings.Contains(ch.Detail, "4-4-5")
+			t.Logf("doctor %s: %s", ch.Name, ch.Detail)
+		}
+	}
+	if !sawCal {
+		t.Fatal("doctor didn't read the 4-4-5 calendar")
+	}
+	byDay := map[string]calDay{}
+	for _, d := range cal {
+		byDay[d.Day.Format("2006-01-02")] = d
+	}
+	rows := testOrders()
+	// want sums amount over the orders in the fiscal period the filters
+	// name, and the region or channel they name.
+	want := func(f map[string]string) float64 {
+		var sum float64
+		for _, r := range rows {
+			d := byDay[r.Date.Format("2006-01-02")]
+			ok := true
+			for k, v := range f {
+				n, _ := strconv.Atoi(v)
+				switch {
+				case strings.HasSuffix(k, ".fiscal_year]"):
+					ok = ok && d.Year == n
+				case strings.HasSuffix(k, ".fiscal_quarter]"):
+					ok = ok && (d.Per-1)/3+1 == n
+				case strings.HasSuffix(k, ".fiscal_period]"):
+					ok = ok && d.Per == n
+				case strings.HasSuffix(k, ".fiscal_week]"):
+					ok = ok && d.Wk == n
+				case strings.HasSuffix(k, "[region]"):
+					ok = ok && r.Region == v
+				case strings.HasSuffix(k, "[channel]"):
+					ok = ok && r.Channel == v
+				default:
+					ok = false
+				}
+			}
+			if ok {
+				sum += r.Amount
+			}
+		}
+		return sum
+	}
+	// Questions written directly, the 53rd week included.
+	for _, f := range []map[string]string{
+		{"orders[order_date.fiscal_year]": "2025", "orders[order_date.fiscal_period]": "3"},
+		{"orders[order_date.fiscal_year]": "2025", "orders[order_date.fiscal_quarter]": "2"},
+		{"orders[order_date.fiscal_year]": "2026", "orders[order_date.fiscal_week]": "53"},
+		{"orders[order_date.fiscal_year]": "2024", "orders[order_date.fiscal_period]": "12", "orders[region]": "EMEA"},
+	} {
+		text, err := c.Engine.Compile(model.Query{Measure: "revenue", Filters: f})
+		if err != nil {
+			t.Fatalf("%v: %v", f, err)
+		}
+		r, err := c.Engine.Execute(ctx, text)
+		if err != nil {
+			t.Fatalf("%s: %v", text, err)
+		}
+		w := want(f)
+		var got float64
+		if len(r.Rows) == 1 && len(r.Rows[0]) == 1 && r.Rows[0][0].Num != nil {
+			got = *r.Rows[0][0].Num
+		}
+		if math.Abs(got-w) > 1e-6*math.Max(1, w) {
+			t.Errorf("%v: the emulator gave %v, worked out directly %v: %s", f, got, w, text)
+		}
+	}
+	// gen writes fiscal questions from the calendar, and each right answer
+	// matches the rows.
+	out, err := gen.Generate(ctx, gen.Input{Sources: c.Sources, Engine: c.Engine, ComputedBy: c.ComputedBy,
+		Options: model.GenOptions{Max: 80, Phrasings: 1, Seed: 7, Now: testNow}, Tolerance: score.DefaultTolerance, Now: testNow}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Failed) > 0 {
+		t.Fatalf("%d answers failed, first: %v", len(out.Failed), out.Failed[0].Err)
+	}
+	checked := 0
+	for _, tt := range out.Tests {
+		q := tt.Query
+		if q == nil || q.Top != nil || q.Change != nil || tt.Expected.Num == nil {
+			continue
+		}
+		fiscal := false
+		for k := range q.Filters {
+			fiscal = fiscal || strings.Contains(k, ".fiscal_period]") || strings.Contains(k, ".fiscal_week]") || strings.Contains(k, ".fiscal_quarter]")
+		}
+		if !fiscal {
+			continue
+		}
+		checked++
+		if w := want(q.Filters); math.Abs(*tt.Expected.Num-w) > 1e-6*math.Max(1, w) {
+			t.Errorf("%s\n  query %s\n  got %v, want %v", tt.Question, q.Key(), *tt.Expected.Num, w)
+		}
+	}
+	if checked == 0 {
+		t.Errorf("gen wrote no fiscal period, quarter or week questions in %d tests", len(out.Tests))
+	}
+	t.Logf("%d fiscal questions checked against the calendar", checked)
 }

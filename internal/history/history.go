@@ -111,11 +111,19 @@ type Def struct {
 // keeps each query normalised, with its values replaced by $1, $2.
 const PostgresNote = "On Postgres, pg_stat_statements keeps queries without their values, so history gives groupings, like the top regions by revenue, but no filter values. A date in a query isn't kept either, so those questions use the latest full year."
 
+// KQLNote says what history covers on Azure Data Explorer and Fabric
+// Eventhouse: .show queries lists only the sign-in's own queries, unless it
+// may see everyone's.
+const KQLNote = "On KQL, .show queries lists the queries your own sign-in ran, unless it's a database admin or monitor, so history covers only those."
+
 // NoteFor says what history can't give on an engine, like postgres, or ""
 // when it gives everything it reads.
 func NoteFor(engine string) string {
-	if engine == "postgres" {
+	switch engine {
+	case "postgres":
 		return PostgresNote
+	case "kql":
+		return KQLNote
 	}
 	return ""
 }
