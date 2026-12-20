@@ -15,11 +15,10 @@ set -euo pipefail
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 chmod 700 "$TMP"
-az account get-access-token --resource https://api.fabric.microsoft.com --query accessToken -o tsv |
-  sed 's/^/Authorization: Bearer /' > "$TMP/fabric.h"
-chmod 600 "$TMP/fabric.h"
+# The token stays in memory and reaches curl through a pipe: never in a file.
+FABRIC_TOKEN="$(az account get-access-token --resource https://api.fabric.microsoft.com --query accessToken -o tsv)"
 for kind in reports:"$CM_REPORT_ID" semanticModels:"$CM_MODEL_ID"; do
-  code="$(curl -sS -X DELETE -H "@$TMP/fabric.h" -o /dev/null -w '%{http_code}' \
+  code="$(printf 'Authorization: Bearer %s\n' "$FABRIC_TOKEN" | curl -sS -X DELETE -H @- -o /dev/null -w '%{http_code}' \
     "https://api.fabric.microsoft.com/v1/workspaces/$CM_WORKSPACE_ID/${kind%%:*}/${kind#*:}")"
   echo "Deleted ${kind%%:*} ${kind#*:}: HTTP $code"
 done

@@ -26,21 +26,19 @@ trap 'rm -rf "$TMP"' EXIT
 chmod 700 "$TMP"
 
 # Tokens go into header files only readable by you, never on screen.
-az account get-access-token --resource https://api.fabric.microsoft.com --query accessToken -o tsv |
-  sed 's/^/Authorization: Bearer /' > "$TMP/fabric.h"
-az account get-access-token --resource https://analysis.windows.net/powerbi/api --query accessToken -o tsv |
-  sed 's/^/Authorization: Bearer /' > "$TMP/pbi.h"
-chmod 600 "$TMP"/*.h
+# Tokens stay in memory and reach curl through a pipe: never in a file.
+FABRIC_TOKEN="$(az account get-access-token --resource https://api.fabric.microsoft.com --query accessToken -o tsv)"
+PBI_TOKEN="$(az account get-access-token --resource https://analysis.windows.net/powerbi/api --query accessToken -o tsv)"
+PY="$(command -v python3 || command -v python)"
 
-# call METHOD URL [BODY_FILE] [HEADER_FILE]: writes the body to $TMP/body and
-# the headers to $TMP/headers, and prints the HTTP status.
 call() {
-  local args=(-sS -X "$1" -H "@${4:-$TMP/fabric.h}" -H "Content-Type: application/json" -D "$TMP/headers" -o "$TMP/body" -w '%{http_code}')
+  local token="$FABRIC_TOKEN"
+  [ "${4:-}" = pbi ] && token="$PBI_TOKEN"
+  local args=(-sS -X "$1" -H @- -H "Content-Type: application/json" -D "$TMP/headers" -o "$TMP/body" -w '%{http_code}')
   [ -n "${3:-}" ] && args+=(--data-binary "@$3")
-  curl "${args[@]}" "$2"
+  printf 'Authorization: Bearer %s\n' "$token" | curl "${args[@]}" "$2"
 }
 
-# wait_lro: follows a 202 long-running operation to its end.
 wait_lro() {
   local loc
   loc="$(grep -i '^location:' "$TMP/headers" | tr -d '\r' | cut -d' ' -f2)"
@@ -48,7 +46,7 @@ wait_lro() {
   for _ in $(seq 1 60); do
     sleep 5
     call GET "$loc" > /dev/null
-    case "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("status",""))' "$TMP/body")" in
+    case "$("$PY" -c 'import json,sys;print(json.load(open(sys.argv[1])).get("status",""))' "$TMP/body")" in
       Succeeded) return 0 ;;
       Failed|Undefined) echo "The operation failed:"; cat "$TMP/body"; echo; exit 1 ;;
     esac
@@ -59,7 +57,7 @@ wait_lro() {
 # find_item TYPE: prints the ID of the item named $NAME, if there is one.
 find_item() {
   call GET "$FABRIC/workspaces/$WS/items?type=$1" > /dev/null
-  python3 -c 'import json,sys
+  "$PY" -c 'import json,sys
 for it in json.load(open(sys.argv[1])).get("value", []):
     if it.get("displayName") == sys.argv[2]:
         print(it["id"])' "$TMP/body" "$NAME"
@@ -67,7 +65,7 @@ for it in json.load(open(sys.argv[1])).get("value", []):
 
 # parts DIR [PBIR_FILE]: the definition parts of a PBIP item folder, as JSON.
 parts() {
-  python3 - "$1" "$NAME" "${2:-}" <<'PY'
+  "$PY" - "$1" "$NAME" "${2:-}" <<'PY'
 import base64, json, os, sys
 d, name, pbir = sys.argv[1], sys.argv[2], sys.argv[3]
 out = []
@@ -104,12 +102,12 @@ echo "    semantic model $MODEL"
 
 echo "2/4 Refreshing it, so its tables hold the sample rows..."
 echo '{"notifyOption":"NoNotification"}' > "$TMP/refresh.json"
-code="$(call POST "$PBI/groups/$WS/datasets/$MODEL/refreshes" "$TMP/refresh.json" "$TMP/pbi.h")"
+code="$(call POST "$PBI/groups/$WS/datasets/$MODEL/refreshes" "$TMP/refresh.json" pbi)"
 [ "$code" = 202 ] || { echo "Refresh answered $code:"; cat "$TMP/body"; echo; exit 1; }
 for _ in $(seq 1 60); do
   sleep 5
-  call GET "$PBI/groups/$WS/datasets/$MODEL/refreshes?\$top=1" "" "$TMP/pbi.h" > /dev/null
-  st="$(python3 -c 'import json,sys;v=json.load(open(sys.argv[1])).get("value",[]);print(v[0].get("status","") if v else "")' "$TMP/body")"
+  call GET "$PBI/groups/$WS/datasets/$MODEL/refreshes?\$top=1" "" pbi > /dev/null
+  st="$("$PY" -c 'import json,sys;v=json.load(open(sys.argv[1])).get("value",[]);print(v[0].get("status","") if v else "")' "$TMP/body")"
   case "$st" in
     Completed) break ;;
     Failed|Disabled|Cancelled) echo "The refresh ended $st:"; cat "$TMP/body"; echo; exit 1 ;;
