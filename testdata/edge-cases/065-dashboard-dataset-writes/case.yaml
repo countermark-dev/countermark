@@ -1,0 +1,78 @@
+# Edge case 65. Docs: https://countermark.sh/docs/edge-cases
+id: 65
+slug: dashboard-dataset-writes
+title: A dashboard dataset that writes
+description: An AI/BI dashboard has a counter on a dataset whose SQL deletes rows after it reads them, next to a counter on a dataset that only reads.
+trap: Running the dataset's SQL to work out the right answer would delete data in the customer's workspace.
+must: Skip the widget and count it under the read-only check. Never send its SQL, not even to read its columns. Keep the counter on the dataset that only reads.
+kind: dashboard
+dashboard:
+  columns:
+  - name: region
+    type: text
+  - name: amount
+    type: decimal
+  questions:
+  - What was the total amount?
+  skipped:
+    SQL fails the read-only check: 1
+  not_sent:
+  - DELETE
+  definition:
+    datasets:
+    - name: ds_orders
+      displayName: Orders
+      queryLines:
+      - "SELECT region, amount\n"
+      - FROM main.sales.orders
+    - name: ds_cleanup
+      displayName: Cleanup
+      queryLines:
+      - "SELECT region, amount FROM main.sales.orders;\n"
+      - DELETE FROM main.sales.orders WHERE amount < 0
+    pages:
+    - name: p1
+      displayName: Overview
+      pageType: PAGE_TYPE_CANVAS
+      layout:
+      - widget:
+          name: c_total
+          queries:
+          - name: main_query
+            query:
+              datasetName: ds_orders
+              fields:
+              - name: sum(amount)
+                expression: SUM(`amount`)
+              disaggregated: false
+          spec:
+            version: 2
+            widgetType: counter
+            encodings:
+              value:
+                fieldName: sum(amount)
+                displayName: Sum of amount
+            frame:
+              title: Total amount
+              showTitle: true
+        position: {x: 0, y: 0, width: 2, height: 3}
+      - widget:
+          name: c_cleaned
+          queries:
+          - name: main_query
+            query:
+              datasetName: ds_cleanup
+              fields:
+              - name: sum(amount)
+                expression: SUM(`amount`)
+              disaggregated: false
+          spec:
+            version: 2
+            widgetType: counter
+            encodings:
+              value:
+                fieldName: sum(amount)
+            frame:
+              title: Cleaned amount
+              showTitle: true
+        position: {x: 2, y: 0, width: 2, height: 3}

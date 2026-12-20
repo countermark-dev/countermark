@@ -1,0 +1,143 @@
+# Edge case 67. Docs: https://countermark.sh/docs/edge-cases
+id: 67
+slug: dashboard-filtered-counter
+title: A counter under a saved filter
+description: A dashboard page has a region filter saved at West, and a global filter saved at the year 2025. A counter and a bar chart on that page read the filtered dataset.
+trap: The counter shows West in 2025. A question about the whole dataset would have a different right answer from the number on screen.
+must: Put both saved filters in the SQL and in the question, page filters and global filters alike. Rank the bar chart's categories under the same filters.
+kind: dashboard
+dashboard:
+  columns:
+  - name: order_year
+    type: int
+  - name: region
+    type: text
+  - name: category
+    type: text
+  - name: amount
+    type: decimal
+  questions:
+  - What was the total amount in West in 2025?
+  - Which 3 categories had the highest total amount in West in 2025?
+  skipped: {}
+  definition:
+    datasets:
+    - name: ds_orders
+      displayName: Orders
+      queryLines:
+      - "SELECT order_year, region, category, amount\n"
+      - FROM main.sales.orders
+    pages:
+    - name: p1
+      displayName: Overview
+      pageType: PAGE_TYPE_CANVAS
+      layout:
+      - widget:
+          name: f_region
+          queries:
+          - name: datasets/ds_orders_region
+            query:
+              datasetName: ds_orders
+              fields:
+              - name: region
+                expression: "`region`"
+              disaggregated: false
+          spec:
+            version: 2
+            widgetType: filter-single-select
+            encodings:
+              fields:
+              - fieldName: region
+                displayName: region
+                queryName: datasets/ds_orders_region
+            selection:
+              defaultSelection:
+                values:
+                  dataType: STRING
+                  values:
+                  - value: West
+            frame:
+              title: Region
+              showTitle: true
+        position: {x: 0, y: 0, width: 6, height: 1}
+      - widget:
+          name: c_total
+          queries:
+          - name: main_query
+            query:
+              datasetName: ds_orders
+              fields:
+              - name: sum(amount)
+                expression: SUM(`amount`)
+              disaggregated: false
+          spec:
+            version: 2
+            widgetType: counter
+            encodings:
+              value:
+                fieldName: sum(amount)
+                format:
+                  type: number-currency
+                  currencyCode: USD
+            frame:
+              title: Total amount
+              showTitle: true
+        position: {x: 0, y: 1, width: 2, height: 3}
+      - widget:
+          name: b_category
+          queries:
+          - name: main_query
+            query:
+              datasetName: ds_orders
+              fields:
+              - name: category
+                expression: "`category`"
+              - name: sum(amount)
+                expression: SUM(`amount`)
+              disaggregated: false
+          spec:
+            version: 3
+            widgetType: bar
+            encodings:
+              x:
+                fieldName: category
+                displayName: Category
+              y:
+                fieldName: sum(amount)
+                displayName: Total amount
+            frame:
+              title: Amount by category
+              showTitle: true
+        position: {x: 2, y: 1, width: 4, height: 3}
+    - name: g1
+      displayName: Global filters
+      pageType: PAGE_TYPE_GLOBAL_FILTERS
+      layout:
+      - widget:
+          name: f_year
+          queries:
+          - name: datasets/ds_orders_year
+            query:
+              datasetName: ds_orders
+              fields:
+              - name: order_year
+                expression: "`order_year`"
+              disaggregated: false
+          spec:
+            version: 2
+            widgetType: filter-single-select
+            encodings:
+              fields:
+              - fieldName: order_year
+                displayName: order year
+                queryName: datasets/ds_orders_year
+            selection:
+              defaultSelection:
+                values:
+                  dataType: INTEGER
+                  values:
+                  - value: "2025"
+            frame:
+              title: Year
+              showTitle: true
+        position: {x: 0, y: 0, width: 2, height: 1}

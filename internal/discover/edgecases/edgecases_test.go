@@ -43,6 +43,8 @@ func TestEdgeCases(t *testing.T) {
 				runAnswers(t, c)
 			case "period":
 				runPeriod(t, c)
+			case "dashboard":
+				runDashboard(t, c)
 			default:
 				runDiscovery(t, c)
 			}

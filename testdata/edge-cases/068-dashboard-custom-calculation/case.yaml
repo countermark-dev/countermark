@@ -1,0 +1,91 @@
+# Edge case 68. Docs: https://countermark.sh/docs/edge-cases
+id: 68
+slug: dashboard-custom-calculation
+title: A dashboard field with its own calculation
+description: One counter shows SUM(amount) divided by COUNT(*), written in the widget. Another shows a plain SUM(amount). A third sums a column the dataset doesn't return.
+trap: Reading the calculation half right, for example as SUM(amount), would give a right answer that isn't what the dashboard shows. A field the dataset doesn't have can't be worked out at all.
+must: Keep only aggregations it can write exactly (SUM, AVG, MIN, MAX, COUNT, COUNT DISTINCT of one field). Skip the calculation and the unknown field, and count each under its own reason.
+kind: dashboard
+dashboard:
+  columns:
+  - name: region
+    type: text
+  - name: amount
+    type: decimal
+  questions:
+  - What was the total amount?
+  skipped:
+    calculation or filter that can't be reproduced exactly: 1
+    field the dataset doesn't have: 1
+  definition:
+    datasets:
+    - name: ds_orders
+      displayName: Orders
+      queryLines:
+      - "SELECT region, amount\n"
+      - FROM main.sales.orders
+    pages:
+    - name: p1
+      displayName: Overview
+      pageType: PAGE_TYPE_CANVAS
+      layout:
+      - widget:
+          name: c_total
+          queries:
+          - name: main_query
+            query:
+              datasetName: ds_orders
+              fields:
+              - name: sum(amount)
+                expression: SUM(`amount`)
+              disaggregated: false
+          spec:
+            version: 2
+            widgetType: counter
+            encodings:
+              value:
+                fieldName: sum(amount)
+            frame:
+              title: Total amount
+              showTitle: true
+        position: {x: 0, y: 0, width: 2, height: 3}
+      - widget:
+          name: c_average
+          queries:
+          - name: main_query
+            query:
+              datasetName: ds_orders
+              fields:
+              - name: avg_order
+                expression: SUM(`amount`) / COUNT(`*`)
+              disaggregated: false
+          spec:
+            version: 2
+            widgetType: counter
+            encodings:
+              value:
+                fieldName: avg_order
+            frame:
+              title: Average order
+              showTitle: true
+        position: {x: 2, y: 0, width: 2, height: 3}
+      - widget:
+          name: c_discount
+          queries:
+          - name: main_query
+            query:
+              datasetName: ds_orders
+              fields:
+              - name: sum(discount)
+                expression: SUM(`discount`)
+              disaggregated: false
+          spec:
+            version: 2
+            widgetType: counter
+            encodings:
+              value:
+                fieldName: sum(discount)
+            frame:
+              title: Total discount
+              showTitle: true
+        position: {x: 4, y: 0, width: 2, height: 3}
