@@ -219,29 +219,16 @@ func TestDashboardLive(t *testing.T) {
 // dashboardLiveConfig is the live test's countermark.yaml.
 func dashboardLiveConfig(t *testing.T) string {
 	t.Helper()
-	auth := "auth:
-  method: env
-"
+	auth := "auth:\n  method: env\n"
 	if os.Getenv("DATABRICKS_CLIENT_ID") != "" && os.Getenv("DATABRICKS_CLIENT_SECRET") != "" {
-		auth = "auth:
-  method: service-principal
-  client_id: ${DATABRICKS_CLIENT_ID}
-  client_secret: ${DATABRICKS_CLIENT_SECRET}
-"
+		auth = "auth:\n  method: service-principal\n  client_id: ${DATABRICKS_CLIENT_ID}\n  client_secret: ${DATABRICKS_CLIENT_SECRET}\n"
 	}
-	src := "sources:
-  - dashboard: " + os.Getenv("CM_DASHBOARD_ID") + "
-"
+	src := "sources:\n  - dashboard: " + os.Getenv("CM_DASHBOARD_ID") + "\n"
 	wh := os.Getenv("CM_DATABRICKS_WAREHOUSE")
 	if space := os.Getenv("CM_GENIE_SPACE"); space != "" {
-		agent := "version: 1
-agent:
-  kind: genie
-  name: " + space + "
-"
+		agent := "version: 1\nagent:\n  kind: genie\n  name: " + space + "\n"
 		if wh != "" {
-			agent += "  warehouse: " + wh + "
-"
+			agent += "  warehouse: " + wh + "\n"
 		}
 		return agent + auth + src
 	}
@@ -249,21 +236,13 @@ agent:
 		t.Fatal("without CM_GENIE_SPACE, set CM_DATABRICKS_WAREHOUSE to the SQL warehouse ID")
 	}
 	// No agent is asked anything: the address only fills agent.url.
-	return "version: 1
-agent:
-  kind: http
-  url: http://127.0.0.1:1/ask
-" + src +
-		"engine:
-  databricks:
-    warehouse: " + wh + "
-" + indent(auth, "    ")
+	return "version: 1\nagent:\n  kind: http\n  url: http://127.0.0.1:1/ask\n" + src +
+		"engine:\n  databricks:\n    warehouse: " + wh + "\n" + indentLines(auth, "    ")
 }
 
-func indent(s, pad string) string {
+func indentLines(s, pad string) string {
 	var b strings.Builder
-	for _, l := range strings.SplitAfter(s, "
-") {
+	for _, l := range strings.SplitAfter(s, "\n") {
 		if l != "" {
 			b.WriteString(pad + l)
 		}
