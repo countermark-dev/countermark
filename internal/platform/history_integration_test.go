@@ -102,8 +102,8 @@ func checkHistory(t *testing.T, yml string, want []wantHistory, leftOut []string
 	}
 }
 
-// ask runs a query n times, as a person would, outside Countermark.
-func ask(t *testing.T, db *sql.DB, q string, n int) {
+// askTimes runs a query n times, as a person would, outside Countermark.
+func askTimes(t *testing.T, db *sql.DB, q string, n int) {
 	t.Helper()
 	for i := 0; i < n; i++ {
 		rows, err := db.QueryContext(context.Background(), q)
@@ -171,10 +171,10 @@ func TestHistoryIntegrationPostgres(t *testing.T) {
 	// What a team asks. pg_stat_statements keeps each query without its
 	// values, so a filter value never reaches Countermark from Postgres:
 	// it's left out as a value history didn't keep.
-	ask(t, db, "SELECT region, SUM(amount) AS total FROM sales.orders GROUP BY region ORDER BY total DESC", 30)
-	ask(t, db, "SELECT region, COUNT(*) FROM sales.orders GROUP BY region", 12)
-	ask(t, db, "SELECT channel, SUM(amount) FROM sales.orders GROUP BY channel", 5)
-	ask(t, db, "SELECT SUM(amount) FROM sales.orders WHERE region = 'EMEA'", 8)
+	askTimes(t, db, "SELECT region, SUM(amount) AS total FROM sales.orders GROUP BY region ORDER BY total DESC", 30)
+	askTimes(t, db, "SELECT region, COUNT(*) FROM sales.orders GROUP BY region", 12)
+	askTimes(t, db, "SELECT channel, SUM(amount) FROM sales.orders GROUP BY channel", 5)
+	askTimes(t, db, "SELECT SUM(amount) FROM sales.orders WHERE region = 'EMEA'", 8)
 
 	t.Setenv("CM_TEST_PG_PASSWORD", "Read-0nly-Test!")
 	yml := `version: 1
@@ -248,10 +248,10 @@ func TestHistoryIntegrationSQLServer(t *testing.T) {
 		}
 	}
 	// Query Store keeps each query's text with its values.
-	ask(t, db, "SELECT region, SUM(amount) AS total FROM sales.orders WHERE order_date >= '2025-01-01' AND order_date < '2026-01-01' GROUP BY region ORDER BY total DESC", 30)
-	ask(t, db, "SELECT channel, SUM(amount) FROM sales.orders WHERE channel = 'Web' GROUP BY channel", 12)
-	ask(t, db, "SELECT region, COUNT(*) FROM sales.orders GROUP BY region", 6)
-	ask(t, db, "SELECT channel, SUM(amount) FROM sales.orders WHERE channel = 'Telex' GROUP BY channel", 4)
+	askTimes(t, db, "SELECT region, SUM(amount) AS total FROM sales.orders WHERE order_date >= '2025-01-01' AND order_date < '2026-01-01' GROUP BY region ORDER BY total DESC", 30)
+	askTimes(t, db, "SELECT channel, SUM(amount) FROM sales.orders WHERE channel = 'Web' GROUP BY channel", 12)
+	askTimes(t, db, "SELECT region, COUNT(*) FROM sales.orders GROUP BY region", 6)
+	askTimes(t, db, "SELECT channel, SUM(amount) FROM sales.orders WHERE channel = 'Telex' GROUP BY channel", 4)
 	if _, err := db.ExecContext(ctx, "EXEC sys.sp_query_store_flush_db"); err != nil {
 		t.Fatal(err)
 	}

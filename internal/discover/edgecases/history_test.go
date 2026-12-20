@@ -43,6 +43,7 @@ type HistoryQuestion struct {
 	Question string `json:"question"`
 	Kind     string `json:"kind"`
 	Notes    string `json:"notes"`
+	queries  int64
 }
 
 // caseSource is the case's measures as a source of truth.
@@ -168,15 +169,22 @@ func runHistory(t *testing.T, c *Case) {
 		t.Fatal(err)
 	}
 	h := out.History
-	g := HistoryGolden{Statements: h.Statements, Capped: h.Capped, LeftOut: h.Dropped}
+	g := HistoryGolden{Statements: h.Statements, Capped: h.Capped, LeftOut: h.Dropped, Questions: []HistoryQuestion{}}
 	for _, x := range out.Tests {
 		if !x.FromHistory() {
 			g.Usual++
 			continue
 		}
-		g.Questions = append(g.Questions, HistoryQuestion{Question: x.Question, Kind: x.Kind, Notes: x.Notes})
+		g.Questions = append(g.Questions, HistoryQuestion{Question: x.Question, Kind: x.Kind, Notes: x.Notes, queries: x.HistoryQueries})
 	}
-	sort.SliceStable(g.Questions, func(i, j int) bool { return g.Questions[i].Question < g.Questions[j].Question })
+	// Most asked first, as history ranks them.
+	sort.SliceStable(g.Questions, func(i, j int) bool {
+		a, b := g.Questions[i], g.Questions[j]
+		if a.queries != b.queries {
+			return a.queries > b.queries
+		}
+		return a.Question < b.Question
+	})
 
 	if exp.Questions != nil && len(g.Questions) != *exp.Questions {
 		t.Errorf("%d questions from history, want %d: %+v", len(g.Questions), *exp.Questions, g.Questions)
