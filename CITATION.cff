@@ -24,5 +24,5 @@ keywords:
   - semantic models
   - business intelligence
   - text to SQL
-version: 0.2.18
-date-released: "2026-12-19"
+version: 0.3.0
+date-released: "2026-12-20"
