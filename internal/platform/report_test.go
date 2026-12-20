@@ -145,7 +145,7 @@ func TestFabricReportDoctor(t *testing.T) {
 	// No permission on the report: the check says which roles.
 	f.Deny["/v1/workspaces/"+fabrictest.Workspace+"/reports/"+fabrictest.Report+"/getDefinition"] = true
 	conn, _ = Open(ctx, fabricConfig(t, reportSource))
-	c := checkNamed(t, conn.Doctor(ctx), "Report Sales Overview read")
+	c := reportCheckNamed(t, conn.Doctor(ctx), "Report Sales Overview read")
 	if c.OK || c.Code != "permission" || !strings.Contains(c.Fix, "Contributor") || !strings.Contains(c.Fix, "Build") {
 		t.Errorf("denied: %+v", c)
 	}
@@ -154,7 +154,7 @@ func TestFabricReportDoctor(t *testing.T) {
 	// A sign-in without the scope.
 	f.WriteToken = "write-token"
 	conn, _ = Open(ctx, fabricConfig(t, reportSource))
-	c = checkNamed(t, conn.Doctor(ctx), "Report Sales Overview read")
+	c = reportCheckNamed(t, conn.Doctor(ctx), "Report Sales Overview read")
 	if c.OK || !strings.Contains(c.Detail, "doesn't include Item.ReadWrite.All") {
 		t.Errorf("insufficient scopes: %+v", c)
 	}
@@ -163,7 +163,7 @@ func TestFabricReportDoctor(t *testing.T) {
 	// The person said no when asked.
 	FabricEnv.Tokens = declining{f.Token}
 	conn, _ = Open(ctx, fabricConfig(t, "sources:\n  - report: Sales Overview\n"))
-	c = checkNamed(t, conn.Doctor(ctx), "Report Sales Overview read")
+	c = reportCheckNamed(t, conn.Doctor(ctx), "Report Sales Overview read")
 	if c.OK || !strings.Contains(c.Detail, "wasn't granted") || !strings.Contains(c.Why, "never writes") {
 		t.Errorf("declined: %+v", c)
 	}
@@ -179,7 +179,7 @@ func TestFabricReportDoctor(t *testing.T) {
 	}
 }
 
-func checkNamed(t *testing.T, checks []Check, name string) Check {
+func reportCheckNamed(t *testing.T, checks []Check, name string) Check {
 	t.Helper()
 	for _, c := range checks {
 		if c.Name == name {
