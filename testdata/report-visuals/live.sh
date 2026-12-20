@@ -30,7 +30,11 @@ if [ ! -x "$CM" ]; then
   (cd "$ROOT" && go build -o "$OUT/countermark" ./cmd/countermark)
   CM="$OUT/countermark"
 fi
-(cd "$ROOT" && go build -o "$OUT/report-agent" ./testdata/report-visuals/agent)
+AGENT_BIN="${AGENT_BIN:-$OUT/report-agent}"
+if [ ! -x "$AGENT_BIN" ]; then
+  (cd "$ROOT" && go build -o "$OUT/report-agent" ./testdata/report-visuals/agent)
+  AGENT_BIN="$OUT/report-agent"
+fi
 
 # ---- Part 1: the folder route ----
 mkdir -p "$OUT/folder" && cd "$OUT/folder"
@@ -56,7 +60,7 @@ echo "== folder route: doctor"
 echo "== folder route: gen --only report"
 "$CM" --no-color gen --only report --json > gen.json 2> gen.err
 cat gen.json
-"$OUT/report-agent" -tests tests/countermark.tests.yaml > agent.log 2>&1 &
+"$AGENT_BIN" -tests tests/countermark.tests.yaml > agent.log 2>&1 &
 AGENT=$!
 trap 'kill $AGENT 2>/dev/null || true' EXIT
 for _ in $(seq 1 30); do
