@@ -1,0 +1,111 @@
+{
+  "datasets": [
+    {
+      "name": "ds_orders",
+      "displayName": "Orders",
+      "queryLines": [
+        "SELECT o_orderkey, o_custkey, o_orderstatus, o_totalprice, o_orderdate, o_orderpriority\n",
+        "FROM samples.tpch.orders"
+      ]
+    },
+    {
+      "name": "ds_priority",
+      "displayName": "Orders at a priority",
+      "queryLines": [
+        "SELECT o_totalprice\n",
+        "FROM samples.tpch.orders\n",
+        "WHERE o_orderpriority = :priority"
+      ],
+      "parameters": [
+        {"displayName": "priority", "keyword": "priority", "dataType": "STRING"}
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "p_overview",
+      "displayName": "Overview",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layout": [
+        {
+          "widget": {
+            "name": "c_revenue",
+            "queries": [{"name": "main_query", "query": {"datasetName": "ds_orders", "fields": [{"name": "sum(o_totalprice)", "expression": "SUM(`o_totalprice`)"}], "disaggregated": false}}],
+            "spec": {"version": 2, "widgetType": "counter", "encodings": {"value": {"fieldName": "sum(o_totalprice)", "displayName": "Total price"}}, "frame": {"showTitle": true, "title": "Total order value"}}
+          },
+          "position": {"x": 0, "y": 0, "width": 2, "height": 3}
+        },
+        {
+          "widget": {
+            "name": "c_orders",
+            "queries": [{"name": "main_query", "query": {"datasetName": "ds_orders", "fields": [{"name": "count(*)", "expression": "COUNT(`*`)"}], "disaggregated": false}}],
+            "spec": {"version": 2, "widgetType": "counter", "encodings": {"value": {"fieldName": "count(*)", "displayName": "Count of Records"}}, "frame": {"showTitle": true, "title": "Number of orders"}}
+          },
+          "position": {"x": 2, "y": 0, "width": 2, "height": 3}
+        },
+        {
+          "widget": {
+            "name": "c_customers",
+            "queries": [{"name": "main_query", "query": {"datasetName": "ds_orders", "fields": [{"name": "countdistinct(o_custkey)", "expression": "COUNT(DISTINCT `o_custkey`)"}], "disaggregated": false}}],
+            "spec": {"version": 2, "widgetType": "counter", "encodings": {"value": {"fieldName": "countdistinct(o_custkey)", "displayName": "Customers"}}, "frame": {"showTitle": true, "title": "Customers"}}
+          },
+          "position": {"x": 4, "y": 0, "width": 2, "height": 3}
+        },
+        {
+          "widget": {
+            "name": "b_priority",
+            "queries": [{"name": "main_query", "query": {"datasetName": "ds_orders", "fields": [{"name": "o_orderpriority", "expression": "`o_orderpriority`"}, {"name": "sum(o_totalprice)", "expression": "SUM(`o_totalprice`)"}], "disaggregated": false}}],
+            "spec": {"version": 3, "widgetType": "bar", "encodings": {"x": {"fieldName": "o_orderpriority", "displayName": "Priority"}, "y": {"fieldName": "sum(o_totalprice)", "displayName": "Total price"}}, "frame": {"showTitle": true, "title": "Order value by priority"}}
+          },
+          "position": {"x": 0, "y": 3, "width": 3, "height": 5}
+        },
+        {
+          "widget": {
+            "name": "l_month",
+            "queries": [{"name": "main_query", "query": {"datasetName": "ds_orders", "fields": [{"name": "monthly(o_orderdate)", "expression": "DATE_TRUNC(\"MONTH\", `o_orderdate`)"}, {"name": "sum(o_totalprice)", "expression": "SUM(`o_totalprice`)"}], "disaggregated": false}}],
+            "spec": {"version": 3, "widgetType": "line", "encodings": {"x": {"fieldName": "monthly(o_orderdate)", "displayName": "Month"}, "y": {"fieldName": "sum(o_totalprice)", "displayName": "Total price"}}, "frame": {"showTitle": true, "title": "Order value by month"}}
+          },
+          "position": {"x": 3, "y": 3, "width": 3, "height": 5}
+        }
+      ]
+    },
+    {
+      "name": "p_finished",
+      "displayName": "Finished orders",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layout": [
+        {
+          "widget": {
+            "name": "f_status",
+            "queries": [{"name": "datasets/ds_orders_o_orderstatus", "query": {"datasetName": "ds_orders", "fields": [{"name": "o_orderstatus", "expression": "`o_orderstatus`"}, {"name": "o_orderstatus_associativity", "expression": "COUNT_IF(`associative_filter_predicate_group`)"}], "disaggregated": false}}],
+            "spec": {"version": 2, "widgetType": "filter-single-select", "encodings": {"fields": [{"fieldName": "o_orderstatus", "displayName": "o_orderstatus", "queryName": "datasets/ds_orders_o_orderstatus"}]}, "selection": {"defaultSelection": {"values": {"dataType": "STRING", "values": [{"value": "F"}]}}}, "frame": {"showTitle": true, "title": "Order status"}}
+          },
+          "position": {"x": 0, "y": 0, "width": 6, "height": 1}
+        },
+        {
+          "widget": {
+            "name": "c_finished",
+            "queries": [{"name": "main_query", "query": {"datasetName": "ds_orders", "fields": [{"name": "count(*)", "expression": "COUNT(`*`)"}], "disaggregated": false}}],
+            "spec": {"version": 2, "widgetType": "counter", "encodings": {"value": {"fieldName": "count(*)", "displayName": "Count of Records"}}, "frame": {"showTitle": true, "title": "Finished orders"}}
+          },
+          "position": {"x": 0, "y": 1, "width": 2, "height": 3}
+        },
+        {
+          "widget": {
+            "name": "c_priority",
+            "queries": [{"name": "main_query", "query": {"datasetName": "ds_priority", "fields": [{"name": "sum(o_totalprice)", "expression": "SUM(`o_totalprice`)"}], "disaggregated": false}}],
+            "spec": {"version": 2, "widgetType": "counter", "encodings": {"value": {"fieldName": "sum(o_totalprice)", "displayName": "Total price"}}, "frame": {"showTitle": true, "title": "Value at the chosen priority"}}
+          },
+          "position": {"x": 2, "y": 1, "width": 2, "height": 3}
+        },
+        {
+          "widget": {
+            "name": "t_note",
+            "multilineTextboxSpec": {"lines": ["Finished orders have status F.\n"]}
+          },
+          "position": {"x": 4, "y": 1, "width": 2, "height": 3}
+        }
+      ]
+    }
+  ]
+}

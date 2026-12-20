@@ -180,17 +180,17 @@ func TestDashboardConfig(t *testing.T) {
 }
 
 // TestDashboardLive reads a real dashboard and works out its right
-// answers on the space's SQL warehouse. It asks Genie nothing. It runs by
-// hand only, from the live workflow.
+// answers on a SQL warehouse. It asks Genie nothing. With CM_GENIE_SPACE it
+// reads through the space; without it, through engine.databricks, which
+// needs CM_DATABRICKS_WAREHOUSE. A service principal signs in with
+// DATABRICKS_CLIENT_ID and DATABRICKS_CLIENT_SECRET (OAuth at the
+// workspace's /oidc/v1/token). It runs by hand only, from the live workflow.
 func TestDashboardLive(t *testing.T) {
 	if os.Getenv("CM_LIVE_DATABRICKS") != "1" || os.Getenv("CM_DASHBOARD_ID") == "" {
-		t.Skip("set CM_LIVE_DATABRICKS=1, DATABRICKS_HOST, CM_GENIE_SPACE, CM_DASHBOARD_ID and DATABRICKS_TOKEN (or DATABRICKS_CLIENT_ID and DATABRICKS_CLIENT_SECRET)")
+		t.Skip("set CM_LIVE_DATABRICKS=1, DATABRICKS_HOST, CM_DASHBOARD_ID, CM_DATABRICKS_WAREHOUSE or CM_GENIE_SPACE, " +
+			"and DATABRICKS_CLIENT_ID and DATABRICKS_CLIENT_SECRET (or DATABRICKS_TOKEN)")
 	}
-	agent := "version: 1\nagent:\n  kind: genie\n  name: " + os.Getenv("CM_GENIE_SPACE") + "\n"
-	if wh := os.Getenv("CM_DATABRICKS_WAREHOUSE"); wh != "" {
-		agent += "  warehouse: " + wh + "\n"
-	}
-	cfg, err := config.Parse([]byte(agent + "auth:\n  method: env\nsources:\n  - dashboard: " + os.Getenv("CM_DASHBOARD_ID") + "\n"))
+	cfg, err := config.Parse([]byte(dashboardLiveConfig(t)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,4 +214,59 @@ func TestDashboardLive(t *testing.T) {
 	if len(out.Tests) == 0 {
 		t.Fatal("no tests from the dashboard")
 	}
+}
+
+// dashboardLiveConfig is the live test's countermark.yaml.
+func dashboardLiveConfig(t *testing.T) string {
+	t.Helper()
+	auth := "auth:
+  method: env
+"
+	if os.Getenv("DATABRICKS_CLIENT_ID") != "" && os.Getenv("DATABRICKS_CLIENT_SECRET") != "" {
+		auth = "auth:
+  method: service-principal
+  client_id: ${DATABRICKS_CLIENT_ID}
+  client_secret: ${DATABRICKS_CLIENT_SECRET}
+"
+	}
+	src := "sources:
+  - dashboard: " + os.Getenv("CM_DASHBOARD_ID") + "
+"
+	wh := os.Getenv("CM_DATABRICKS_WAREHOUSE")
+	if space := os.Getenv("CM_GENIE_SPACE"); space != "" {
+		agent := "version: 1
+agent:
+  kind: genie
+  name: " + space + "
+"
+		if wh != "" {
+			agent += "  warehouse: " + wh + "
+"
+		}
+		return agent + auth + src
+	}
+	if wh == "" {
+		t.Fatal("without CM_GENIE_SPACE, set CM_DATABRICKS_WAREHOUSE to the SQL warehouse ID")
+	}
+	// No agent is asked anything: the address only fills agent.url.
+	return "version: 1
+agent:
+  kind: http
+  url: http://127.0.0.1:1/ask
+" + src +
+		"engine:
+  databricks:
+    warehouse: " + wh + "
+" + indent(auth, "    ")
+}
+
+func indent(s, pad string) string {
+	var b strings.Builder
+	for _, l := range strings.SplitAfter(s, "
+") {
+		if l != "" {
+			b.WriteString(pad + l)
+		}
+	}
+	return b.String()
 }
