@@ -97,6 +97,9 @@ type JSONReport struct {
 	// more than once (run --repeat).
 	Repeat      int              `json:"repeat,omitempty"`
 	Consistency *JSONConsistency `json:"consistency,omitempty"`
+	// Phrasings is set only when run asked other phrasings of each
+	// question (run --phrasings).
+	Phrasings *JSONPhrasings `json:"phrasings,omitempty"`
 	// Credit says whether the "Tested with Countermark" link is on
 	// (report.credit), for tools that write their own comment.
 	Credit bool `json:"credit"`
@@ -118,6 +121,40 @@ type JSONConsistency struct {
 	// the flip rate kept within it.
 	MaxFlipRate *int `json:"max_flip_rate,omitempty"`
 	Passed      bool `json:"passed"`
+}
+
+// JSONPhrasings says how often other phrasings of a question got the same
+// answer as the question itself.
+type JSONPhrasings struct {
+	// Max is the most other phrasings asked for each question.
+	Max int `json:"max_per_question"`
+	// Checked is the questions in the score whose phrasings were compared.
+	Checked   int `json:"checked"`
+	Sensitive int `json:"sensitive"`
+	// Rate is the phrasing consistency rate: the questions whose phrasings
+	// all got the same answer, as a percent of Checked.
+	Rate      int                    `json:"consistency_rate"`
+	Questions []JSONPhrasingQuestion `json:"sensitive_questions"`
+	// FailOn is run --fail-on-phrasing, and Passed whether no question was
+	// phrasing-sensitive.
+	FailOn bool `json:"fail_on_phrasing"`
+	Passed bool `json:"passed"`
+}
+
+// JSONPhrasingQuestion is a phrasing-sensitive question.
+type JSONPhrasingQuestion struct {
+	ID       string         `json:"id"`
+	Verdict  string         `json:"verdict"`
+	Expected string         `json:"expected"`
+	Asked    []JSONPhrasing `json:"asked"`
+}
+
+// JSONPhrasing is one way a question was asked and the answer it got.
+type JSONPhrasing struct {
+	Question string `json:"question"`
+	Got      string `json:"got"`
+	Main     bool   `json:"main,omitempty"`
+	Differs  bool   `json:"differs,omitempty"`
 }
 
 // JSONFlip is a question whose runs gave different answers.
@@ -172,6 +209,10 @@ type JSONTest struct {
 	// set only with run --repeat.
 	Runs   []string `json:"runs,omitempty"`
 	Agreed *bool    `json:"agreed,omitempty"`
+	// Phrasings is the answer each other phrasing got, and
+	// PhrasingSensitive whether any differs, set only with run --phrasings.
+	Phrasings         []JSONPhrasing `json:"phrasings,omitempty"`
+	PhrasingSensitive bool           `json:"phrasing_sensitive,omitempty"`
 }
 
 // JSONOf builds the JSON report.
@@ -191,6 +232,13 @@ func JSONOf(v View) JSONReport {
 			j.Consistency.Flips = append(j.Consistency.Flips, JSONFlip(f))
 		}
 	}
+	if p := v.Phrasing; p != nil {
+		j.Phrasings = &JSONPhrasings{Max: p.Max, Checked: p.Checked, Sensitive: p.Sensitive, Rate: p.Rate,
+			Questions: []JSONPhrasingQuestion{}, FailOn: p.Gate, Passed: p.Passed}
+		for _, q := range p.Questions {
+			j.Phrasings.Questions = append(j.Phrasings.Questions, JSONPhrasingQuestion{ID: q.ID, Verdict: q.Verdict, Expected: q.Right, Asked: jsonPhrasings(q.Phrasing)})
+		}
+	}
 	if j.Conflicts == nil {
 		j.Conflicts = []string{}
 	}
@@ -206,7 +254,8 @@ func JSONOf(v View) JSONReport {
 	}
 	for _, t := range v.Tests {
 		jt := JSONTest{ID: t.ID, Grade: t.Grade, Source: t.Source, Question: t.Question, Verdict: t.Verdict, InScore: t.InScore,
-			Expected: t.Right, Note: t.Note, Reply: t.Reply, Runs: t.Runs, Agreed: t.Agreed}
+			Expected: t.Right, Note: t.Note, Reply: t.Reply, Runs: t.Runs, Agreed: t.Agreed,
+			Phrasings: jsonPhrasings(t.Phrasings), PhrasingSensitive: t.PhrasingSensitive}
 		if t.Said != "-" {
 			jt.Got = t.Said
 		}
@@ -217,6 +266,17 @@ func JSONOf(v View) JSONReport {
 		j.Tests = append(j.Tests, jt)
 	}
 	return j
+}
+
+func jsonPhrasings(ps []PhrasingSaid) []JSONPhrasing {
+	if len(ps) == 0 {
+		return nil
+	}
+	out := make([]JSONPhrasing, 0, len(ps))
+	for _, p := range ps {
+		out = append(out, JSONPhrasing{Question: p.Question, Got: p.Said, Main: p.Main, Differs: p.Differs})
+	}
+	return out
 }
 
 func nonNil(s []string) []string {
@@ -278,6 +338,25 @@ func MarkdownText(v View) string {
 			b.WriteString("\n")
 		}
 	}
+	if p := v.Phrasing; p != nil {
+		b.WriteString(phrasingSummary(p) + "\n\n")
+		if len(p.Questions) > 0 {
+			b.WriteString("| Phrasing-sensitive | Asked as | Agent said |\n|---|---|---|\n")
+			for _, q := range p.Questions {
+				for i, ph := range q.Phrasing {
+					id, said := "", mdCell(ph.Said)
+					if i == 0 {
+						id = q.ID
+					}
+					if ph.Differs {
+						said = "**" + said + "** (different)"
+					}
+					fmt.Fprintf(&b, "| %s | %s | %s |\n", id, mdCell(ph.Question), said)
+				}
+			}
+			b.WriteString("\n")
+		}
+	}
 	if len(v.Causes) > 0 {
 		b.WriteString("| Why it failed | Tests |\n|---|---:|\n")
 		for _, c := range v.Causes {
@@ -319,6 +398,27 @@ func MarkdownText(v View) string {
 		b.WriteString("\n<sub>Tested with [Countermark](" + SiteURL + ")</sub>\n")
 	}
 	return b.String()
+}
+
+// phrasingSummary is one line on phrasing consistency for Markdown:
+// "Other phrasings asked: up to 2 per question. Phrasing consistency: 95%
+// (1 of 20 questions got a different answer in other words)."
+func phrasingSummary(p *Phrasing) string {
+	s := fmt.Sprintf("Other phrasings asked: up to %d per question. ", p.Max)
+	if p.Checked == 0 {
+		s += "No question got a clear answer both as written and in other words, so nothing was compared."
+	} else {
+		s += fmt.Sprintf("**Phrasing consistency:** %d%% (%d of %s got a different answer in other words).",
+			p.Rate, p.Sensitive, plural(p.Checked, "question"))
+	}
+	if p.Gate {
+		if p.Passed {
+			s += " Fail on phrasing: passed."
+		} else {
+			s += " Fail on phrasing: **failed**."
+		}
+	}
+	return s
 }
 
 func mdCell(s string) string {
@@ -367,6 +467,7 @@ type junitCase struct {
 	Failure   *junitText `xml:"failure"`
 	Error     *junitText `xml:"error"`
 	Skipped   *junitText `xml:"skipped"`
+	SystemOut string     `xml:"system-out,omitempty"`
 }
 
 type junitText struct {
@@ -412,6 +513,19 @@ func WriteJUnit(w io.Writer, v View) error {
 			c.Error = &junitText{Message: t.Note}
 			set.Errors++
 		}
+		if t.PhrasingSensitive && c.Skipped == nil {
+			note := phrasingNote(t)
+			gate := v.Phrasing != nil && v.Phrasing.Gate
+			switch {
+			case gate && c.Failure == nil && c.Error == nil:
+				c.Failure = &junitText{Message: "phrasing-sensitive: another phrasing got a different answer", Type: "phrasing", Body: note}
+				set.Failures++
+			case gate && c.Failure != nil:
+				c.Failure.Body = strings.TrimSpace(c.Failure.Body + "\n" + note)
+			default:
+				c.SystemOut = note
+			}
+		}
 		set.Tests++
 		set.Cases = append(set.Cases, c)
 	}
@@ -427,6 +541,20 @@ func WriteJUnit(w io.Writer, v View) error {
 	}
 	_, err := io.WriteString(w, "\n")
 	return err
+}
+
+// phrasingNote lists each way a test was asked and the answer it got.
+func phrasingNote(t TestRow) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Phrasing-sensitive. Asked as %q: %s.", t.Question, t.Said)
+	for _, p := range t.Phrasings {
+		fmt.Fprintf(&b, " Asked as %q: %s", p.Question, p.Said)
+		if p.Differs {
+			b.WriteString(" (different)")
+		}
+		b.WriteString(".")
+	}
+	return b.String()
 }
 
 // BadgeColor is green at 85 and up, amber from 70 to 84, red below 70.

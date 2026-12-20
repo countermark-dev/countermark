@@ -41,6 +41,17 @@
 {{if .Flips}}<table class="sym flips"><thead><tr><th>ID</th><th>Question</th><th>Each run's answer</th></tr></thead><tbody>
 {{range .Flips}}<tr><td class="mono">{{.ID}}</td><td>{{.Question}}</td><td class="mono">{{range $i, $a := .Answers}}{{if $i}} · {{end}}{{$a}}{{end}}</td></tr>
 {{end}}</tbody></table>{{else}}<p class="note">Every question gave the same answer in every run.</p>{{end}}
+</section>{{end}}{{with .V.Phrasing}}
+<section class="card consistency" aria-label="Phrasings">
+<h2>Asked in other words</h2>
+<p class="note">Up to {{.Max}} other {{if eq .Max 1}}phrasing{{else}}phrasings{{end}} of each question were asked too. The verdict is the main question's; a phrasing-sensitive question got a different number when asked another way.</p>
+<div class="cgrid">
+<div><div class="lbl">Phrasing consistency</div><div class="big">{{if .Checked}}{{.Rate}}%{{else}}-{{end}}</div><div class="lbl">{{.Checked}} {{if eq .Checked 1}}question{{else}}questions{{end}} compared</div></div>
+<div><div class="lbl">Phrasing-sensitive</div><div class="big">{{.Sensitive}} <span class="of">of {{.Checked}}</span></div>{{if .Gate}}<div class="lbl">fail on phrasing: {{if .Passed}}passed{{else}}<b class="c-red">failed</b>{{end}}</div>{{end}}</div>
+</div>
+{{if .Questions}}<table class="sym flips"><thead><tr><th>ID</th><th>Asked as</th><th>Agent said</th></tr></thead><tbody>
+{{range .Questions}}{{$id := .ID}}{{range $i, $p := .Phrasing}}<tr><td class="mono">{{if not $i}}{{$id}}{{end}}</td><td>{{$p.Question}}</td><td class="mono">{{if $p.Differs}}<b class="c-red">{{$p.Said}}</b> · different{{else}}{{$p.Said}}{{end}}</td></tr>
+{{end}}{{end}}</tbody></table>{{else if .Checked}}<p class="note">Every phrasing got the same answer as the question.</p>{{else}}<p class="note">No question got a clear answer both as written and in other words, so nothing was compared.</p>{{end}}
 </section>{{end}}
 
 <div class="two">
@@ -83,7 +94,7 @@
 <div class="tools"><input id="search" type="search" placeholder="Search questions, IDs, sources" aria-label="Search tests">
 <select id="verdict" aria-label="Show"><option value="">All results</option><option value="pass">Pass</option><option value="fail">Fail</option><option value="unclear">Unclear</option><option value="error">Not answered</option><option value="conflict">Conflict</option></select></div>
 <div class="card tablecard" tabindex="0" role="region" aria-label="All tests"><table class="sym" id="tests"><thead><tr><th>ID</th><th>Question</th><th>Result</th><th>Agent said</th><th>Right answer</th><th>Note</th></tr></thead><tbody>
-{{range .V.Tests}}<tr data-v="{{.Verdict}}"><td class="mono">{{.ID}} <span class="grade g{{.Grade}}">{{.Grade}}</span></td><td>{{.Question}}<div class="lbl">{{.Source}}{{if not .InScore}} · not in score{{end}}</div></td><td class="v-{{.Verdict}}">{{verdictText .Verdict}}</td><td class="mono">{{if and .Runs (not (deref .Agreed))}}{{range $i, $a := .Runs}}{{if $i}} · {{end}}{{$a}}{{end}}<div class="lbl">runs disagreed</div>{{else}}{{.Said}}{{if .Runs}}<div class="lbl">same in all {{len .Runs}} runs</div>{{end}}{{end}}</td><td class="mono">{{.Right}}</td><td>{{.Note}}{{if .Reply}}<div class="lbl">"{{.Reply}}"</div>{{end}}</td></tr>
+{{range .V.Tests}}<tr data-v="{{.Verdict}}"><td class="mono">{{.ID}} <span class="grade g{{.Grade}}">{{.Grade}}</span></td><td>{{.Question}}<div class="lbl">{{.Source}}{{if not .InScore}} · not in score{{end}}</div></td><td class="v-{{.Verdict}}">{{verdictText .Verdict}}</td><td class="mono">{{if and .Runs (not (deref .Agreed))}}{{range $i, $a := .Runs}}{{if $i}} · {{end}}{{$a}}{{end}}<div class="lbl">runs disagreed</div>{{else}}{{.Said}}{{if .Runs}}<div class="lbl">same in all {{len .Runs}} runs</div>{{end}}{{end}}{{if .PhrasingSensitive}}<div class="lbl">different in other words</div>{{end}}</td><td class="mono">{{.Right}}</td><td>{{.Note}}{{if .Reply}}<div class="lbl">"{{.Reply}}"</div>{{end}}</td></tr>
 {{end}}<tr id="no-match" hidden><td colspan="6" class="empty">No tests match.</td></tr>
 </tbody></table></div>
 

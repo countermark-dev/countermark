@@ -26,6 +26,9 @@ type Input struct {
 	// MaxFlipRate is run --min-consistency: the highest flip rate allowed.
 	// Nil when there's no such check.
 	MaxFlipRate *int
+	// FailOnPhrasing is run --fail-on-phrasing: any phrasing-sensitive
+	// question fails the run.
+	FailOnPhrasing bool
 	// FullReplies keeps unclear replies as they are (--debug=full). Off, their
 	// numbers and IDs are hidden.
 	FullReplies bool
@@ -67,6 +70,8 @@ type View struct {
 	Repeat int
 	// Consistency is set only when each question was asked more than once.
 	Consistency *Consistency
+	// Phrasing is set only when run asked other phrasings (run --phrasings).
+	Phrasing *Phrasing
 	// Credit shows the "Tested with Countermark" link.
 	Credit bool
 	// RunID names the saved run; Provenance is what it was made from.
@@ -90,6 +95,39 @@ type Consistency struct {
 	// Passed whether the run kept within it.
 	MaxFlipRate *int
 	Passed      bool
+}
+
+// Phrasing says how often other phrasings of a question got the same
+// answer as the question itself.
+type Phrasing struct {
+	Max       int // most other phrasings asked for each question
+	Checked   int // questions in the score whose phrasings were compared
+	Sensitive int // questions where another phrasing got a different answer
+	Rate      int // phrasing consistency: questions whose phrasings agreed, as a percent of Checked
+	Questions []PhrasingRow
+	// Gate is set with run --fail-on-phrasing, and Passed is whether no
+	// question was phrasing-sensitive.
+	Gate   bool
+	Passed bool
+}
+
+// PhrasingRow is a phrasing-sensitive question: the main question first,
+// then each other phrasing, with the answer each got.
+type PhrasingRow struct {
+	ID       string
+	Right    string
+	Verdict  string // the main question's verdict
+	Phrasing []PhrasingSaid
+}
+
+// PhrasingSaid is one way the question was asked and the answer it got.
+type PhrasingSaid struct {
+	Question string
+	Said     string
+	// Main marks the question as written in the test; Differs a phrasing
+	// whose answer matches none of the main question's.
+	Main    bool
+	Differs bool
 }
 
 // Flip is a question whose runs gave different answers.
@@ -173,6 +211,10 @@ type TestRow struct {
 	Runs []string
 	// Agreed is set with Runs: whether every run gave the same answer.
 	Agreed *bool
+	// Phrasings is the answer each other phrasing got, set only when run
+	// asked them; PhrasingSensitive whether any of them differs.
+	Phrasings         []PhrasingSaid
+	PhrasingSensitive bool
 }
 
 // Build works a run into a View.
@@ -269,6 +311,16 @@ func Build(in Input) View {
 		}
 	}
 
+	if c := score.PhrasingOf(r.Phrasings, r.Tests, r.Results, r.Headline); c != nil {
+		v.Phrasing = &Phrasing{Max: c.Max, Checked: c.Checked, Sensitive: c.Sensitive, Rate: c.Rate,
+			Gate: in.FailOnPhrasing, Passed: c.Sensitive == 0}
+		for _, id := range c.SensitiveIDs {
+			t, res := tests[id], results[id]
+			v.Phrasing.Questions = append(v.Phrasing.Questions, PhrasingRow{ID: id, Right: model.FormatAnswer(t.Expected, t.Unit, in.Currency),
+				Verdict: string(res.Verdict), Phrasing: PhrasingsSaid(t, res, in.Currency)})
+		}
+	}
+
 	for _, t := range r.Tests {
 		row := TestRow{ID: t.ID, Question: t.Question, Grade: string(t.Grade), Source: gen.Describe(t.Source),
 			InScore: score.InScore(t, r.Headline), Right: model.FormatAnswer(t.Expected, t.Unit, in.Currency)}
@@ -287,6 +339,10 @@ func Build(in Input) View {
 				row.Runs = RunsSaid(res, t.Unit, in.Currency)
 				agreed := res.Answers <= 1
 				row.Agreed = &agreed
+			}
+			if len(res.Phrasings) > 0 {
+				row.Phrasings = PhrasingsSaid(t, res, in.Currency)[1:]
+				row.PhrasingSensitive = res.PhrasingSensitive()
 			}
 			switch res.Verdict {
 			case model.Fail:
@@ -362,20 +418,40 @@ func unclearNote(r model.Result) string {
 func RunsSaid(r model.Result, u model.Unit, currency string) []string {
 	out := make([]string, 0, len(r.Attempts))
 	for _, a := range r.Attempts {
-		switch {
-		case a.Verdict == model.Errored:
-			out = append(out, "no answer")
-		case a.GotText != "":
-			out = append(out, a.GotText)
-		case a.Got.Num != nil || len(a.Got.List) > 0:
-			out = append(out, model.FormatAnswer(a.Got, u, currency))
-		case a.Reply == "":
-			out = append(out, "empty reply")
-		default:
-			out = append(out, "no clear number")
-		}
+		out = append(out, answerSaid(a.Verdict, a.Got, a.GotText, a.Reply, u, currency))
 	}
 	return out
+}
+
+// PhrasingsSaid is the main question and each other phrasing asked, with
+// the answer each got. With run --repeat the main question's answer is
+// every run's, joined.
+func PhrasingsSaid(t model.Test, r model.Result, currency string) []PhrasingSaid {
+	main := answerSaid(r.Verdict, r.Got, r.GotText, r.Reply, t.Unit, currency)
+	if len(r.Attempts) > 1 {
+		main = strings.Join(RunsSaid(r, t.Unit, currency), ", ")
+	}
+	out := []PhrasingSaid{{Question: t.Question, Said: main, Main: true}}
+	for _, p := range r.Phrasings {
+		out = append(out, PhrasingSaid{Question: p.Question, Said: answerSaid(p.Verdict, p.Got, p.GotText, p.Reply, t.Unit, currency), Differs: p.Differs})
+	}
+	return out
+}
+
+// answerSaid is one answer as the agent wrote it, or why there's none.
+func answerSaid(v model.Verdict, got model.Answer, gotText, reply string, u model.Unit, currency string) string {
+	switch {
+	case v == model.Errored:
+		return "no answer"
+	case gotText != "":
+		return gotText
+	case got.Num != nil || len(got.List) > 0:
+		return model.FormatAnswer(got, u, currency)
+	case reply == "":
+		return "empty reply"
+	default:
+		return "no clear number"
+	}
 }
 
 // said is what the agent answered, as it wrote it when possible.
