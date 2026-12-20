@@ -122,7 +122,7 @@ func KQLPatterns(q string, runs int64, quote func(string) string) ([]Pattern, er
 		}
 		f, err := sqlparse.RenderKQL(c, quote)
 		if err != nil {
-			return nil, fmt.Errorf("%w: %v", sqlparse.ErrUnsupported, err)
+			return nil, fmt.Errorf("%w: %w", sqlparse.ErrUnsupported, err)
 		}
 		base.Filters = append(base.Filters, f)
 	}
@@ -142,7 +142,7 @@ func KQLPatterns(q string, runs int64, quote func(string) string) ([]Pattern, er
 		}
 		f, err := sqlparse.RenderKQL(g, quote)
 		if err != nil {
-			return nil, fmt.Errorf("%w: %v", sqlparse.ErrUnsupported, err)
+			return nil, fmt.Errorf("%w: %w", sqlparse.ErrUnsupported, err)
 		}
 		base.By = append(base.By, f)
 	}
@@ -157,13 +157,13 @@ func KQLPatterns(q string, runs int64, quote func(string) string) ([]Pattern, er
 		p.Agg, p.Distinct, p.Alias = agg.Func, agg.Distinct, it.Alias
 		if agg.Arg != nil && !agg.Star {
 			if p.Arg, err = sqlparse.RenderKQL(agg.Arg, quote); err != nil {
-				return nil, fmt.Errorf("%w: %v", sqlparse.ErrUnsupported, err)
+				return nil, fmt.Errorf("%w: %w", sqlparse.ErrUnsupported, err)
 			}
 		}
 		if filter != nil {
 			f, err := sqlparse.RenderKQL(filter, quote)
 			if err != nil {
-				return nil, fmt.Errorf("%w: %v", sqlparse.ErrUnsupported, err)
+				return nil, fmt.Errorf("%w: %w", sqlparse.ErrUnsupported, err)
 			}
 			p.Filters = append(p.Filters, f)
 		}
