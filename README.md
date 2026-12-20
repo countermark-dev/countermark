@@ -94,8 +94,8 @@ Then open `countermark-report.html`. Start with the top cause under "Why it fail
 
 | Agent being tested | Where the right answers come from | Release stage | Limitations |
 | --- | --- | --- | --- |
-| Microsoft Fabric and Power BI data agents | Power BI and Fabric semantic models, the agent's example queries, lakehouse and warehouse tables | Generally available | In CI with a service principal, data agents answer only on lakehouse sources, not semantic model sources. Warehouse sources are untested. |
-| Databricks Genie | Metric views, Genie example SQL and benchmarks, tables | Generally available | |
+| Microsoft Fabric and Power BI data agents | Power BI and Fabric semantic models, Power BI report visuals, the agent's example queries, lakehouse and warehouse tables | Generally available | In CI with a service principal, data agents answer only on lakehouse sources, not semantic model sources. Warehouse sources are untested. |
+| Databricks Genie | Metric views, AI/BI dashboards, Genie example SQL and benchmarks, tables | Generally available | |
 | Microsoft Foundry (prompt and hosted agents) | Any of the sources above, named under `engine:`, plus test files | Generally available | Agent applications are Public preview. |
 | Snowflake Cortex Analyst | Semantic views, verified queries, tables | Public preview | |
 | Snowflake Cortex Agents | The semantic views its Cortex Analyst tools use, their verified queries, tables | Public preview | |
@@ -193,7 +193,7 @@ If you use Countermark in research or a report, please cite it. GitHub's "Cite t
 <!-- cite:start (written by tools/citation from CITATION.cff) -->
 APA:
 
-> Izuafa, A. (2026). *Countermark* (Version 0.3.0) [Computer software]. Izusoft Technologies. https://github.com/countermark-dev/countermark
+> Izuafa, A. (2026). *Countermark* (Version 0.4.0) [Computer software]. Izusoft Technologies. https://github.com/countermark-dev/countermark
 
 BibTeX:
 
@@ -201,7 +201,7 @@ BibTeX:
 @software{izuafa_countermark_2026,
   author    = {Izuafa, Abdulrafiu},
   title     = {Countermark},
-  version   = {0.3.0},
+  version   = {0.4.0},
   year      = {2026},
   publisher = {Izusoft Technologies},
   url       = {https://github.com/countermark-dev/countermark},
