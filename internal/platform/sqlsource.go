@@ -17,6 +17,7 @@ import (
 	"github.com/countermark-dev/countermark/internal/engines/sqlm"
 	"github.com/countermark-dev/countermark/internal/model"
 	"github.com/countermark-dev/countermark/internal/readonly"
+	"github.com/countermark-dev/countermark/internal/retailcal"
 	"github.com/countermark-dev/countermark/internal/score"
 	"github.com/countermark-dev/countermark/internal/sources"
 	"github.com/countermark-dev/countermark/internal/sources/file"
@@ -253,8 +254,32 @@ func sqlDoctor(ctx context.Context, s *sqlSource, groups []*sqlm.Group, auto boo
 		for _, m := range g.Measures {
 			out = append(out, measureCheck(ctx, s, m, first.Format("2006-01-02")+" to "+last.Format("2006-01-02"), dateErr))
 		}
+		if g.Calendar != nil && dateErr == nil {
+			out = append(out, calendarCheck(ctx, s, g))
+		}
 	}
 	return out
+}
+
+// calendarCheck reads a group's calendar table the way gen does, and says
+// why it can't be used when it can't.
+func calendarCheck(ctx context.Context, s *sqlSource, g *sqlm.Group) Check {
+	name := "Fiscal calendar for " + g.Table
+	rc, err := s.engine.RetailCalendar(ctx, g)
+	if err != nil {
+		c := Check{Name: name, Code: "config", Detail: ErrText(err),
+			Why: "Without it there are no questions about fiscal periods, quarters or weeks. Questions about calendar years still run.",
+			Fix: "Check calendar: under the measures on " + g.Table + ". See https://countermark.sh/docs/config#measures"}
+		var re *retailcal.Error
+		if errors.As(err, &re) {
+			c.Detail = g.Calendar.Table + " can't be used"
+			c.Why = re.Reason + " Without it there are no questions about fiscal periods, quarters or weeks."
+		} else {
+			s.explain(&c, err)
+		}
+		return c
+	}
+	return Check{Name: name, OK: true, Detail: retailcal.Describe(*g.Calendar, rc)}
 }
 
 func measureCheck(ctx context.Context, s *sqlSource, m sqlm.Measure, dates string, dateErr error) Check {
