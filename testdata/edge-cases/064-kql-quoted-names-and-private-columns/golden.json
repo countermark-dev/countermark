@@ -1,0 +1,49 @@
+{
+  "proposals": [
+    {
+      "sentence": "Number of Order Lines: the number of rows in Order Lines, by Store Name. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "number_of_Order Lines",
+      "table": "Order Lines",
+      "expr": "count()",
+      "date_column": "Ship Date",
+      "dimensions": [
+        {
+          "name": "Store Name",
+          "column": "Store Name",
+          "table": "Order Lines"
+        }
+      ],
+      "grade": "C"
+    },
+    {
+      "sentence": "Store sales: the sum of Unit Price on Order Lines, only Order Lines where Ship Date has a value, by Store Name. Found in 30 of your team's queries.",
+      "name": "store_sales",
+      "table": "Order Lines",
+      "expr": "sum(['Unit Price'])",
+      "filter": "isnotempty(['Ship Date'])",
+      "date_column": "Ship Date",
+      "dimensions": [
+        {
+          "name": "Store Name",
+          "column": "Store Name",
+          "table": "Order Lines"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "history",
+          "runs": 30
+        }
+      ],
+      "grade": "B",
+      "alternatives": [
+        {
+          "label": "with no filter",
+          "expr": "sum(['Unit Price'])"
+        }
+      ]
+    }
+  ],
+  "parsed": 2,
+  "skipped": 0
+}

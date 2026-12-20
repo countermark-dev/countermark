@@ -1,0 +1,94 @@
+{
+  "proposals": [
+    {
+      "sentence": "Returned orders: the number of rows in Sales, only Sales where Status is Returned, by Region, Channel or Status. Found in 57 of your team's queries.",
+      "name": "returned_orders",
+      "table": "Sales",
+      "expr": "count()",
+      "filter": "Status == \"Returned\"",
+      "date_column": "OrderDate",
+      "dimensions": [
+        {
+          "name": "Region",
+          "column": "Region",
+          "table": "Sales"
+        },
+        {
+          "name": "Channel",
+          "column": "Channel",
+          "table": "Sales"
+        },
+        {
+          "name": "Status",
+          "column": "Status",
+          "table": "Sales"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "history",
+          "runs": 57
+        }
+      ],
+      "grade": "B",
+      "alternatives": [
+        {
+          "label": "with no filter",
+          "expr": "count()"
+        },
+        {
+          "label": "by ShippedOn",
+          "expr": "count()",
+          "filter": "Status == \"Returned\"",
+          "date_column": "ShippedOn"
+        }
+      ]
+    },
+    {
+      "sentence": "Kept sales: the sum of Amount on Sales, leaving out Sales where Status is Returned, by Region, Channel or Status. Found in 44 of your team's queries.",
+      "name": "kept_sales",
+      "table": "Sales",
+      "expr": "sum(Amount)",
+      "filter": "Status != \"Returned\"",
+      "date_column": "OrderDate",
+      "dimensions": [
+        {
+          "name": "Region",
+          "column": "Region",
+          "table": "Sales"
+        },
+        {
+          "name": "Channel",
+          "column": "Channel",
+          "table": "Sales"
+        },
+        {
+          "name": "Status",
+          "column": "Status",
+          "table": "Sales"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "history",
+          "runs": 44
+        }
+      ],
+      "grade": "B",
+      "alternatives": [
+        {
+          "label": "with no filter",
+          "expr": "sum(Amount)"
+        },
+        {
+          "label": "by ShippedOn",
+          "expr": "sum(Amount)",
+          "filter": "Status != \"Returned\"",
+          "date_column": "ShippedOn"
+        }
+      ]
+    }
+  ],
+  "parsed": 4,
+  "skipped": 0
+}

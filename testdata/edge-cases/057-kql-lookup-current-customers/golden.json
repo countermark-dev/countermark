@@ -1,0 +1,79 @@
+{
+  "proposals": [
+    {
+      "sentence": "Number of Sales: the number of rows in Sales, by Region, Channel or Status. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "number_of_Sales",
+      "table": "Sales",
+      "expr": "count()",
+      "date_column": "OrderDate",
+      "dimensions": [
+        {
+          "name": "Region",
+          "column": "Region",
+          "table": "Sales"
+        },
+        {
+          "name": "Channel",
+          "column": "Channel",
+          "table": "Sales"
+        },
+        {
+          "name": "Status",
+          "column": "Status",
+          "table": "Sales"
+        }
+      ],
+      "grade": "C",
+      "alternatives": [
+        {
+          "label": "by ShippedOn",
+          "expr": "count()",
+          "date_column": "ShippedOn"
+        }
+      ]
+    },
+    {
+      "sentence": "Sales: the sum of Amount on Sales, by Region, Channel or Status. Found in 30 of your team's queries.",
+      "name": "sales",
+      "table": "Sales",
+      "expr": "sum(Amount)",
+      "date_column": "OrderDate",
+      "dimensions": [
+        {
+          "name": "Region",
+          "column": "Region",
+          "table": "Sales"
+        },
+        {
+          "name": "Channel",
+          "column": "Channel",
+          "table": "Sales"
+        },
+        {
+          "name": "Status",
+          "column": "Status",
+          "table": "Sales"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "history",
+          "runs": 30
+        }
+      ],
+      "grade": "B",
+      "alternatives": [
+        {
+          "label": "by ShippedOn",
+          "expr": "sum(Amount)",
+          "date_column": "ShippedOn"
+        }
+      ]
+    }
+  ],
+  "parsed": 1,
+  "skipped": 1,
+  "skipped_why": {
+    "a join that may repeat rows": 1
+  }
+}
