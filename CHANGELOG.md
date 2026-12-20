@@ -24,6 +24,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `doctor` checks for KQL: sign-in, the database, which `.show` commands the sign-in may send, and the read-only properties.
 - KQL edge cases 55 to 64.
 - A CI job that runs the KQL tests against the Kusto emulator, including init with discovery, gen, run against a stand-in agent and verify. `testdata/kql` sets up a live test on a free Azure Data Explorer cluster or a Fabric Eventhouse.
+- Databricks AI/BI dashboards as a source of truth, in Public preview: `sources: - dashboard: <ID>`, with `pages:` and `widgets:` to pick parts of it. Countermark reads the dashboard's draft through the Lakeview API (GET only), and each counter, bar, line, area or pie chart and table that shows an aggregated number becomes a grade B question in the dashboard's own words, like "What was the total amount in West in 2025?". The right answer is the widget's dataset SQL, aggregated as the widget does, at the dashboard's saved filters and parameters, run on the SQL warehouse after the read-only guard. Each test records the dashboard, page and widget it came from. Widgets it can't reproduce exactly are skipped and counted by reason in `gen` and `doctor`: SQL that fails the read-only check, a parameter with no saved value, a custom calculation or a filter relative to today, no number to ask about, or a field the dataset doesn't have. `doctor` checks the dashboard can be read.
+- `gen --json` has a `skipped` list: what each source read but couldn't make a test from, by reason.
+- Edge cases 65 to 69: a dashboard dataset that writes, a parameter with no saved value, a counter under saved filters, a field with its own calculation, and a filter saved relative to today.
 
 ### Changed
 
