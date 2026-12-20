@@ -89,6 +89,9 @@ func TestDashboardSource(t *testing.T) {
 				t.Errorf("read the dashboard %d times", f.DashboardReads.Load())
 			}
 
+			if mode == "engine" {
+				return // doctor stops at the agent, which isn't running here
+			}
 			// doctor says what's read and what's skipped.
 			conn, _ = Open(ctx, cfg)
 			found := false

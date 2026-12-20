@@ -399,12 +399,47 @@ var (
 	reInteger  = regexp.MustCompile(`^-?\d+$`)
 )
 
+// stringLiteral quotes text. A quote or a backslash in it is written as
+// char(39) or char(92), joined with concat: Databricks SQL reads a
+// backslash as an escape, standard SQL doesn't, and the read-only check
+// reads a query both ways, so neither may be in a string.
+func stringLiteral(v string) string {
+	if !strings.ContainsAny(v, `'\`) {
+		return "'" + v + "'"
+	}
+	var parts []string
+	cur := strings.Builder{}
+	flush := func() {
+		if cur.Len() > 0 {
+			parts = append(parts, "'"+cur.String()+"'")
+			cur.Reset()
+		}
+	}
+	for _, r := range v {
+		switch r {
+		case '\'':
+			flush()
+			parts = append(parts, "char(39)")
+		case '\\':
+			flush()
+			parts = append(parts, "char(92)")
+		default:
+			cur.WriteRune(r)
+		}
+	}
+	flush()
+	if len(parts) == 1 {
+		return parts[0]
+	}
+	return "concat(" + strings.Join(parts, ", ") + ")"
+}
+
 // literal writes a saved value as SQL. Every value is checked against its
 // type, so nothing but a quoted string or a plain number goes in the SQL.
 func literal(dataType, v string) (string, error) {
 	switch strings.ToUpper(dataType) {
 	case "", "STRING":
-		return dbsql.Literal(v), nil
+		return stringLiteral(v), nil
 	case "INTEGER", "INT", "BIGINT", "LONG", "SMALLINT", "TINYINT":
 		if !reInteger.MatchString(v) {
 			return "", fmt.Errorf("%q isn't a whole number", v)
