@@ -1,80 +1,103 @@
 # Report visuals: the live test
 
-CI tests report visuals against a fake Fabric service. This is the test on a
-real tenant, run by hand by someone with access. It only reads: nothing is
-created, changed or deleted in Fabric, and no new resource is needed.
+CI tests report visuals against a fake Fabric service and the sample Power BI
+project in `sample/`. This is the test on a real tenant, run by hand.
 
-## The question for the owner
+Countermark only reads. One setup script, `create-sample.sh`, writes to
+Fabric: it creates the sample semantic model and report the test reads. Run it
+on a test workspace.
 
-Which report? Give its name (or ID) and its workspace. A good one has a few
-cards, a table or matrix, a bar or line chart, at least one slicer saved on a
-value, and a page filter.
+## What's here
+
+- `sample/`: a Power BI project (PBIP) with a PBIR report, `Sales.Report`, and
+  its semantic model, `Sales.SemanticModel`. The data is made up and lives in
+  the model itself: 3 products, 3 countries, 12 dates in 2025 and 24 sales, in
+  import mode with no connection to anything. The report has 2 pages: cards, a
+  new card, a slicer saved on Bikes that a page interaction keeps off one
+  card, a column chart, a line chart, a card with a visual filter, a table with
+  a visual calculation and a matrix with a Top N filter (both skipped), a
+  report filter on 2025 and a page filter that leaves out Germany.
+- `create-sample.sh`: setup. Creates the model and the report in a workspace.
+- `live.sh`: the test. Part 1 reads the report from `sample/` on disk (the
+  folder route, the default). Part 2 reads it from Fabric with Get Report
+  Definition (`api: true`).
+- `agent/`: a stand-in HTTP agent that answers from the tests file, every
+  fourth answer 15% too high. It never connects to Fabric.
+- `delete-sample.sh`: cleanup. Deletes the two items `create-sample.sh` made.
 
 ## What the owner provides
 
-- **The report**: its name or ID, and the workspace it's in. It must be saved
-  in the PBIR format. A report saved in PBIR-Legacy is refused with a note;
-  opening it in the Power BI service and saving it again converts it.
-- **The data agent** Countermark asks: its workspace and name. Any agent on
-  the report's semantic model works.
-- **A sign-in** with:
-  - Contributor (or higher) on the report's workspace. Microsoft's Get Report
-    Definition API asks for read and write permission on the report, even to
-    read it.
-  - Read and Build on the report's semantic model, for executeQueries.
-  - The tenant setting "Dataset Execute Queries REST API" on.
-  - Item.ReadWrite.All, which Countermark asks for only with the OK in
-    `agent.discovery: true`. Fabric requires it even to read a definition.
-    Countermark's Fabric client refuses any request that isn't a read.
+- A **test workspace** on a Fabric or Power BI capacity, and its ID.
+- The **Azure CLI**, signed in (`az login`) as a user with Contributor (or
+  higher) on that workspace. Contributor is for creating the sample, and for
+  the API route: Microsoft's Get Report Definition API requires it, with the
+  write-capable Item.ReadWrite.All scope, even to read.
+- The tenant setting **Dataset Execute Queries REST API** on.
+- `go`, `curl` and `python3` on the machine.
+
+The folder route on its own needs only Build on the semantic model.
 
 ## Exact commands
 
-From an empty folder, with the CLI built from the `report-visuals` branch:
+From the root of the CLI repo, on the `report-visuals` branch:
 
 ```sh
-export COUNTERMARK_INTERNAL=1 DO_NOT_TRACK=1
-export CM_FABRIC_WORKSPACE="<agent workspace>" CM_FABRIC_AGENT="<agent name>"
-export CM_REPORT="<report name or ID>" CM_REPORT_WORKSPACE="<report workspace>"
+az login
+bash testdata/report-visuals/create-sample.sh <workspace-id>
 bash testdata/report-visuals/live.sh
 ```
 
-`live.sh` writes `countermark.yaml`, then runs:
+And afterwards, to remove the sample:
 
-1. `countermark doctor`: the sign-in, the report read, how many visuals give
-   questions, and the permission that's missing, if any.
-2. `countermark gen --only report --json`: the questions, and every visual
-   skipped with its reason.
-3. `countermark run --sample 10 --gate 0`: a trial of 10 questions to the
-   agent. Check the cost before asking more.
+```sh
+bash testdata/report-visuals/delete-sample.sh
+```
 
-Everything is saved under `out/`: the config, doctor's output, the tests
-file, gen's JSON and the run's report.
+`live.sh` builds the CLI and the stand-in agent (or uses `CM=<path>` for a
+CLI you built), then runs, with `COUNTERMARK_INTERNAL=1 DO_NOT_TRACK=1`:
 
-## What is read
+1. Folder route, in `out/folder`: `countermark doctor`,
+   `countermark gen --only report --json`, `countermark run --no-open --yes`
+   against the stand-in agent, `countermark report --format json`, and
+   `countermark verify` on that report.
+2. API route, in `out/api`: `countermark doctor` and
+   `countermark gen --only report --json`, on the same report in Fabric.
 
-- The report's definition, once, through Get Report Definition (a POST that
-  changes nothing, then polls of the long-running operation it starts).
-- The workspace's item list, to find the report and its semantic model.
-- The semantic model's definition, with the same OK, for hierarchy levels,
-  calculation groups and units. Without it, the report is still read.
-- DAX queries through executeQueries: one for each grouped visual's rows, and
-  one for each question's right answer, all checked read-only first.
-- The agent's answers to the 10 trial questions.
+Everything each step prints is saved beside its config.
 
-Customer data stays on the machine running the test. `--debug` logs are
-redacted.
+## What each step creates in the workspace
+
+| Step | Creates or changes |
+|---|---|
+| `create-sample.sh` 1/4 | A semantic model named "Countermark Sample Sales" (Create Semantic Model, with definition parts from `sample/Sales.SemanticModel`) |
+| `create-sample.sh` 2/4 | A refresh of that model, so its tables hold the sample rows (Power BI Refresh Dataset). No data source or credential is made: the data is in the model |
+| `create-sample.sh` 3/4 | A report named "Countermark Sample Sales" on that model (Create Report, with definition parts from `sample/Sales.Report`, bound to the new model by its ID) |
+| `create-sample.sh` 4/4 | Nothing in Fabric. Writes `out/created.env` with the workspace, model and report IDs |
+| `live.sh` | Nothing. It lists items, reads the report (part 2 only), and runs DAX queries |
+| `delete-sample.sh` | Deletes the report and the model, by the IDs in `out/created.env` |
+
+Each script gets its token from `az account get-access-token`, keeps it in a
+file only you can read in a temporary folder, and never prints it.
+
+## What Countermark reads
+
+- Part 1: the report files in `sample/Sales.Report` and the model files in
+  `sample/Sales.SemanticModel`, on disk. From Fabric, only the workspace's
+  item list (to find the model) and DAX queries through executeQueries.
+- Part 2: the same, plus the report's definition from Get Report Definition.
+
+Customer data stays on the machine. `--debug` logs are redacted.
 
 ## Cost
 
-Reading the report and running DAX costs nothing beyond the capacity's
-normal use. Each question to the agent is charged by Fabric as data agent
-use: about $0.05 an answer was measured on Fabric data agents, so the 10
-question trial is about $0.50. Check the capacity's metrics after the trial,
-before a full run.
+Creating, refreshing and querying the sample uses a few seconds of the
+capacity. The stand-in agent is local, so no data agent answers are billed.
 
 ## Docs
 
 - Get Report Definition: <https://learn.microsoft.com/en-us/rest/api/fabric/report/items/get-report-definition>
+- Create Semantic Model: <https://learn.microsoft.com/en-us/rest/api/fabric/semanticmodel/items/create-semantic-model>
+- Create Report: <https://learn.microsoft.com/en-us/rest/api/fabric/report/items/create-report>
+- Refresh Dataset: <https://learn.microsoft.com/en-us/rest/api/power-bi/datasets/refresh-dataset-in-group>
 - Report definition: <https://learn.microsoft.com/en-us/rest/api/fabric/articles/item-management/definitions/report-definition>
 - PBIR format: <https://learn.microsoft.com/en-us/power-bi/developer/projects/projects-report>
-- PBIR JSON schemas: <https://github.com/microsoft/json-schemas/tree/main/fabric/item/report/definition>
