@@ -207,8 +207,9 @@ jobs:
       # The emulator has no sign-in and no TLS, and runs only in CI. The
       # tests load it with control commands sent straight to it; Countermark
       # itself sends only queries and its own .show commands.
+      # -p 1: both packages load the same emulator database.
       - name: KQL integration tests
-        run: go test -count=1 -v -run 'KQLIntegration' ./internal/platform/ ./internal/cli/
+        run: go test -p 1 -count=1 -v -run 'KQLIntegration' ./internal/platform/ ./internal/cli/
 
   lint:
     name: lint

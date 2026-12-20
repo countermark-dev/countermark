@@ -20,9 +20,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - KQL, in Public preview: `engine: kql` reads a Fabric Eventhouse or KQL database, Azure Data Explorer (`kind: kusto`, with `cluster` and `database`) or an Azure Monitor Log Analytics workspace (`kind: loganalytics`, with `workspace`). It signs in with Microsoft Entra, as Fabric does, and calls the documented REST APIs. Measures are one KQL aggregate each, like `sum(Amount)`, and compile to pipelines such as `Sales | where InvoiceDate >= datetime(2025-01-01) and InvoiceDate < datetime(2025-04-01) | summarize v = sum(Amount)`.
 - A KQL read-only guard, stricter than the SQL one. It refuses control commands (anything starting with a dot), `set` and other statements before the query, more than one query, `externaldata`, `cluster()`, and every `evaluate` plugin not on a list of plugins that only work on the query's own rows, so `http_request`, `sql_request`, `python` and the rest never run. Every query is also sent with `request_readonly`, `request_readonly_hardline` and the `x-ms-readonly` header. The agent's own KQL goes through the same guard.
 - Discovery on KQL. It reads the database schema, stored functions, materialized views and, where the sign-in may see them, recent queries with an exact list of `.show` commands it builds itself, and the tables and saved functions of a Log Analytics workspace. It reads `summarize` patterns from KQL with the same grades, alternatives and refusals as SQL, and writes its proposals in KQL.
+- `countermark init --engine kql --data https://<cluster>/<database>`, or `--data loganalytics:<workspace ID>`, with `--auth azure-cli`, `service-principal` or `env`.
 - `doctor` checks for KQL: sign-in, the database, which `.show` commands the sign-in may send, and the read-only properties.
 - KQL edge cases 55 to 64.
-- A CI job that runs the KQL tests against the Kusto emulator. `testdata/kql` sets up a live test on a free Azure Data Explorer cluster or a Fabric Eventhouse.
+- A CI job that runs the KQL tests against the Kusto emulator, including init with discovery, gen, run against a stand-in agent and verify. `testdata/kql` sets up a live test on a free Azure Data Explorer cluster or a Fabric Eventhouse.
 
 ### Changed
 
