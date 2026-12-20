@@ -154,7 +154,6 @@ func (a *App) genCmd() *cobra.Command {
 	return withExamples(cmd,
 		Example{"Write the tests and get each right answer", "countermark gen"},
 		Example{"Write a small set for a first try", "countermark gen --max 20 --phrasings 1"},
-		Example{"Ask first what your team's queries ask most", "countermark gen --from-history"},
 		Example{"Write again only the tests from your test file", "countermark gen --only file"},
 		Example{"Throw the test file away and write it again", "countermark gen --refresh"},
 	)

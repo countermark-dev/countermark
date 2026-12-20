@@ -56,4 +56,4 @@ expect:
   history:
     questions: 6
     values: [Q2 2025, March 2025, fiscal 2025, Q3 of fiscal 2025, June 2024]
-    left_out: [a date range that isn't a year, quarter or month, a period without data for every month]
+    left_out: ["a date range that isn't a year, quarter or month", a period without data for every month]
