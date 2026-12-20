@@ -1,0 +1,2 @@
+go test fuzz v1
+string("Orders | where OrderDate > ago(30d) | summarize sum(Amount)")

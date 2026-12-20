@@ -1,0 +1,2 @@
+go test fuzz v1
+string("NetSales() | summarize v = sum(Amount) by Segment | render piechart")

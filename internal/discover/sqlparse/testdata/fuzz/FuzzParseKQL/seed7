@@ -1,0 +1,2 @@
+go test fuzz v1
+string("Orders | extend x = 1 | summarize sum(x)")

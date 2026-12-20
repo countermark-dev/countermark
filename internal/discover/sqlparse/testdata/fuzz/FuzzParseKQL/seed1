@@ -1,0 +1,2 @@
+go test fuzz v1
+string("Orders | where Region == \"EU\" and (Channel == \"Web\" or Channel == \"Store\") | summarize revenue = sum(Amount) by bin(OrderDate, 7d)")
