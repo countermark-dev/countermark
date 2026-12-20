@@ -70,16 +70,16 @@ func digits(s string) int {
 }
 
 func longestDigitRun(s string) int {
-	best, cur := 0, 0
+	longest, cur := 0, 0
 	for _, r := range s {
 		if r >= '0' && r <= '9' {
 			cur++
-			best = max(best, cur)
+			longest = max(longest, cur)
 		} else {
 			cur = 0
 		}
 	}
-	return best
+	return longest
 }
 
 func onlyDigitsAndSeparators(s string) bool {

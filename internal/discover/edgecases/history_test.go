@@ -121,7 +121,7 @@ func runHistory(t *testing.T, c *Case) {
 			t.Fatalf("no fixture table %s", g.Table)
 		}
 		col := func(name string) int {
-			for i, cc := range tab.Table.Columns {
+			for i, cc := range tab.Columns {
 				if strings.EqualFold(cc.Name, name) {
 					return i
 				}
