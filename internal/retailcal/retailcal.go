@@ -66,16 +66,6 @@ func (d Dialect) count() string {
 	return d.Count
 }
 
-func (s Spec) groupCols() []string {
-	cols := []string{s.Year}
-	for _, c := range []string{s.Quarter, s.Period, s.Week} {
-		if c != "" {
-			cols = append(cols, c)
-		}
-	}
-	return cols
-}
-
 // Query reads the calendar's shape: one row per fiscal year, quarter,
 // period and week, with the first and last day, the rows and the days.
 func Query(d Dialect, s Spec) string {

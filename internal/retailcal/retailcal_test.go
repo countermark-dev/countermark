@@ -4,6 +4,7 @@
 package retailcal
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -180,11 +181,7 @@ func TestCheckDeclinesWhatIsntClean(t *testing.T) {
 	}
 }
 
-func asError(err error, e **Error) bool {
-	x, ok := err.(*Error)
-	*e = x
-	return ok
-}
+func asError(err error, e **Error) bool { return errors.As(err, e) }
 
 func TestCheckWeeksAndQuarters(t *testing.T) {
 	s := spec
