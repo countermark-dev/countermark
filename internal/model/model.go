@@ -429,6 +429,35 @@ type Result struct {
 	// Answers is how many different answers the attempts gave. 2 or more
 	// means the answer flipped between runs.
 	Answers int `json:"answers,omitempty"`
+	// Phrasings holds the answers to the test's other phrasings, when run
+	// asked them (run --phrasings). They never change the verdict above,
+	// which is always the main question's.
+	Phrasings []PhrasingAnswer `json:"phrasings,omitempty"`
+}
+
+// PhrasingSensitive reports whether another phrasing of the question got a
+// different answer from the main question.
+func (r Result) PhrasingSensitive() bool {
+	for _, p := range r.Phrasings {
+		if p.Differs {
+			return true
+		}
+	}
+	return false
+}
+
+// PhrasingAnswer is the answer to one other phrasing of a question.
+type PhrasingAnswer struct {
+	Question string  `json:"question"`
+	Verdict  Verdict `json:"verdict"`
+	Got      Answer  `json:"got"`
+	GotText  string  `json:"got_text,omitempty"`
+	Reply    string  `json:"reply,omitempty"`
+	Error    string  `json:"error,omitempty"`
+	// Differs is set when this phrasing's answer is a clear number (or
+	// list) that matches none of the main question's answers, within the
+	// tolerance the scorer uses.
+	Differs bool `json:"differs,omitempty"`
 }
 
 // Flipped reports whether a repeated question got different answers.
@@ -475,7 +504,10 @@ type Run struct {
 	Tolerance string        `json:"tolerance"`
 	Gate      int           `json:"gate"`
 	// Repeat is how many times each question was asked. 0 and 1 both mean once.
-	Repeat     int               `json:"repeat,omitempty"`
+	Repeat int `json:"repeat,omitempty"`
+	// Phrasings is the most other phrasings run asked for each question
+	// (run --phrasings). 0 means only the main question was asked.
+	Phrasings  int               `json:"phrasings,omitempty"`
 	Score      int               `json:"score"`
 	Counts     Counts            `json:"counts"`
 	Tests      []Test            `json:"tests"`
