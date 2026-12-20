@@ -281,7 +281,7 @@ func (s *Session) Build(ctx context.Context) ([]model.TruthSource, error) {
 		}
 		if s.S.NoDiscovery {
 			return nil, fmt.Errorf("discovery is off (agent.discovery: false), so the definition of the report %s isn't read, and a report source needs it. "+
-				"Set agent.discovery: true, or take the report out of sources:", ref.Name)
+				"Set agent.discovery: true, or take the report out of its sources", ref.Name)
 		}
 		it, err := s.C.FindItem(ctx, ws, "Report", ref.Name)
 		if err != nil {

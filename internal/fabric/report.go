@@ -225,7 +225,7 @@ func (s *Session) readReport(ctx context.Context, st *reportState) error {
 func (s *Session) readReportLocked(ctx context.Context, st *reportState) error {
 	if s.S.NoDiscovery {
 		return fmt.Errorf("discovery is off (agent.discovery: false), so the definition of the report %s isn't read, and a report source needs it. "+
-			"Set agent.discovery: true, or take the report out of sources:", st.item.DisplayName)
+			"Set agent.discovery: true, or take the report out of its sources", st.item.DisplayName)
 	}
 	parts, err := s.C.ReportDefinition(ctx, st.ws, st.item.ID)
 	if err != nil {

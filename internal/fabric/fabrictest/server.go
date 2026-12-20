@@ -272,7 +272,7 @@ func keepIn(q, ref string, vals []any) []any {
 func memberRows(q string) []map[string]any {
 	m := reMembers.FindStringSubmatch(q)
 	n := 0
-	fmt.Sscan(m[1], &n)
+	_, _ = fmt.Sscan(m[1], &n)
 	var cols [][]any
 	var keys []string
 	for _, c := range reColRef.FindAllStringSubmatch(m[2], -1) {
