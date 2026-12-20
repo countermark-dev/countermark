@@ -6,11 +6,14 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/countermark-dev/countermark/internal/gen"
 	"github.com/countermark-dev/countermark/internal/platform"
 )
 
@@ -34,7 +37,10 @@ func TestReportSourceEndToEnd(t *testing.T) {
 	if err := os.WriteFile("countermark.yaml", []byte(reportConfig), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	r := cm(t, "gen", "--json")
+	r := cm(t, "doctor")
+	keep(t, "doctor.txt", r)
+	r = cm(t, "gen", "--json")
+	keep(t, "gen.json", r)
 	if r.code != 0 {
 		t.Fatalf("gen: %d\n%s\n%s", r.code, r.out, r.err)
 	}
@@ -57,6 +63,7 @@ func TestReportSourceEndToEnd(t *testing.T) {
 		}
 	}
 	b, _ := os.ReadFile("tests/countermark.tests.yaml")
+	keep(t, "countermark.tests.yaml", result{out: string(b)})
 	for _, want := range []string{"grade: A", "source: report:Sales Overview", "Report Sales Overview, page Overview, visual "} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("tests file has no %q", want)
@@ -65,13 +72,58 @@ func TestReportSourceEndToEnd(t *testing.T) {
 
 	// Plain mode says what was skipped on stderr.
 	r = cm(t, "gen")
+	keep(t, "gen.txt", r)
 	if r.code != 0 || !strings.Contains(r.err, "note: skipped page ") || !strings.Contains(r.err, "Sales Overview report") {
 		t.Fatalf("gen plain: %d\n%s\n%s", r.code, r.out, r.err)
 	}
 
-	f.Answer = func(q string) string { return "I can't tell." }
+	// The agent gets every number right but the first, which it gives 20%
+	// too high.
+	tests, err := gen.ReadTests("tests/countermark.tests.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	right := map[string]float64{}
+	for i, tt := range tests {
+		if tt.Expected.Num == nil {
+			continue
+		}
+		v := *tt.Expected.Num
+		if i == 0 {
+			v *= 1.2
+		}
+		for _, q := range append([]string{tt.Question}, tt.Phrasings...) {
+			right[q] = v
+		}
+	}
+	f.Answer = func(q string) string {
+		if v, ok := right[q]; ok {
+			return fmt.Sprintf("It was %.2f.", v)
+		}
+		return "I can't tell."
+	}
 	if r = cm(t, "run", "--gate", "0"); r.code != 0 {
 		t.Fatalf("run: %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	keep(t, "run.txt", r)
+}
+
+// keep saves a command's output to CM_TEST_OUTPUT, when it's set, so the
+// docs can show a test run on the fake service as it really printed.
+func keep(t *testing.T, name string, r result) {
+	dir := os.Getenv("CM_TEST_OUTPUT")
+	if dir == "" {
+		return
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	text := r.out
+	if r.err != "" {
+		text += "\n--- stderr ---\n" + r.err
+	}
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
 
