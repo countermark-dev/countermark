@@ -113,6 +113,8 @@ func Describe(source string) string {
 		return name + " table"
 	case "dashboard":
 		return name + " dashboard"
+	case "report":
+		return name + " report"
 	case "", "manual":
 		return "Written by hand"
 	}
