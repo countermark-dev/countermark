@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -227,5 +228,81 @@ func TestRepeatFindsFlips(t *testing.T) {
 		if r.Verdict != model.Pass || len(r.Attempts) != 0 {
 			t.Errorf("asked once: %s %s %d attempts", r.TestID, r.Verdict, len(r.Attempts))
 		}
+	}
+}
+
+// wordingAgent answers the main question right, a phrasing that starts
+// with "odd" with another number, and one that starts with "fail" with an
+// error that isn't worth retrying.
+type wordingAgent struct {
+	mu    sync.Mutex
+	asked []string
+}
+
+func (a *wordingAgent) Describe(context.Context) (*model.AgentInfo, error) {
+	return &model.AgentInfo{Name: "fake"}, nil
+}
+
+func (a *wordingAgent) Ask(ctx context.Context, q string) (*model.Reply, error) {
+	a.mu.Lock()
+	a.asked = append(a.asked, q)
+	a.mu.Unlock()
+	switch {
+	case strings.HasPrefix(q, "odd"):
+		return &model.Reply{Text: "It was 99."}, nil
+	case strings.HasPrefix(q, "fail"):
+		return nil, errors.New("bad request")
+	case strings.HasPrefix(q, "broken"):
+		return nil, errors.New("not answered")
+	}
+	return &model.Reply{Text: "It was 10."}, nil
+}
+
+func TestPhrasings(t *testing.T) {
+	tt := tests(1)
+	tt[0].Phrasings = []string{"same words, other order", "odd wording", " ", "fail wording", "not asked"}
+
+	// 0: only the main question.
+	a := &wordingAgent{}
+	o := Ask(context.Background(), a, tt, Options{Concurrency: 1, Sleep: noSleep})
+	if len(a.asked) != 1 || len(o.Results[0].Phrasings) != 0 {
+		t.Fatalf("phrasings 0 asked %q", a.asked)
+	}
+
+	// 3: the first three that aren't blank, once each, after the main question.
+	a = &wordingAgent{}
+	o = Ask(context.Background(), a, tt, Options{Concurrency: 1, Sleep: noSleep, Phrasings: 3})
+	if len(a.asked) != 4 || a.asked[0] != "Question 1" || a.asked[3] != "fail wording" {
+		t.Fatalf("phrasings 3 asked %q", a.asked)
+	}
+	r := o.Results[0]
+	if r.Verdict != model.Pass || r.Question != "Question 1" || len(r.Phrasings) != 3 {
+		t.Fatalf("result: %+v", r)
+	}
+	p := r.Phrasings
+	if p[0].Differs || !p[1].Differs || p[2].Differs || p[2].Verdict != model.Errored || p[1].GotText != "99" {
+		t.Errorf("phrasings: %+v", p)
+	}
+	if !r.PhrasingSensitive() {
+		t.Error("not phrasing-sensitive")
+	}
+	if PhrasingsToAsk(tt[0], 3) != 3 || PhrasingsToAsk(tt[0], 10) != 4 || PhrasingsToAsk(tt[0], 0) != 0 {
+		t.Errorf("PhrasingsToAsk: %d %d %d", PhrasingsToAsk(tt[0], 3), PhrasingsToAsk(tt[0], 10), PhrasingsToAsk(tt[0], 0))
+	}
+
+	// With --repeat the main question is asked each time, each phrasing once.
+	a = &wordingAgent{}
+	o = Ask(context.Background(), a, tt, Options{Concurrency: 1, Sleep: noSleep, Phrasings: 1, Repeat: 3})
+	if len(a.asked) != 4 || len(o.Results[0].Attempts) != 3 || len(o.Results[0].Phrasings) != 1 {
+		t.Fatalf("repeat 3, phrasings 1 asked %q", a.asked)
+	}
+
+	// A main question that got no answer isn't asked in other words.
+	bad := tt
+	bad[0].Question = "broken question"
+	a = &wordingAgent{}
+	o = Ask(context.Background(), a, bad, Options{Concurrency: 1, Sleep: noSleep, Phrasings: 3})
+	if len(a.asked) != 1 || o.Results[0].Verdict != model.Errored || len(o.Results[0].Phrasings) != 0 {
+		t.Fatalf("errored main asked %q: %+v", a.asked, o.Results[0])
 	}
 }

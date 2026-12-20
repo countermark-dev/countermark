@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"strings"
 	"sync"
 	"time"
 
@@ -66,6 +67,11 @@ type Options struct {
 	// Repeat asks each question this many times, each in its own
 	// conversation, and combines the answers (score.Combine). 0 and 1 ask once.
 	Repeat int
+	// Phrasings also asks up to this many of each test's other phrasings,
+	// once each, after the main question, and compares their answers with
+	// it (score.CheckPhrasings). 0 asks only the main question. The verdict
+	// is always the main question's.
+	Phrasings int
 	// OnResult is called once per finished question, from the worker
 	// goroutines. With Repeat, it's called once all its attempts are in.
 	OnResult func(r model.Result)
@@ -194,16 +200,26 @@ feed:
 }
 
 // askRepeated asks one question opt.Repeat times, one attempt after
-// another, and combines the answers. An error that stops the run stops it
-// here too: a question isn't finished until every attempt is in.
+// another, and combines the answers, then asks its other phrasings. An
+// error that stops the run stops it here too: a question isn't finished
+// until every attempt and phrasing is in.
 func askRepeated(ctx context.Context, agent model.AgentClient, t model.Test, opt Options, lim *limiter) (model.Result, int, error) {
+	res, retried, err := askMain(ctx, agent, t, opt, lim)
+	if err != nil {
+		return res, retried, err
+	}
+	n, err := askPhrasings(ctx, agent, t, &res, opt, lim)
+	return res, retried + n, err
+}
+
+func askMain(ctx context.Context, agent model.AgentClient, t model.Test, opt Options, lim *limiter) (model.Result, int, error) {
 	if opt.Repeat <= 1 {
-		return askOne(ctx, agent, t, opt, lim)
+		return askOne(ctx, agent, t, opt, lim, false)
 	}
 	attempts := make([]model.Result, 0, opt.Repeat)
 	retried := 0
 	for k := 0; k < opt.Repeat; k++ {
-		res, n, err := askOne(ctx, agent, t, opt, lim)
+		res, n, err := askOne(ctx, agent, t, opt, lim, false)
 		retried += n
 		if err != nil {
 			return model.Result{}, retried, err
@@ -216,7 +232,55 @@ func askRepeated(ctx context.Context, agent model.AgentClient, t model.Test, opt
 	return score.Combine(t, attempts, tolFor(t, opt.Tolerance)), retried, nil
 }
 
-func askOne(ctx context.Context, agent model.AgentClient, t model.Test, opt Options, lim *limiter) (model.Result, int, error) {
+// PhrasingsToAsk is how many of t's other phrasings a run with --phrasings
+// max asks: all of them, up to max.
+func PhrasingsToAsk(t model.Test, max int) int {
+	n := 0
+	for _, p := range t.Phrasings {
+		if n == max {
+			break
+		}
+		if strings.TrimSpace(p) != "" {
+			n++
+		}
+	}
+	return n
+}
+
+// askPhrasings asks up to opt.Phrasings of t's other phrasings, once each,
+// and keeps their answers on res, marked where they differ from the main
+// question's. A question that got no answer at all isn't asked again in
+// other words: there is nothing to compare with.
+func askPhrasings(ctx context.Context, agent model.AgentClient, t model.Test, res *model.Result, opt Options, lim *limiter) (int, error) {
+	if opt.Phrasings <= 0 || res.Verdict == model.Errored {
+		return 0, nil
+	}
+	var answers []model.PhrasingAnswer
+	retried := 0
+	for _, q := range t.Phrasings {
+		if len(answers) == opt.Phrasings {
+			break
+		}
+		if strings.TrimSpace(q) == "" {
+			continue
+		}
+		pt := t
+		pt.Question = q
+		r, n, err := askOne(ctx, agent, pt, opt, lim, true)
+		retried += n
+		if err != nil {
+			return retried, err
+		}
+		answers = append(answers, model.PhrasingAnswer{Question: q, Verdict: r.Verdict, Got: r.Got, GotText: r.GotText, Reply: r.Reply, Error: r.Error})
+	}
+	res.Phrasings = score.CheckPhrasings(t, *res, answers, tolFor(t, opt.Tolerance))
+	return retried, nil
+}
+
+// askOne asks one question and judges the answer. A phrasing (other set)
+// is only judged: its failures aren't explained and the agent's own query
+// isn't run, since its verdict never counts.
+func askOne(ctx context.Context, agent model.AgentClient, t model.Test, opt Options, lim *limiter, other bool) (model.Result, int, error) {
 	var lastErr error
 	lastTimedOut, lastStatus := false, 0
 	retries := 0
@@ -232,6 +296,9 @@ func askOne(ctx context.Context, agent model.AgentClient, t model.Test, opt Opti
 		if err == nil {
 			res := score.Judge(t, reply, tolFor(t, opt.Tolerance))
 			res.Duration = took
+			if other {
+				return res, retries, nil
+			}
 			if res.Verdict == model.Fail && res.Cause == "" && opt.Explain != nil {
 				c := opt.Explain(t, res)
 				res.Cause, res.CauseAgent, res.CauseRight, res.Diff = c.Key, c.Agent, c.Right, c.Spans
