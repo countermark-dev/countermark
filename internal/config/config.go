@@ -158,6 +158,10 @@ type Score struct {
 	// definition of a measure (the ambiguous outcome) rather than the one
 	// in countermark.yaml.
 	FailOnAmbiguous bool `yaml:"fail_on_ambiguous,omitempty"`
+	// FailOnPhrasing fails the run when any question is phrasing-sensitive:
+	// another phrasing of it got a different answer. Only with
+	// run.phrasings above 0.
+	FailOnPhrasing bool `yaml:"fail_on_phrasing,omitempty"`
 }
 
 // Run controls asking.
@@ -173,6 +177,10 @@ type Run struct {
 	// Repeat asks each question this many times, 1 to 5. A question passes
 	// only when every run is right.
 	Repeat int `yaml:"repeat,omitempty"`
+	// Phrasings also asks up to this many of each test's other phrasings,
+	// once each, and reports questions whose phrasings got different
+	// answers. 0, the default, asks only the main question.
+	Phrasings int `yaml:"phrasings,omitempty"`
 }
 
 // Report says where reports go.
@@ -509,6 +517,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Run.Repeat < 1 || c.Run.Repeat > score.MaxRepeat {
 		return lineErr(0, fmt.Sprintf("run.repeat is %d", c.Run.Repeat), fmt.Sprintf("use a number from 1 to %d", score.MaxRepeat))
+	}
+	if c.Run.Phrasings < 0 || c.Run.Phrasings > score.MaxPhrasings {
+		return lineErr(0, fmt.Sprintf("run.phrasings is %d", c.Run.Phrasings), fmt.Sprintf("use a number from 0 to %d", score.MaxPhrasings))
 	}
 	if m := c.Score.MinConsistency; m != nil && (*m < 0 || *m > 100) {
 		return lineErr(0, fmt.Sprintf("score.min_consistency is %d", *m), "use a percent from 0 to 100")

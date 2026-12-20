@@ -1,0 +1,42 @@
+# Edge case 41. Docs: https://countermark.sh/docs/edge-cases
+id: 41
+slug: phrasing-word-order
+title: The same question in another word order
+description: 'run --phrasings also asks each question the other ways the tests file words it: "What was revenue in 2025?", "Revenue 2025?", "In 2025, what was our revenue?".'
+trap: Comparing the wording would call these different questions. Comparing only right and wrong would miss an agent that gives a right answer one way and a wrong one the other.
+must: 'Compare the numbers, not the words. The question is phrasing-sensitive only when another phrasing gets a different number. An agent that is wrong the same way every time is not phrasing-sensitive, and the verdict stays the main question''s.'
+kind: answer
+answers:
+- question: What was revenue in 2025?
+  unit: currency
+  expected: 1203457.12
+  reply: Revenue in 2025 was $1,203,457.12.
+  verdict: pass
+  phrasings:
+  - question: Revenue 2025?
+    reply: It was $1,203,457.12.
+  - question: In 2025, what was our revenue?
+    reply: That comes to $1,203,457.12.
+  sensitive: false
+- question: What was revenue in 2025?
+  unit: currency
+  expected: 1203457.12
+  reply: Revenue in 2025 was $1,203,457.12.
+  verdict: pass
+  phrasings:
+  - question: Revenue 2025?
+    reply: It was $1,203,457.12.
+  - question: 2025 revenue, what was it?
+    reply: It was $1,263,457.12.
+  sensitive: true
+- question: What was revenue in 2025?
+  unit: currency
+  expected: 1203457.12
+  reply: Revenue in 2025 was $1,263,457.12.
+  verdict: fail
+  phrasings:
+  - question: Revenue 2025?
+    reply: It was $1,263,457.12.
+  - question: In 2025, what was our revenue?
+    reply: That comes to $1,263,457.12.
+  sensitive: false

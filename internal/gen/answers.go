@@ -362,6 +362,7 @@ func Merge(old, fresh []model.Test) ([]model.Test, []Change) {
 				continue
 			}
 			t.ID = o.ID
+			t.Phrasings = keepPhrasings(o, t)
 			changes = append(changes, Change{ID: t.ID, Question: t.Question, What: "changed"})
 		} else {
 			maxID++
@@ -390,6 +391,25 @@ func Merge(old, fresh []model.Test) ([]model.Test, []Change) {
 	}
 	SortForFile(out)
 	return out, changes
+}
+
+// keepPhrasings is the phrasings of a test gen writes again: the fresh
+// ones, then every old phrasing gen doesn't write now, so phrasings someone
+// added to the tests file by hand stay. The query is the same, so they
+// still ask the same thing.
+func keepPhrasings(old, fresh model.Test) []string {
+	out := append([]string(nil), fresh.Phrasings...)
+	seen := map[string]bool{NormQuestion(fresh.Question): true}
+	for _, p := range fresh.Phrasings {
+		seen[NormQuestion(p)] = true
+	}
+	for _, p := range old.Phrasings {
+		if k := NormQuestion(p); strings.TrimSpace(p) != "" && !seen[k] {
+			seen[k] = true
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // IsHandWritten reports whether someone added the test to the file by hand.

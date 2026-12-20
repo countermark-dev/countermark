@@ -4,6 +4,20 @@ All notable changes to Countermark. Newest first.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, minor versions may include breaking changes, and we'll always call them out under **Breaking**.
 
+## [Unreleased]
+
+### Added
+
+- Phrasing checks. `run --phrasings N` (or `run.phrasings` in countermark.yaml) also asks up to N other phrasings of each question from the tests file, once each, and compares their numbers with the main question's, within the same tolerance the scorer uses, so "$1.2M" and "1,200,000" count as the same. A question is phrasing-sensitive when another phrasing gets a different number. The verdict and the score stay the main question's. Off by default, since each phrasing is one more question sent to the agent; the question count before a run includes them. With `--repeat`, the main question is asked N times and each phrasing once, and a phrasing that matches any of the main question's answers isn't counted as different. Phrasings with no clear number, or no answer, are never counted.
+- Every report format, and `run --json`, has the phrasing-sensitive questions, each phrasing and the answer it got, and a phrasing consistency rate. The JSON report adds `phrasings`, and `phrasings` and `phrasing_sensitive` for each test, only when other phrasings were asked.
+- `score.fail_on_phrasing` or `run --fail-on-phrasing` fails the run, exit 1, when any question is phrasing-sensitive. It needs `--phrasings`.
+- Phrasings you add to the tests file are asked too, and `gen` keeps them when it writes a test again.
+- Edge cases 41 to 44: the same question in another word order, synonyms like revenue and sales, the same number written another way, and a phrasing with no clear answer.
+
+### Changed
+
+- The sample agent in `countermark demo` and `agent: {kind: demo}` writes a number another way when a question is asked in other words, and reads one casual phrasing with the wrong measure, so `run --phrasings` has something to find. Questions asked as written get the same answers as before.
+
 ## [0.3.0] - 2026-12-20
 
 ### Breaking

@@ -22,9 +22,9 @@ import (
 )
 
 func (a *App) runCmd() *cobra.Command {
-	var gate, concurrency, sample, repeat, minConsistency int
+	var gate, concurrency, sample, repeat, minConsistency, phrasings int
 	var only string
-	var resume, badge, noOpen, yes, failAmbiguous bool
+	var resume, badge, noOpen, yes, failAmbiguous, failPhrasing bool
 	cmd := &cobra.Command{
 		Use:   "run",
 		Short: "Asks the agent, scores, writes the report",
@@ -51,6 +51,17 @@ func (a *App) runCmd() *cobra.Command {
 			if cmd.Flags().Changed("fail-on-ambiguous") {
 				cfg.Score.FailOnAmbiguous = failAmbiguous
 			}
+			if cmd.Flags().Changed("phrasings") {
+				cfg.Run.Phrasings = phrasings
+			}
+			if cmd.Flags().Changed("fail-on-phrasing") {
+				cfg.Score.FailOnPhrasing = failPhrasing
+			}
+			if cfg.Run.Phrasings < 0 || cfg.Run.Phrasings > score.MaxPhrasings {
+				return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
+					What: fmt.Sprintf("--phrasings %d isn't allowed", cfg.Run.Phrasings), Why: []string{fmt.Sprintf("Ask from 0 to %d other phrasings of each question.", score.MaxPhrasings)},
+					Fixes: []ui.Fix{{Label: "Fix", Text: "for example:", Command: "countermark run --phrasings 2"}}}}
+			}
 			if cfg.Run.Repeat < 1 || cfg.Run.Repeat > score.MaxRepeat {
 				return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
 					What: fmt.Sprintf("--repeat %d isn't allowed", cfg.Run.Repeat), Why: []string{fmt.Sprintf("Ask each question from 1 to %d times.", score.MaxRepeat)},
@@ -69,6 +80,10 @@ func (a *App) runCmd() *cobra.Command {
 						Fixes: []ui.Fix{{Label: "Fix", Text: "ask each question three times:", Command: fmt.Sprintf("countermark run --repeat 3 --min-consistency %d", *m)}}}}
 				}
 				maxFlip = *m
+			}
+			if cfg.Score.FailOnPhrasing && cfg.Run.Phrasings == 0 && !resume {
+				// Checked again after --resume, which keeps the last run's --phrasings.
+				return needPhrasings()
 			}
 			if only != "" && only != "failed" {
 				return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
@@ -142,6 +157,9 @@ func (a *App) runCmd() *cobra.Command {
 				if !cmd.Flags().Changed("repeat") && last.Repeat > 1 {
 					cfg.Run.Repeat = last.Repeat
 				}
+				if !cmd.Flags().Changed("phrasings") && last.Phrasings > 0 {
+					cfg.Run.Phrasings = last.Phrasings
+				}
 				done := map[string]bool{}
 				for _, r := range last.Results {
 					if r.Verdict != model.Errored {
@@ -183,16 +201,23 @@ func (a *App) runCmd() *cobra.Command {
 				// The run and its score cover the sample only.
 				within(asked)
 			}
+			if cfg.Score.FailOnPhrasing && cfg.Run.Phrasings == 0 {
+				return needPhrasings()
+			}
+			others := 0
+			for _, t := range asked {
+				others += run.PhrasingsToAsk(t, cfg.Run.Phrasings)
+			}
 			switch {
 			case len(asked) == 0:
 			case conn.AskNote != "" && !a.JSON:
-				if err := a.confirmAsk(len(asked), cfg.Run.Repeat, conn.Label, conn.AskNote, yes); err != nil {
+				if err := a.confirmAsk(len(asked), cfg.Run.Repeat, others, conn.Label, conn.AskNote, yes); err != nil {
 					return err
 				}
 			case !a.Quiet:
 				// The count goes to stderr, so --json output stays clean.
 				p := ui.Printer{W: a.Err, M: a.mode()}
-				p.Line("%s This run asks %s.", p.M.Arrow(), questionCount(len(asked), cfg.Run.Repeat))
+				p.Line("%s This run asks %s.", p.M.Arrow(), questionCount(len(asked), cfg.Run.Repeat, others))
 			}
 
 			agent, err := conn.Agent(ctx, tests)
@@ -226,7 +251,8 @@ func (a *App) runCmd() *cobra.Command {
 				explain = score.Explainer(nil)
 			}
 			opts := run.Options{Concurrency: cfg.Run.Concurrency, Timeout: cfg.Run.Timeout.Duration, Retries: cfg.Run.Retries,
-				Tolerance: cfg.Tolerance(), Explain: explain, Engine: conn.Engine, MinInterval: conn.MinInterval, Repeat: cfg.Run.Repeat}
+				Tolerance: cfg.Tolerance(), Explain: explain, Engine: conn.Engine, MinInterval: conn.MinInterval, Repeat: cfg.Run.Repeat,
+				Phrasings: cfg.Run.Phrasings}
 			if cfg.Run.RatePerMinute > 0 {
 				if d := time.Minute / time.Duration(cfg.Run.RatePerMinute); d > opts.MinInterval {
 					opts.MinInterval = d
@@ -242,6 +268,8 @@ func (a *App) runCmd() *cobra.Command {
 				Store: st, Report: cfg.Report.Out, Badge: badgePath, Open: !noOpen, ID: id, StartedAt: started,
 				ResumeHint: "countermark run --resume", Repeat: cfg.Run.Repeat, MaxFlipRate: maxFlip,
 				FailOnAmbiguous: cfg.Score.FailOnAmbiguous,
+				Phrasings:       cfg.Run.Phrasings,
+				FailOnPhrasing:  cfg.Score.FailOnPhrasing,
 				NoCredit:        !cfg.Report.ShowCredit(),
 				Provenance:      a.provenance(ctx, cfg, conn.Engine, tests),
 			})
@@ -260,6 +288,8 @@ func (a *App) runCmd() *cobra.Command {
 	f.IntVar(&repeat, "repeat", 1, fmt.Sprintf("ask each question N times, 1 to %d; a question passes only when every run is right", score.MaxRepeat))
 	f.IntVar(&minConsistency, "min-consistency", 0, "with --repeat: fail (exit 1) when the flip rate, the percent of questions that gave different answers, is above this")
 	f.BoolVar(&failAmbiguous, "fail-on-ambiguous", false, "fail (exit 1) when an answer matches another definition of a measure instead of the one in countermark.yaml")
+	f.IntVar(&phrasings, "phrasings", 0, fmt.Sprintf("also ask up to N other phrasings of each question from the tests file, 0 to %d; each is one more question sent to the agent", score.MaxPhrasings))
+	f.BoolVar(&failPhrasing, "fail-on-phrasing", false, "with --phrasings: fail (exit 1) when another phrasing of any question gets a different answer")
 	f.StringVar(&only, "only", "", "failed: ask only the tests that failed or were unclear last time")
 	f.BoolVar(&resume, "resume", false, "pick up an interrupted run")
 	f.BoolVar(&badge, "badge", false, "also write countermark-badge.svg")
@@ -272,6 +302,8 @@ func (a *App) runCmd() *cobra.Command {
 		flagDoc{Name: "repeat", When: "to find questions the agent answers differently each time", Example: "countermark run --repeat 3"},
 		flagDoc{Name: "min-consistency", When: "in CI with --repeat, so too many changing answers fail the job", Example: "countermark run --repeat 3 --min-consistency 5"},
 		flagDoc{Name: "fail-on-ambiguous", When: "in CI, once your team has settled which definition each measure uses", Example: "countermark run --fail-on-ambiguous"},
+		flagDoc{Name: "phrasings", When: "to find questions the agent answers differently when they're worded another way", Example: "countermark run --phrasings 2"},
+		flagDoc{Name: "fail-on-phrasing", When: "in CI with --phrasings, so an answer that changes with the wording fails the job", Example: "countermark run --phrasings 2 --fail-on-phrasing"},
 		flagDoc{Name: "only", When: "after a fix, to ask again only what went wrong", Example: "countermark run --only failed"},
 		flagDoc{Name: "resume", When: "a run stopped part way: Ctrl+C, a lost connection, exit 3 or 4", Example: "countermark run --resume"},
 		flagDoc{Name: "badge", When: "you show the score in your README", Example: "countermark run --badge"},
@@ -290,7 +322,7 @@ func (a *App) runCmd() *cobra.Command {
 // confirmAsk says how many questions are about to go to an agent that may
 // bill for them. In a terminal it asks to go on; in CI, plain mode or with
 // --yes it only says it.
-func (a *App) confirmAsk(n, repeat int, label, note string, yes bool) error {
+func (a *App) confirmAsk(n, repeat, others int, label, note string, yes bool) error {
 	p := ui.Printer{W: a.Err, M: a.mode()}
 	m := p.M
 	if !a.Quiet {
@@ -299,7 +331,7 @@ func (a *App) confirmAsk(n, repeat int, label, note string, yes bool) error {
 		arrow := m.Arrow()
 		indent := strings.Repeat(" ", ui.Columns(arrow)+1)
 		width := helpWidth(m) - len(indent)
-		text := fmt.Sprintf("This run sends %s to the %s. %s", questionCount(n, repeat), label, note)
+		text := fmt.Sprintf("This run sends %s to the %s. %s", questionCount(n, repeat, others), label, note)
 		for i, l := range ui.Wrap(text, width) {
 			if i == 0 {
 				p.Line("%s %s", arrow, l)
@@ -320,6 +352,13 @@ func (a *App) confirmAsk(n, repeat int, label, note string, yes bool) error {
 	return silent(ExitInterrupted)
 }
 
+// needPhrasings is the error for --fail-on-phrasing without --phrasings.
+func needPhrasings() error {
+	return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{
+		What: "--fail-on-phrasing needs --phrasings", Why: []string{"Phrasing-sensitive questions are found by asking each question in other words too."},
+		Fixes: []ui.Fix{{Label: "Fix", Text: "also ask up to 2 other phrasings of each question:", Command: "countermark run --phrasings 2 --fail-on-phrasing"}}}}
+}
+
 // answerTimeout is how long to wait for one answer: run.timeout when it's
 // set, otherwise the longer of the general default and the platform's.
 func answerTimeout(r config.Run, platform time.Duration) time.Duration {
@@ -329,12 +368,20 @@ func answerTimeout(r config.Run, platform time.Duration) time.Duration {
 	return r.Timeout.Duration
 }
 
-// questionCount says how many questions a run sends: "60 questions", or
-// "60 questions, 3 times each (180 in all)" with --repeat.
-func questionCount(n, repeat int) string {
+// questionCount says how many questions a run sends: "60 questions",
+// "60 questions, 3 times each (180 in all)" with --repeat, and
+// "60 questions and 120 other phrasings of them (180 in all)" with
+// --phrasings. Each other phrasing is asked once.
+func questionCount(n, repeat, others int) string {
 	s := fmt.Sprintf("%d %s", n, plural(n, "question", "questions"))
-	if repeat > 1 {
+	ph := fmt.Sprintf("%d other %s of %s", others, plural(others, "phrasing", "phrasings"), plural(n, "it", "them"))
+	switch {
+	case repeat > 1 && others > 0:
+		s += fmt.Sprintf(", %d times each, and %s (%d in all)", repeat, ph, n*repeat+others)
+	case repeat > 1:
 		s += fmt.Sprintf(", %d times each (%d in all)", repeat, n*repeat)
+	case others > 0:
+		s += fmt.Sprintf(" and %s (%d in all)", ph, n+others)
 	}
 	return s
 }

@@ -477,6 +477,17 @@ type Result struct {
 	Files           []string // plain mode: every file written
 	// Repeat is set only when each question was asked more than once.
 	Repeat *Repeat
+	// Phrasing is set only when run asked other phrasings (run --phrasings).
+	Phrasing *Phrasing
+}
+
+// Phrasing is the phrasing part of a result, for run --phrasings.
+type Phrasing struct {
+	Checked   int // questions whose phrasings were compared
+	Sensitive int // questions where another phrasing got a different answer
+	Rate      int // phrasing consistency, as a percent of Checked
+	FailOn    bool
+	Questions []Flip // each sensitive question, with every phrasing's answer
 }
 
 // Repeat is the consistency part of a result, for run --repeat.
@@ -549,6 +560,32 @@ func ResultBlock(w io.Writer, m Mode, r Result) {
 			rate = m.Number(rate)
 		}
 		p.Line("%s Asked %d times each. Right every time %s of %d   Flip rate %s", bar, rp.Runs, m.Number(fmt.Sprint(rp.RightEvery)), rp.Asked, rate)
+	}
+	if ph := r.Phrasing; ph != nil {
+		rate := "-"
+		if ph.Checked > 0 {
+			rate = fmt.Sprintf("%d%%", ph.Rate)
+		}
+		if ph.Sensitive > 0 {
+			rate = m.Number(rate)
+		}
+		note := ""
+		if ph.FailOn && ph.Sensitive > 0 {
+			note = "   " + m.Red("fails the run (--fail-on-phrasing)")
+		}
+		p.Line("%s Other phrasings: %d of %d gave a different answer   Phrasing consistency %s%s", bar, ph.Sensitive, ph.Checked, rate, note)
+	}
+	if ph := r.Phrasing; ph != nil && len(ph.Questions) > 0 {
+		p.Blank()
+		p.Line("%s", m.Bold(fmt.Sprintf("Different answers in other words (%d)", len(ph.Questions))))
+		for i, f := range ph.Questions {
+			if i == shownFlips {
+				p.Line("  %s", m.Grey(fmt.Sprintf("... %d more in the report", len(ph.Questions)-shownFlips)))
+				break
+			}
+			p.Line("  %s", f.Question)
+			p.Line("  %s", m.Grey(strings.Join(f.Answers, " · ")))
+		}
 	}
 	if rp := r.Repeat; rp != nil && len(rp.Flips) > 0 {
 		p.Blank()
@@ -639,6 +676,20 @@ func resultPlain(p Printer, r Result) {
 			}
 		}
 		line += fmt.Sprintf(" repeat=%d flip_rate=%d", rp.Runs, rp.FlipRate)
+	}
+	if ph := r.Phrasing; ph != nil {
+		p.Raw("other phrasings: %d of %d gave a different answer, phrasing consistency %d%%", ph.Sensitive, ph.Checked, ph.Rate)
+		for _, f := range ph.Questions {
+			p.Raw("phrasing-sensitive: %s (%s)", f.Question, strings.Join(f.Answers, ", "))
+		}
+		if ph.FailOn {
+			if ph.Sensitive > 0 {
+				p.Raw("[fail] %d phrasing-sensitive", ph.Sensitive)
+			} else {
+				p.Raw("[ok] no phrasing-sensitive question")
+			}
+		}
+		line += fmt.Sprintf(" phrasing_sensitive=%d phrasing_rate=%d", ph.Sensitive, ph.Rate)
 	}
 	// The last line is always key=value, for scripts.
 	p.Raw("%s", line)

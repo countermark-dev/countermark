@@ -200,7 +200,8 @@
         "tolerance": {"type": "string", "default": "0.5%", "description": "Relative like 0.5%, or absolute like 2."},
         "gate": {"type": "integer", "minimum": 0, "maximum": 100, "description": "run exits with 1 below this score."},
         "min_consistency": {"type": "integer", "minimum": 0, "maximum": 100, "description": "With run.repeat above 1, run exits with 1 when the flip rate, the percent of questions whose runs gave different answers, is above this. 0 allows no flips."},
-        "fail_on_ambiguous": {"type": "boolean", "default": false, "description": "run exits with 1 when an answer matches another definition of a measure rather than the one in countermark.yaml."}
+        "fail_on_ambiguous": {"type": "boolean", "default": false, "description": "run exits with 1 when an answer matches another definition of a measure rather than the one in countermark.yaml."},
+        "fail_on_phrasing": {"type": "boolean", "default": false, "description": "With run.phrasings above 0, run exits with 1 when any question is phrasing-sensitive: another phrasing of it got a different answer."}
       }
     },
     "run": {
@@ -211,7 +212,8 @@
         "timeout": {"type": "string", "default": "60s", "description": "Longest wait for one answer, like 60s or 5m. Fabric data agents get 3m unless this is set."},
         "retries": {"type": "integer", "minimum": 0, "default": 5, "description": "Times to ask a question again after a rate limit, a server error or a timeout."},
         "rate_per_minute": {"type": "integer", "minimum": 0, "description": "Most questions a minute. 0 uses the platform's own limit."},
-        "repeat": {"type": "integer", "minimum": 1, "maximum": 5, "default": 1, "description": "Times to ask each question. A question passes only when every run is right."}
+        "repeat": {"type": "integer", "minimum": 1, "maximum": 5, "default": 1, "description": "Times to ask each question. A question passes only when every run is right."},
+        "phrasings": {"type": "integer", "minimum": 0, "maximum": 10, "default": 0, "description": "Also ask up to this many other phrasings of each question, once each, and report questions whose phrasings got different answers. Each phrasing is one more question sent to the agent. 0 asks only the main question."}
       }
     },
     "report": {

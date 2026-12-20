@@ -1,0 +1,29 @@
+# Edge case 42. Docs: https://countermark.sh/docs/edge-cases
+id: 42
+slug: phrasing-synonyms
+title: Synonyms like revenue and sales
+description: 'A phrasing names the measure another way: "sales" or "how much did we sell" for revenue. You can add phrasings like these to the tests file.'
+trap: An agent can map "sales" to another measure, such as Sales Amount before discounts, and give a second number that looks just as sure.
+must: Mark the question phrasing-sensitive when a synonym gets a different number, and leave it alone when the synonym gets the same number written another way.
+kind: answer
+answers:
+- question: What was revenue in 2025?
+  unit: currency
+  expected: 1203457.12
+  reply: Revenue in 2025 was $1,203,457.12.
+  verdict: pass
+  phrasings:
+  - question: What were sales in 2025?
+    reply: Sales in 2025 were $1,203,457.12.
+  - question: How much did we sell in 2025?
+    reply: About $1.2M.
+  sensitive: false
+- question: What was revenue in 2025?
+  unit: currency
+  expected: 1203457.12
+  reply: Revenue in 2025 was $1,203,457.12.
+  verdict: pass
+  phrasings:
+  - question: What were sales in 2025?
+    reply: Sales Amount for 2025 was $1,392,118.40.
+  sensitive: true

@@ -50,6 +50,9 @@ type RunOptions struct {
 	Concurrency int
 	Latency     time.Duration // per answer, so the run looks like a real one; 0 answers at once
 	OnResult    func(model.Result)
+	// Phrasings also asks up to this many other phrasings of each question
+	// (run --phrasings).
+	Phrasings int
 }
 
 // Run asks the sample agent every question and scores the answers.
@@ -60,13 +63,13 @@ func (p *Prepared) Run(ctx context.Context, opt RunOptions) (*model.Run, run.Out
 	p.Agent.Latency = opt.Latency
 	info, _ := p.Agent.Describe(ctx)
 	start := time.Now()
-	o := run.Ask(ctx, p.Agent, p.Asked, run.Options{Concurrency: opt.Concurrency, Explain: Explainer(), OnResult: opt.OnResult})
+	o := run.Ask(ctx, p.Agent, p.Asked, run.Options{Concurrency: opt.Concurrency, Explain: Explainer(), OnResult: opt.OnResult, Phrasings: opt.Phrasings})
 	c, sc := score.Summarize(p.Tests, o.Results, Headline)
 	r := &model.Run{
 		ID: start.UTC().Format("20060102-150405") + "-demo-" + p.Size.Name, Version: opt.Version, Agent: *info,
 		// The sample world's clock, so the report reads the same on every machine.
 		StartedAt: Clock, Duration: time.Since(start).Round(time.Millisecond),
-		Headline: Headline, Tolerance: score.DefaultTolerance.String(), Score: sc, Counts: c,
+		Headline: Headline, Tolerance: score.DefaultTolerance.String(), Phrasings: opt.Phrasings, Score: sc, Counts: c,
 		Tests: p.Tests, Results: o.Results, Finished: !o.Interrupted && o.Unreachable == nil,
 		SourceInfo: map[string]string{"currency": "$", "data": "sample"},
 	}

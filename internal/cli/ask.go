@@ -50,6 +50,11 @@ type askJob struct {
 	MaxFlipRate int
 	// FailOnAmbiguous fails the run when any answer is ambiguous.
 	FailOnAmbiguous bool
+	// Phrasings is the most other phrasings asked for each question (run
+	// --phrasings), and FailOnPhrasing fails the run when any question is
+	// phrasing-sensitive.
+	Phrasings      int
+	FailOnPhrasing bool
 	// NoCredit leaves the "Tested with Countermark" link out of the report.
 	NoCredit bool
 	// Provenance is what the run was made from, saved with it.
@@ -99,7 +104,7 @@ func (a *App) ask(ctx context.Context, j askJob) (*model.Run, error) {
 	counts, sc := score.Summarize(j.Tests, results, j.Headline)
 	r := &model.Run{
 		ID: j.ID, Version: a.Build.Version, Agent: *j.Info, StartedAt: j.StartedAt, Duration: a.Now().Sub(started).Round(time.Millisecond),
-		Headline: j.Headline, Tolerance: j.Tolerance, Gate: j.Gate, Repeat: j.Repeat, Score: sc, Counts: counts,
+		Headline: j.Headline, Tolerance: j.Tolerance, Gate: j.Gate, Repeat: j.Repeat, Phrasings: j.Phrasings, Score: sc, Counts: counts,
 		Tests: j.Tests, Results: results, Finished: !o.Interrupted && o.Unreachable == nil && len(unanswered) == 0,
 		Provenance: j.Provenance,
 	}
@@ -157,7 +162,8 @@ func (a *App) ask(ctx context.Context, j askJob) (*model.Run, error) {
 	if prev == nil {
 		prev = j.Store.before(r.ID)
 	}
-	in := report.Input{Run: r, Previous: prev, Currency: j.Currency, Sample: j.Sample, NoCredit: j.NoCredit, FullReplies: a.Debug == "full"}
+	in := report.Input{Run: r, Previous: prev, Currency: j.Currency, Sample: j.Sample, NoCredit: j.NoCredit, FullReplies: a.Debug == "full",
+		FailOnPhrasing: j.FailOnPhrasing}
 	if j.MaxFlipRate >= 0 {
 		in.MaxFlipRate = &j.MaxFlipRate
 	}
@@ -196,6 +202,9 @@ func (a *App) ask(ctx context.Context, j askJob) (*model.Run, error) {
 		if c := view2.Consistency; c != nil {
 			line += fmt.Sprintf(" repeat=%d flip_rate=%d", c.Repeat, c.FlipRate)
 		}
+		if ph := view2.Phrasing; ph != nil {
+			line += fmt.Sprintf(" phrasing_sensitive=%d phrasing_rate=%d", ph.Sensitive, ph.Rate)
+		}
 		ui.Printer{W: a.Out, M: ui.Plain}.Raw("%s", line)
 	default:
 		res := ui.Result{Agent: j.Info.Name, Score: sc, Delta: view2.Delta, Since: view2.SinceDate, Pass: counts.Pass, Fail: counts.Fail,
@@ -208,6 +217,16 @@ func (a *App) ask(ctx context.Context, j askJob) (*model.Run, error) {
 			res.Repeat = &ui.Repeat{Runs: c.Repeat, Asked: c.Asked, RightEvery: c.RightEvery, Flipped: c.Flipped, FlipRate: c.FlipRate, Max: j.MaxFlipRate}
 			for _, f := range c.Flips {
 				res.Repeat.Flips = append(res.Repeat.Flips, ui.Flip{Question: f.Question, Answers: f.Answers})
+			}
+		}
+		if ph := view2.Phrasing; ph != nil {
+			res.Phrasing = &ui.Phrasing{Checked: ph.Checked, Sensitive: ph.Sensitive, Rate: ph.Rate, FailOn: ph.Gate}
+			for _, q := range ph.Questions {
+				var said []string
+				for _, p := range q.Phrasing {
+					said = append(said, p.Said)
+				}
+				res.Phrasing.Questions = append(res.Phrasing.Questions, ui.Flip{Question: q.Phrasing[0].Question, Answers: said})
 			}
 		}
 		ui.ResultBlock(a.Out, m, res)
@@ -224,6 +243,9 @@ func (a *App) ask(ctx context.Context, j askJob) (*model.Run, error) {
 	}
 	if view2.AmbiguousGate {
 		return r, &ExitError{Code: ExitBelowGate, ErrCode: "ambiguous"}
+	}
+	if ph := view2.Phrasing; ph != nil && ph.Gate && !ph.Passed {
+		return r, &ExitError{Code: ExitBelowGate, ErrCode: "phrasing"}
 	}
 	return r, nil
 }

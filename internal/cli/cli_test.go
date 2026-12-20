@@ -702,7 +702,7 @@ func TestConfirmAsk(t *testing.T) {
 		var errb bytes.Buffer
 		yes := true
 		a := &App{Err: &errb, Mode: &term, Stdin: answer(c.in), Interactive: &yes}
-		err := a.confirmAsk(12, 1, "Databricks Genie space", "Each test is one Genie question.", c.yes)
+		err := a.confirmAsk(12, 1, 0, "Databricks Genie space", "Each test is one Genie question.", c.yes)
 		code := 0
 		if ee := (*ExitError)(nil); errors.As(err, &ee) {
 			code = ee.Code
