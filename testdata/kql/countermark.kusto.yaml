@@ -1,0 +1,15 @@
+# Live test, option A or B: a Kusto database (a free Azure Data Explorer
+# cluster, or an Eventhouse's KQL database in Fabric).
+version: 1
+agent:
+  kind: http
+  url: http://127.0.0.1:1/ask    # replace with the agent under test
+  body: { question: "{{question}}" }
+  answer: $.answer
+sources:
+  - auto
+engine:
+  kql:
+    cluster: ${KQL_CLUSTER}      # the query URI
+    database: ${KQL_DATABASE}
+    auth: { method: azure-cli }

@@ -1,0 +1,68 @@
+// Countermark KQL live test: tables, functions and a materialized view.
+// Run these control commands yourself, in the query editor of the KQL
+// database the README tells you to make, one block at a time. Countermark
+// never runs them: it only reads.
+//
+// Data: Online Retail II, UCI Machine Learning Repository, CC BY 4.0.
+// https://archive.ics.uci.edu/dataset/502/online+retail+ii
+
+// 1. The raw rows, as the CSV from prepare.py has them.
+.create-merge table SalesRaw (Invoice:string, StockCode:string, Description:string, Quantity:long, InvoiceDate:datetime, Price:real, CustomerId:long, Country:string)
+
+// 2. Ingest sales.csv with Get data > Local file in the query editor, into
+//    SalesRaw, with "first row is the header" turned on.
+
+// 3. Sales: one row per invoice line, with the business rules the team
+//    uses written as columns. An invoice starting with C is a cancellation;
+//    a negative quantity that isn't cancelled is a return. LoadedOn is when
+//    the row was loaded, a second datetime column.
+.set-or-replace Sales <|
+    SalesRaw
+    | extend Status = case(Invoice startswith "C", "Cancelled", Quantity < 0, "Returned", "Completed"),
+             Amount = round(Quantity * Price, 2),
+             LoadedOn = ingestion_time()
+    | project Invoice, StockCode, Description, Quantity, InvoiceDate, LoadedOn, Price, Amount, Status, CustomerId, Country
+
+// 4. Customers: the current segment of each customer, and an older row for
+//    some of them, so a join must keep only the current one.
+.set-or-replace Customers <|
+    Sales
+    | where isnotnull(CustomerId)
+    | summarize Country = take_any(Country) by CustomerId
+    | extend Segment = iff(Country == "United Kingdom", "Domestic", "Export"), IsCurrent = true
+    | union (
+        Sales
+        | where isnotnull(CustomerId) and CustomerId % 7 == 0
+        | summarize by CustomerId
+        | extend Country = "", Segment = "Unassigned", IsCurrent = false
+    )
+
+// 5. Business rule one: net sales leave out cancelled and returned rows.
+.create-or-alter function with (folder = "finance", docstring = "Net sales by day, without cancellations and returns")
+NetSales() {
+    Sales
+    | where Status !in ("Cancelled", "Returned")
+    | summarize net_sales = sum(Amount) by bin(InvoiceDate, 1d)
+}
+
+// 6. Business rule two: completed sales by the day they were loaded, a
+//    different datetime column from the one the team reports on.
+.create-or-alter materialized-view with (backfill = true, docString = "Completed sales by load day")
+LoadedDaily on table Sales {
+    Sales
+    | where Status == "Completed"
+    | summarize loaded_sales = sum(Amount) by bin(LoadedOn, 1d)
+}
+
+// 7. Business rule three: net sales by segment, through a lookup to the
+//    current row of each customer only.
+.create-or-alter function with (folder = "finance", docstring = "Net sales by customer segment")
+NetSalesBySegment() {
+    Sales
+    | where Status !in ("Cancelled", "Returned")
+    | lookup kind=leftouter (Customers | where IsCurrent == true) on $left.CustomerId == $right.CustomerId
+    | summarize net_sales = sum(Amount) by Segment
+}
+
+// 8. The sign-in Countermark uses needs only the viewer role:
+// .add database ['<your database>'] viewers ('aaduser=<you@example.com>')
