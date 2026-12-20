@@ -1,0 +1,22 @@
+{
+  "widgets": 2,
+  "questions": [
+    {
+      "question": "What was the total amount?",
+      "unit": "number",
+      "sql": "SELECT SUM(`amount`) AS v\nFROM (\nSELECT order_date, amount\nFROM main.sales.orders\n) AS d",
+      "evidence": "Dashboard \"A dashboard filter saved relative to today\", page \"All time\", widget \"Total amount\""
+    }
+  ],
+  "skipped": [
+    {
+      "page": "Last year",
+      "widget": "Amount in the last 12 months",
+      "reason": "calculation or filter that can't be reproduced exactly",
+      "detail": "the filter \"Dates\" is saved at a range from now-12M/M to now/M"
+    }
+  ],
+  "probes": [
+    "SELECT *\nFROM (\nSELECT order_date, amount\nFROM main.sales.orders\n) AS d\nLIMIT 0"
+  ]
+}
