@@ -31,9 +31,6 @@ func TestFabricReportEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = conn.Close() }()
-	if !strings.Contains(conn.ComputedBy, "report visual") {
-		t.Errorf("computed by %q", conn.ComputedBy)
-	}
 	srcs, err := conn.TruthSources(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -65,6 +62,10 @@ func TestFabricReportEndToEnd(t *testing.T) {
 		}
 		if tt.Expected.IsZero() {
 			t.Errorf("no answer for %q", tt.Question)
+		}
+		// Report tests are DAX only.
+		if tt.ComputedBy != "Fabric (DAX on the semantic model, with the report visual's filters)" {
+			t.Errorf("computed by %q", tt.ComputedBy)
 		}
 		pages[strings.SplitN(strings.TrimPrefix(tt.Evidence, "Report Sales Overview, page "), ",", 2)[0]] = true
 	}

@@ -128,7 +128,8 @@ func (r *ReportSource) Tests(_ context.Context, _ *model.Catalog, opt model.GenO
 			}
 			text := onPrefix + st.model.name + "\n" + q.DAX
 			t := model.Test{Grade: model.GradeA, Source: label, Kind: gen.KindReport, Question: q.Phrasings[0], QueryText: text,
-				Unit: q.Unit, Evidence: q.Evidence, Notes: q.Notes, SourceHash: gen.Hash(label, q.Phrasings[0], q.DAX)}
+				Unit: q.Unit, Evidence: q.Evidence, Notes: q.Notes, SourceHash: gen.Hash(label, q.Phrasings[0], q.DAX),
+				ComputedBy: ReportComputedBy}
 			if phr > 1 && len(q.Phrasings) > 1 {
 				t.Phrasings = append([]string(nil), q.Phrasings[1:min(phr, len(q.Phrasings))]...)
 			}
@@ -137,6 +138,9 @@ func (r *ReportSource) Tests(_ context.Context, _ *model.Catalog, opt model.GenO
 	}
 	return out, nil
 }
+
+// ReportComputedBy says how a report test's right answer is worked out.
+const ReportComputedBy = "Fabric (DAX on the semantic model, with the report visual's filters)"
 
 // Skips lists the visuals that gave no questions, each by name, and why.
 func (r *ReportSource) Skips() []gen.Skipped {

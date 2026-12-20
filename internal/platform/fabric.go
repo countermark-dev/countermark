@@ -319,7 +319,7 @@ func openFabric(ctx context.Context, cfg *config.Config) (*Conn, error) {
 		Timeout:    FabricTimeout,
 		AskNote:    FabricCostNote,
 		Engine:     s.Engine(),
-		ComputedBy: fabricComputedBy(settings),
+		ComputedBy: "Fabric (DAX on the semantic model, T-SQL on the SQL endpoint)",
 		Currency:   "$",
 		LoadSources: func(ctx context.Context) ([]model.TruthSource, error) {
 			srcs, err := s.Build(ctx)
@@ -341,13 +341,6 @@ func openFabric(ctx context.Context, cfg *config.Config) (*Conn, error) {
 		Doctor:  func(ctx context.Context) []Check { return fabricDoctor(ctx, s, cred, cfg.Agent.DataOnly) },
 		Close:   s.Close,
 	}, nil
-}
-
-func fabricComputedBy(s fabric.Settings) string {
-	if len(s.Reports) > 0 {
-		return "Fabric (DAX on the semantic model, with each report visual's filters; T-SQL on the SQL endpoint)"
-	}
-	return "Fabric (DAX on the semantic model, T-SQL on the SQL endpoint)"
 }
 
 // FabricCostNote is what run says before it asks a Fabric data agent. The
