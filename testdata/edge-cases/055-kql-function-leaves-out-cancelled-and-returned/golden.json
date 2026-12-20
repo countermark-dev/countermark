@@ -1,0 +1,86 @@
+{
+  "proposals": [
+    {
+      "sentence": "Number of Sales: the number of rows in Sales, by Region, Channel or Status. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "number_of_Sales",
+      "table": "Sales",
+      "expr": "count()",
+      "date_column": "OrderDate",
+      "dimensions": [
+        {
+          "name": "Region",
+          "column": "Region",
+          "table": "Sales"
+        },
+        {
+          "name": "Channel",
+          "column": "Channel",
+          "table": "Sales"
+        },
+        {
+          "name": "Status",
+          "column": "Status",
+          "table": "Sales"
+        }
+      ],
+      "grade": "C",
+      "alternatives": [
+        {
+          "label": "by ShippedOn",
+          "expr": "count()",
+          "date_column": "ShippedOn"
+        }
+      ]
+    },
+    {
+      "sentence": "Net sales: the sum of Amount on Sales, leaving out Sales where Status is Cancelled or Returned, by Region, Channel or Status. Found in the routine NetSales and 40 of your team's queries.",
+      "name": "net_sales",
+      "table": "Sales",
+      "expr": "sum(Amount)",
+      "filter": "Status !in (\"Cancelled\", \"Returned\")",
+      "date_column": "OrderDate",
+      "dimensions": [
+        {
+          "name": "Region",
+          "column": "Region",
+          "table": "Sales"
+        },
+        {
+          "name": "Channel",
+          "column": "Channel",
+          "table": "Sales"
+        },
+        {
+          "name": "Status",
+          "column": "Status",
+          "table": "Sales"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "routine",
+          "name": "NetSales"
+        },
+        {
+          "kind": "history",
+          "runs": 40
+        }
+      ],
+      "grade": "B",
+      "alternatives": [
+        {
+          "label": "with no filter",
+          "expr": "sum(Amount)"
+        },
+        {
+          "label": "by ShippedOn",
+          "expr": "sum(Amount)",
+          "filter": "Status !in (\"Cancelled\", \"Returned\")",
+          "date_column": "ShippedOn"
+        }
+      ]
+    }
+  ],
+  "parsed": 2,
+  "skipped": 0
+}

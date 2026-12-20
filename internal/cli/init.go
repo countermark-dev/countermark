@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -158,6 +159,17 @@ func (a *App) initCmd() *cobra.Command {
 							cfg.Auth.Method = "user"
 						}
 					}
+					// KQL signs in with Microsoft Entra: the method goes
+					// with the engine, so the agent keeps its own.
+					if engine == "kql" && !kqlAuth[auth] {
+						return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{What: "--auth " + auth + " doesn't work with --engine kql",
+							Why:   []string{"KQL signs in with Microsoft Entra."},
+							Fixes: []ui.Fix{{Label: "Fix", Text: "use --auth azure-cli (after az login), service-principal or env"}}}}
+					}
+					if engine == "kql" && auth != "" && auth != "user" {
+						settings["auth"] = map[string]any{"method": auth}
+						cfg.Auth.Method = "user"
+					}
 					if len(cfg.Sources) == 0 && len(sources) == 0 {
 						cfg.Sources = []config.Source{{Auto: true}}
 					}
@@ -218,8 +230,8 @@ func (a *App) initCmd() *cobra.Command {
 	f.StringVar(&location, "workspace", "", "workspace, space, account or URL, depending on the agent")
 	f.StringSliceVar(&sources, "source", nil, "a source of truth: auto, model, examples, tables, metric_view (Databricks), semantic_view (Snowflake) or file=PATH (repeat it)")
 	f.StringVar(&endpoint, "endpoint", "", "Foundry: the project endpoint, https://<resource>.services.ai.azure.com/api/projects/<project>")
-	f.StringVar(&data, "data", "", "with --engine: where the data is. server/database for sqlserver, host/database for postgres, project.dataset for bigquery, or file paths for files")
-	f.StringVar(&engine, "engine", "", "for an agent you built: where right answers come from: powerbi, databricks, snowflake, dbt, sqlserver, postgres, bigquery, files or demo")
+	f.StringVar(&data, "data", "", "with --engine: where the data is. server/database for sqlserver, host/database for postgres, project.dataset for bigquery, https://<cluster>/<database> or loganalytics:<workspace ID> for kql, or file paths for files")
+	f.StringVar(&engine, "engine", "", "for an agent you built: where right answers come from: powerbi, databricks, snowflake, dbt, sqlserver, postgres, bigquery, kql, files or demo")
 	f.StringVar(&tenant, "tenant", "", "Microsoft sign-in: your directory (tenant) ID, for a personal Microsoft account or a tenant where you're a guest. Or set COUNTERMARK_TENANT when you run init. With countermark.yaml already there, --tenant alone sets it in the file")
 	f.StringVar(&auth, "auth", "user", "how to sign in: user, service-principal, keypair, token, oauth, env, azure-cli, databricks-cli or password. Each platform's docs page lists the ones it takes")
 	f.BoolVar(&yes, "yes", false, "ask nothing; use the flags")
@@ -232,7 +244,7 @@ func (a *App) initCmd() *cobra.Command {
 		flagDoc{Name: "workspace", When: "every agent but demo: a Fabric workspace, a Databricks URL, a Snowflake account, or your agent's URL or command", Example: "countermark init --agent genie:\"Sales Genie\" --workspace https://adb-1234567890123456.7.azuredatabricks.net"},
 		flagDoc{Name: "source", When: "you'd rather name the sources of truth than let init find them", Example: "countermark init --agent http --workspace http://localhost:8000/ask --source file=tests/questions.xlsx"},
 		flagDoc{Name: "endpoint", Platform: "Microsoft Foundry", When: "testing a Foundry agent: the project endpoint from the Foundry portal", Example: "countermark init --agent foundry:SalesAgent --endpoint https://<resource>.services.ai.azure.com/api/projects/<project> --engine powerbi"},
-		flagDoc{Name: "data", When: "with --engine sqlserver, postgres, bigquery or files, so init can connect and find measures", Example: "countermark init --agent http --workspace http://localhost:8000/ask --engine postgres --data sales.postgres.database.azure.com/shop"},
+		flagDoc{Name: "data", When: "with --engine sqlserver, postgres, bigquery, kql or files, so init can connect and find measures", Example: "countermark init --agent http --workspace http://localhost:8000/ask --engine postgres --data sales.postgres.database.azure.com/shop"},
 		flagDoc{Name: "engine", When: "an HTTP, MCP or Foundry agent: names the platform that works out the right answers", Example: "countermark init --agent http --workspace http://localhost:8000/ask --engine powerbi"},
 		flagDoc{Name: "tenant", Platform: "Microsoft sign-in", When: "a personal Microsoft account, or a guest in another company's directory", Example: "countermark init --tenant contoso.onmicrosoft.com"},
 		flagDoc{Name: "auth", When: "anything but your own browser sign-in: a service principal in CI, a Snowflake key pair, the Azure CLI", Example: "countermark init --agent cortex:SALES.PUBLIC.ORDERS_SV --workspace myorg-myaccount --auth keypair"},
@@ -702,6 +714,33 @@ func dataSettings(engine, data string) (map[string]any, error) {
 			return nil, fmt.Errorf("--data has no file paths")
 		}
 		return map[string]any{"tables": tables}, nil
+	case "kql":
+		return kqlData(data)
 	}
-	return nil, fmt.Errorf("--data works with --engine sqlserver, postgres, bigquery or files, not %s", engine)
+	return nil, fmt.Errorf("--data works with --engine sqlserver, postgres, bigquery, kql or files, not %s", engine)
+}
+
+// kqlAuth are the sign-ins --auth may name with --engine kql.
+var kqlAuth = map[string]bool{"user": true, "azure-cli": true, "service-principal": true, "env": true}
+
+// kqlData reads --data for --engine kql: a query URI with the database as
+// its path, https://<cluster>/<database>, or loganalytics:<workspace ID>.
+func kqlData(data string) (map[string]any, error) {
+	bad := fmt.Errorf("--data %q isn't https://<cluster>/<database> or loganalytics:<workspace ID>", data)
+	if k, ws, ok := strings.Cut(data, ":"); ok && strings.EqualFold(k, "loganalytics") {
+		ws = strings.TrimSpace(ws)
+		if ws == "" || strings.ContainsAny(ws, "/ ") {
+			return nil, bad
+		}
+		return map[string]any{"kind": "loganalytics", "workspace": ws}, nil
+	}
+	u, err := url.Parse(data)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
+		return nil, bad
+	}
+	db := strings.Trim(u.Path, "/")
+	if db == "" || strings.Contains(db, "/") {
+		return nil, bad
+	}
+	return map[string]any{"cluster": u.Scheme + "://" + u.Host, "database": db}, nil
 }

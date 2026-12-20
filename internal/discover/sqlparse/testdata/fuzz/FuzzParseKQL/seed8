@@ -1,0 +1,2 @@
+go test fuzz v1
+string("Orders | summarize sum(Amount) by Region | top 3 by sum_Amount")

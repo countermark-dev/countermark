@@ -111,7 +111,8 @@ func discoveryCases(t *testing.T) []*edgecases.Case {
 	}
 	var out []*edgecases.Case
 	for _, c := range all {
-		if c.Kind == "discovery" {
+		// KQL cases run in memory and on the Kusto emulator, not here.
+		if c.Kind == "discovery" && c.Dialect == "" {
 			out = append(out, c)
 		}
 	}

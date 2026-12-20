@@ -1,0 +1,57 @@
+# Edge case 55. Docs: https://countermark.sh/docs/edge-cases
+id: 55
+slug: kql-function-leaves-out-cancelled-and-returned
+title: A stored function that leaves out cancelled and returned orders
+description: A KQL database has a stored function that sums Amount on Sales with cancelled and returned orders left out, and people query it every day.
+trap: "The plain sum of Amount counts cancelled and returned orders, which the team's own function never does."
+must: "Read the function's KQL, make Status !in (\"Cancelled\", \"Returned\") part of the main definition, write it back in KQL, and keep the plain sum as an alternative."
+kind: discovery
+dialect: kql
+tables:
+- name: Sales
+  columns:
+  - name: OrderId
+    type: int
+  - name: OrderDate
+    type: date
+  - name: ShippedOn
+    type: date
+  - name: Region
+    type: text
+  - name: Channel
+    type: text
+  - name: Status
+    type: text
+  - name: Amount
+    type: decimal
+  - name: CustomerId
+    type: int
+  generate:
+    count: 300
+    values:
+      OrderId: seq
+      OrderDate: days 2024-01-01 2
+      ShippedOn: days 2024-01-04 2
+      Region: cycle North|South|East|West
+      Channel: mod 3 Online|Store
+      Status: cycle Paid|Paid|Paid|Cancelled|Returned
+      Amount: cycle 10|25.5|40|12.25
+      CustomerId: cycle 1|2|3|4|5|6
+  pk:
+  - OrderId
+routines:
+- name: NetSales
+  sql: Sales | where Status !in ('Cancelled', 'Returned') | summarize net_sales = sum(Amount) by bin(OrderDate, 1d)
+history:
+- sql: Sales | where Status !in ('Cancelled', 'Returned') | summarize net_sales = sum(Amount) by Region
+  runs: 40
+expect:
+  main:
+  - table: Sales
+    expr: sum(Amount)
+    filter: Status !in ("Cancelled", "Returned")
+    grade: B
+  alternatives:
+  - table: Sales
+    expr: sum(Amount)
+    filter: ''

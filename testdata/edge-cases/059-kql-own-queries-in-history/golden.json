@@ -1,0 +1,73 @@
+{
+  "proposals": [
+    {
+      "sentence": "Number of Sales: the number of rows in Sales, by Region, Channel or Status. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "number_of_Sales",
+      "table": "Sales",
+      "expr": "count()",
+      "date_column": "OrderDate",
+      "dimensions": [
+        {
+          "name": "Region",
+          "column": "Region",
+          "table": "Sales"
+        },
+        {
+          "name": "Channel",
+          "column": "Channel",
+          "table": "Sales"
+        },
+        {
+          "name": "Status",
+          "column": "Status",
+          "table": "Sales"
+        }
+      ],
+      "grade": "C",
+      "alternatives": [
+        {
+          "label": "by ShippedOn",
+          "expr": "count()",
+          "date_column": "ShippedOn"
+        }
+      ]
+    },
+    {
+      "sentence": "Amount: the sum of Amount on Sales, by Region, Channel or Status. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "Amount",
+      "table": "Sales",
+      "expr": "sum(Amount)",
+      "date_column": "OrderDate",
+      "dimensions": [
+        {
+          "name": "Region",
+          "column": "Region",
+          "table": "Sales"
+        },
+        {
+          "name": "Channel",
+          "column": "Channel",
+          "table": "Sales"
+        },
+        {
+          "name": "Status",
+          "column": "Status",
+          "table": "Sales"
+        }
+      ],
+      "grade": "C",
+      "alternatives": [
+        {
+          "label": "by ShippedOn",
+          "expr": "sum(Amount)",
+          "date_column": "ShippedOn"
+        }
+      ]
+    }
+  ],
+  "parsed": 0,
+  "skipped": 3,
+  "skipped_why": {
+    "a query Countermark sent": 3
+  }
+}

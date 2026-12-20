@@ -112,6 +112,19 @@
           },
           "required": ["project"]
         },
+        "kql": {
+          "type": "object",
+          "description": "KQL, in public preview: a Fabric Eventhouse or KQL database, Azure Data Explorer (kind kusto: cluster, database), or an Azure Monitor Log Analytics workspace (kind loganalytics: workspace). Signs in with Microsoft Entra. Each query passes Countermark's KQL guard and is sent with Kusto's read-only request properties.",
+          "properties": {
+            "kind": {"type": "string", "enum": ["kusto", "loganalytics"], "default": "kusto", "description": "kusto for a Fabric Eventhouse, a KQL database or Azure Data Explorer; loganalytics for a Log Analytics workspace."},
+            "cluster": {"type": "string", "description": "kusto: the query URI, like https://mycluster.westeurope.kusto.windows.net, or an Eventhouse's query URI from Fabric."},
+            "database": {"type": "string", "description": "kusto: the KQL database to read, like Sales."},
+            "workspace": {"type": "string", "description": "loganalytics: the workspace ID, a GUID from the workspace's Overview page in the Azure portal."},
+            "scope": {"type": "string", "description": "kusto: the token scope, when it isn't the default https://kusto.kusto.windows.net/.default. Rarely needed."},
+            "auth": {"type": "object", "description": "method azure-cli (after az login), service-principal or env: Microsoft Entra, as for Fabric. user, the default, signs in through the Azure CLI for KQL."},
+            "measures": {"$ref": "#/properties/engine/$defs/measures"}
+          }
+        },
         "files": {
           "type": "object",
           "description": "CSV, Parquet and Excel files, read with the DuckDB command line: tables, measures. DuckDB may read only the folders of the files listed.",

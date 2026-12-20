@@ -1,0 +1,2 @@
+go test fuzz v1
+string("Orders | where isnotempty(CustomerId) and not(Status == 'Cancelled') | summarize avg(Amount), min(Amount), max(Amount)")

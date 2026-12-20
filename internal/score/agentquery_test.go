@@ -61,6 +61,12 @@ func TestCheckAgentQuery(t *testing.T) {
 		{"DAX isn't run", &fakeEngine{dialect: "tsql"}, failed("EVALUATE ROW(\"x\", [Revenue])", "dax"), CauseMissedFilter, "", false, false},
 		{"another platform's SQL isn't run", &fakeEngine{dialect: "postgres"}, failed(sum, "snowflake-sql"), CauseMissedFilter, "", false, false},
 		{"an engine Countermark doesn't read directly", &fakeEngine{dialect: "dax"}, failed(sum, ""), CauseMissedFilter, "", false, false},
+		{"a KQL query on a KQL source", &fakeEngine{dialect: "kql", rows: [][]model.Value{{cell(100)}}}, failed("Orders | summarize sum(Amount)", "KQL"), CauseMisreported, "mistake is in the reply", true, true},
+		{"a KQL control command is never run", &fakeEngine{dialect: "kql"}, failed(".drop table Orders", "kusto"), CauseMissedFilter, "didn't run", false, false},
+		{"a KQL plugin that reaches out is never run", &fakeEngine{dialect: "kql"}, failed("evaluate http_request('https://example.com')", "kql"), CauseMissedFilter, "didn't run", false, false},
+		{"SQL isn't run on a KQL source", &fakeEngine{dialect: "kql"}, failed(sum, "sql"), CauseMissedFilter, "", false, false},
+		{"an unnamed language isn't run on a KQL source", &fakeEngine{dialect: "kql"}, failed(sum, ""), CauseMissedFilter, "", false, false},
+		{"KQL isn't run on a SQL source", &fakeEngine{dialect: "postgres"}, failed("Orders | summarize sum(Amount)", "kql"), CauseMissedFilter, "", false, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

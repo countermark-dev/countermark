@@ -1,0 +1,54 @@
+# Edge case 59. Docs: https://countermark.sh/docs/edge-cases
+id: 59
+slug: kql-own-queries-in-history
+title: "Countermark's own KQL queries in history"
+description: After a few runs, .show queries lists the KQL Countermark sent to work out right answers, many times over.
+trap: Counting them as evidence would make Countermark agree with itself.
+must: Leave out every query Countermark sent, which name their answer v, or k and v, or start their names with countermark_.
+kind: discovery
+dialect: kql
+tables:
+- name: Sales
+  columns:
+  - name: OrderId
+    type: int
+  - name: OrderDate
+    type: date
+  - name: ShippedOn
+    type: date
+  - name: Region
+    type: text
+  - name: Channel
+    type: text
+  - name: Status
+    type: text
+  - name: Amount
+    type: decimal
+  - name: CustomerId
+    type: int
+  generate:
+    count: 300
+    values:
+      OrderId: seq
+      OrderDate: days 2024-01-01 2
+      ShippedOn: days 2024-01-04 2
+      Region: cycle North|South|East|West
+      Channel: mod 3 Online|Store
+      Status: cycle Paid|Paid|Paid|Cancelled|Returned
+      Amount: cycle 10|25.5|40|12.25
+      CustomerId: cycle 1|2|3|4|5|6
+  pk:
+  - OrderId
+history:
+- sql: Sales | where Status == 'Paid' | summarize v = sum(Amount)
+  runs: 900
+- sql: Sales | where Status == 'Paid' | summarize v = sum(Amount) by k = tostring(Region) | sort by v desc nulls last, k asc | take 3
+  runs: 300
+- sql: Sales | summarize countermark_n = count(), countermark_c0 = countif(isnotempty(Region))
+  runs: 4
+expect:
+  not_main:
+  - table: Sales
+    expr: sum(Amount)
+    filter: Status == "Paid"
+  skipped: 3

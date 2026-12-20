@@ -1,0 +1,2 @@
+go test fuzz v1
+string("Orders | summarize v = sum(Amount) by k = Region | sort by v desc nulls last, k asc | take 3")

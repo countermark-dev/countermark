@@ -96,16 +96,16 @@ func runDiscovery(t *testing.T, c *Case) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	Check(t, c, res)
-
 	// Every main definition and alternative gives a number on the fixture,
-	// worked out directly.
+	// worked out directly, before a KQL case's proposals are written in KQL.
 	for _, p := range res.Proposals {
 		tab := db.Tables[strings.ToLower(p.Table)]
 		if _, _, err := tab.Aggregate(p.Expr, p.Filter); err != nil {
 			t.Errorf("%s: %s where %s: %v", p.Name, p.Expr, p.Filter, err)
 		}
 	}
+	c.Finish(res)
+	Check(t, c, res)
 
 	got, err := json.MarshalIndent(Golden(res), "", "  ")
 	if err != nil {

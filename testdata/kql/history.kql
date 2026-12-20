@@ -1,0 +1,63 @@
+// Countermark KQL live test: 50 to 100 queries that stand in for the ones
+// people ran. One query per line. run-history.sh sends each one, so
+// .show queries lists them. Every one only reads.
+Sales | where Status !in ("Cancelled", "Returned") and InvoiceDate >= datetime(2010-01-01) and InvoiceDate < datetime(2010-02-01) | summarize net_sales = sum(Amount)
+Sales | where Status !in ("Cancelled", "Returned") and InvoiceDate >= datetime(2010-04-01) and InvoiceDate < datetime(2010-07-01) | summarize net_sales = sum(Amount)
+Sales | where Status !in ("Cancelled", "Returned") and InvoiceDate >= datetime(2010-10-01) and InvoiceDate < datetime(2011-01-01) | summarize net_sales = sum(Amount)
+Sales | where Status !in ("Cancelled", "Returned") and InvoiceDate >= datetime(2011-01-01) and InvoiceDate < datetime(2011-04-01) | summarize net_sales = sum(Amount)
+Sales | where Status !in ("Cancelled", "Returned") and InvoiceDate >= datetime(2011-07-01) and InvoiceDate < datetime(2011-10-01) | summarize net_sales = sum(Amount)
+Sales | where Status !in ("Cancelled", "Returned") and InvoiceDate >= datetime(2010-01-01) and InvoiceDate < datetime(2011-01-01) | summarize net_sales = sum(Amount)
+Sales | where Status !in ("Cancelled", "Returned") and Country == "United Kingdom" | summarize net_sales = sum(Amount) by bin(InvoiceDate, 30d)
+Sales | where Status !in ("Cancelled", "Returned") and Country == "Germany" | summarize net_sales = sum(Amount) by bin(InvoiceDate, 30d)
+Sales | where Status !in ("Cancelled", "Returned") and Country == "France" | summarize net_sales = sum(Amount) by bin(InvoiceDate, 30d)
+Sales | where Status !in ("Cancelled", "Returned") and Country == "EIRE" | summarize net_sales = sum(Amount) by bin(InvoiceDate, 30d)
+Sales | where Status !in ("Cancelled", "Returned") and Country == "Netherlands" | summarize net_sales = sum(Amount) by bin(InvoiceDate, 30d)
+Sales | where Status !in ("Cancelled", "Returned") and Country == "Spain" | summarize net_sales = sum(Amount) by bin(InvoiceDate, 30d)
+Sales | where Status !in ("Cancelled", "Returned") and InvoiceDate >= datetime(2010-01-01) and InvoiceDate < datetime(2010-02-01) | summarize net_sales = sum(Amount) by Country | top 5 by net_sales desc
+Sales | where Status !in ("Cancelled", "Returned") and InvoiceDate >= datetime(2010-04-01) and InvoiceDate < datetime(2010-07-01) | summarize net_sales = sum(Amount) by Country | top 5 by net_sales desc
+Sales | where Status !in ("Cancelled", "Returned") and InvoiceDate >= datetime(2010-10-01) and InvoiceDate < datetime(2011-01-01) | summarize net_sales = sum(Amount) by Country | top 5 by net_sales desc
+Sales | where Status !in ("Cancelled", "Returned") and InvoiceDate >= datetime(2011-01-01) and InvoiceDate < datetime(2011-04-01) | summarize net_sales = sum(Amount) by Country | top 5 by net_sales desc
+Sales | where Status !in ("Cancelled", "Returned") and InvoiceDate >= datetime(2011-07-01) and InvoiceDate < datetime(2011-10-01) | summarize net_sales = sum(Amount) by Country | top 5 by net_sales desc
+Sales | where Status !in ("Cancelled", "Returned") and InvoiceDate >= datetime(2010-01-01) and InvoiceDate < datetime(2011-01-01) | summarize net_sales = sum(Amount) by Country | top 5 by net_sales desc
+Sales | where Status !in ("Cancelled", "Returned") and InvoiceDate > ago(7d) | summarize net_sales = sum(Amount)
+Sales | where Status !in ("Cancelled", "Returned") and InvoiceDate > ago(30d) | summarize net_sales = sum(Amount)
+Sales | where Status !in ("Cancelled", "Returned") and InvoiceDate > ago(90d) | summarize net_sales = sum(Amount)
+Sales | where Status !in ("Cancelled", "Returned") and InvoiceDate >= datetime(2010-01-01) and InvoiceDate < datetime(2010-02-01) | lookup kind=leftouter (Customers | where IsCurrent == true) on $left.CustomerId == $right.CustomerId | summarize net_sales = sum(Amount) by Segment
+Sales | where Status !in ("Cancelled", "Returned") and InvoiceDate >= datetime(2010-04-01) and InvoiceDate < datetime(2010-07-01) | lookup kind=leftouter (Customers | where IsCurrent == true) on $left.CustomerId == $right.CustomerId | summarize net_sales = sum(Amount) by Segment
+Sales | where Status !in ("Cancelled", "Returned") and InvoiceDate >= datetime(2010-10-01) and InvoiceDate < datetime(2011-01-01) | lookup kind=leftouter (Customers | where IsCurrent == true) on $left.CustomerId == $right.CustomerId | summarize net_sales = sum(Amount) by Segment
+Sales | where Status !in ("Cancelled", "Returned") and InvoiceDate >= datetime(2011-01-01) and InvoiceDate < datetime(2011-04-01) | lookup kind=leftouter (Customers | where IsCurrent == true) on $left.CustomerId == $right.CustomerId | summarize net_sales = sum(Amount) by Segment
+NetSales() | summarize net_sales = sum(net_sales) by bin(InvoiceDate, 30d)
+NetSalesBySegment()
+Sales | where Status == "Completed" and InvoiceDate >= datetime(2010-01-01) and InvoiceDate < datetime(2010-02-01) | summarize invoices = dcount(Invoice)
+Sales | where Status == "Completed" and InvoiceDate >= datetime(2010-04-01) and InvoiceDate < datetime(2010-07-01) | summarize invoices = dcount(Invoice)
+Sales | where Status == "Completed" and InvoiceDate >= datetime(2010-10-01) and InvoiceDate < datetime(2011-01-01) | summarize invoices = dcount(Invoice)
+Sales | where Status == "Completed" and InvoiceDate >= datetime(2011-01-01) and InvoiceDate < datetime(2011-04-01) | summarize invoices = dcount(Invoice)
+Sales | where Status == "Completed" and InvoiceDate >= datetime(2011-07-01) and InvoiceDate < datetime(2011-10-01) | summarize invoices = dcount(Invoice)
+Sales | where Status == "Completed" and InvoiceDate >= datetime(2010-01-01) and InvoiceDate < datetime(2011-01-01) | summarize invoices = dcount(Invoice)
+Sales | where Status == "Completed" and Country == "United Kingdom" | summarize customers = dcount(CustomerId) by bin(InvoiceDate, 30d)
+Sales | where Status == "Completed" and Country == "Germany" | summarize customers = dcount(CustomerId) by bin(InvoiceDate, 30d)
+Sales | where Status == "Completed" and Country == "France" | summarize customers = dcount(CustomerId) by bin(InvoiceDate, 30d)
+Sales | where Status == "Completed" and Country == "EIRE" | summarize customers = dcount(CustomerId) by bin(InvoiceDate, 30d)
+Sales | where InvoiceDate >= datetime(2010-01-01) and InvoiceDate < datetime(2010-02-01) | summarize cancelled_lines = countif(Status == "Cancelled"), returned_lines = countif(Status == "Returned")
+Sales | where InvoiceDate >= datetime(2010-04-01) and InvoiceDate < datetime(2010-07-01) | summarize cancelled_lines = countif(Status == "Cancelled"), returned_lines = countif(Status == "Returned")
+Sales | where InvoiceDate >= datetime(2010-10-01) and InvoiceDate < datetime(2011-01-01) | summarize cancelled_lines = countif(Status == "Cancelled"), returned_lines = countif(Status == "Returned")
+Sales | where InvoiceDate >= datetime(2011-01-01) and InvoiceDate < datetime(2011-04-01) | summarize cancelled_lines = countif(Status == "Cancelled"), returned_lines = countif(Status == "Returned")
+Sales | where Country == "United Kingdom" | summarize units = sumif(Quantity, Status == "Completed") by bin(InvoiceDate, 7d)
+Sales | where Country == "Germany" | summarize units = sumif(Quantity, Status == "Completed") by bin(InvoiceDate, 7d)
+Sales | where Country == "France" | summarize units = sumif(Quantity, Status == "Completed") by bin(InvoiceDate, 7d)
+Sales | where InvoiceDate >= datetime(2010-01-01) and InvoiceDate < datetime(2010-02-01) | summarize gross_sales = sum(Amount)
+Sales | where InvoiceDate >= datetime(2010-04-01) and InvoiceDate < datetime(2010-07-01) | summarize gross_sales = sum(Amount)
+Sales | where InvoiceDate >= datetime(2010-10-01) and InvoiceDate < datetime(2011-01-01) | summarize gross_sales = sum(Amount)
+Sales | where InvoiceDate >= datetime(2011-01-01) and InvoiceDate < datetime(2011-04-01) | summarize gross_sales = sum(Amount)
+Sales | where InvoiceDate >= datetime(2011-07-01) and InvoiceDate < datetime(2011-10-01) | summarize gross_sales = sum(Amount)
+Sales | where Country == "United Kingdom" | summarize gross_sales = sum(Amount) by bin(InvoiceDate, 30d)
+Sales | where Country == "Germany" | summarize gross_sales = sum(Amount) by bin(InvoiceDate, 30d)
+Sales | where Country == "France" | summarize gross_sales = sum(Amount) by bin(InvoiceDate, 30d)
+Sales | where Description has "LANTERN" | summarize sum(Amount)
+Sales | where Country =~ "germany" | summarize sum(Amount)
+Sales | take 1000 | summarize sum(Amount)
+Sales | extend Net = Amount * 0.8 | summarize sum(Net) by Country
+Sales | join (Customers) on CustomerId | summarize sum(Amount) by Segment
+Sales | summarize arg_max(InvoiceDate, *) by CustomerId | count
+Sales | where StockCode startswith "POST" | summarize sum(Amount)
+Sales | summarize percentile(Amount, 50) by Country

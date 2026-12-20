@@ -1,0 +1,2 @@
+go test fuzz v1
+string("Orders | join kind=leftouter (Stores | where Open == true) on $left.StoreId == $right.Id | summarize count() by City")

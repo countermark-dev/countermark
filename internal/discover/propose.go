@@ -222,15 +222,19 @@ func (d *discoverer) skip(why string) {
 func (d *discoverer) mine() {
 	for _, def := range d.cat.Defs {
 		var stmts []string
-		switch def.Kind {
-		case "view":
+		switch {
+		case def.Lang == "kql":
+			// A KQL function or materialized view is one query, with no
+			// CREATE around it.
+			stmts = []string{def.SQL}
+		case def.Kind == "view":
 			body, ok := sqlparse.ViewBody(def.SQL)
 			if !ok {
 				d.skip("a view definition Countermark can't read")
 				continue
 			}
 			stmts = []string{body}
-		case "routine":
+		case def.Kind == "routine":
 			sel, skipped := sqlparse.Statements(def.SQL)
 			for i := 0; i < skipped; i++ {
 				d.skip("a statement in a routine that isn't a SELECT")
@@ -241,9 +245,13 @@ func (d *discoverer) mine() {
 		}
 		ev := Evidence{Kind: def.Kind, Name: def.Name, Runs: def.Runs}
 		for _, s := range stmts {
-			sel, err := sqlparse.Parse(s)
+			parse, outside := sqlparse.Parse, "SQL outside what Countermark reads with certainty"
+			if def.Lang == "kql" {
+				parse, outside = sqlparse.ParseKQL, "KQL outside what Countermark reads with certainty"
+			}
+			sel, err := parse(s)
 			if err != nil {
-				d.skip("SQL outside what Countermark reads with certainty")
+				d.skip(outside)
 				continue
 			}
 			if def.Kind == "history" && ownQuery(sel) {
@@ -450,6 +458,29 @@ func unwrapAgg(e sqlparse.Expr) (sqlparse.Agg, sqlparse.Expr, bool) {
 	}
 }
 
+// snake writes a name in snake case, so CustomerEmail, Customer Email and
+// customer_email read the same to the name rules: KQL and SQL Server names
+// are often written in Pascal case or with spaces.
+func snake(name string) string {
+	r := []rune(name)
+	var b strings.Builder
+	for i, c := range r {
+		switch {
+		case c == ' ' || c == '-' || c == '.':
+			b.WriteByte('_')
+			continue
+		case unicode.IsUpper(c) && i > 0:
+			prev := r[i-1]
+			next := i+1 < len(r) && unicode.IsLower(r[i+1])
+			if unicode.IsLower(prev) || unicode.IsDigit(prev) || (unicode.IsUpper(prev) && next) {
+				b.WriteByte('_')
+			}
+		}
+		b.WriteRune(unicode.ToLower(c))
+	}
+	return b.String()
+}
+
 func isZeroOrNull(e sqlparse.Expr) bool {
 	l, ok := e.(sqlparse.Lit)
 	return ok && (l.Kind == "null" || (l.Kind == "number" && (l.Text == "0" || l.Text == "0.0")))
@@ -506,7 +537,7 @@ func dateRange(c sqlparse.Expr, t *Table) (string, bool) {
 // column of t and a column of a table already joined, and those columns of
 // t are unique.
 func (d *discoverer) manyToOne(refs map[string]*Table, t *Table, ref string, on sqlparse.Expr) (bool, error) {
-	var tcols []string
+	var tcols, filters []string
 	for _, c := range sqlparse.Conjuncts(on) {
 		b, ok := c.(sqlparse.Bin)
 		if !ok || b.Op != "=" {
@@ -514,6 +545,12 @@ func (d *discoverer) manyToOne(refs map[string]*Table, t *Table, ref string, on 
 		}
 		l, lok := b.L.(sqlparse.Col)
 		r, rok := b.R.(sqlparse.Col)
+		// A condition on the joined table, like is_current = TRUE, keeps
+		// only some of its rows; the key must be unique among those.
+		if lit, ok := b.R.(sqlparse.Lit); lok && ok && strings.EqualFold(l.Qual, ref) && lit.Kind != "param" && lit.Kind != "null" {
+			filters = append(filters, d.opt.Quote(l.Name)+" = "+sqlparse.Render(lit, d.opt.Quote))
+			continue
+		}
 		if !lok || !rok {
 			return false, nil
 		}
@@ -529,7 +566,7 @@ func (d *discoverer) manyToOne(refs map[string]*Table, t *Table, ref string, on 
 	if len(tcols) == 0 {
 		return false, nil
 	}
-	return d.isUnique(t, tcols, "")
+	return d.isUnique(t, tcols, strings.Join(filters, " AND "))
 }
 
 func (d *discoverer) isUnique(t *Table, cols []string, filter string) (bool, error) {
@@ -943,7 +980,7 @@ func (d *discoverer) proposal(t *Table, base usage, uses []usage, mainDate strin
 	// A soft-delete column no view or query mentions: work out both.
 	if len(main.filters) == 0 {
 		for _, c := range t.Columns {
-			if softDelete.MatchString(c.Name) {
+			if softDelete.MatchString(snake(c.Name)) {
 				f := q(c.Name) + " IS NULL"
 				plain := "leaving out deleted " + t.Short()
 				if c.Kind == KindBool || strings.HasPrefix(strings.ToLower(c.Name), "is_") {
@@ -1027,7 +1064,7 @@ func (d *discoverer) dimensions(t *Table) ([]Dim, []Join, error) {
 		if c.Kind != KindText && c.Kind != KindBool {
 			return false, nil
 		}
-		if isKey(tab, c.Name) || softDelete.MatchString(c.Name) || flagName.MatchString(c.Name) || privateName.MatchString(c.Name) {
+		if n := snake(c.Name); isKey(tab, c.Name) || softDelete.MatchString(n) || flagName.MatchString(n) || privateName.MatchString(n) {
 			return false, nil
 		}
 		n, err := d.p.Distinct(d.ctx, tab, c.Name, d.opt.DistinctCap)
@@ -1106,7 +1143,7 @@ func (d *discoverer) dimensions(t *Table) ([]Dim, []Join, error) {
 		if !unique {
 			// A slowly changing dimension: one row per key where it's current.
 			for _, c := range target.Columns {
-				if flagName.MatchString(c.Name) {
+				if flagName.MatchString(snake(c.Name)) {
 					f := d.opt.Quote(c.Name) + " = " + boolTrue(c)
 					u, err := d.isUnique(target, fk.RefCols, f)
 					if err != nil {

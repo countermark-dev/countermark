@@ -1,0 +1,2 @@
+go test fuzz v1
+string("Orders | where OrderDate between (datetime(2025-01-01) .. datetime(2025-03-31)) | count")

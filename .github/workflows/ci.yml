@@ -183,6 +183,34 @@ jobs:
         if: failure()
         run: docker logs bigquery 2>&1 | tail -60
 
+  kql:
+    name: integration (KQL emulator)
+    runs-on: ubuntu-latest
+    services:
+      kusto:
+        image: mcr.microsoft.com/azuredataexplorer/kustainer-linux:latest
+        env:
+          ACCEPT_EULA: "Y"
+        ports: ["8080:8080"]
+        options: --memory 4g
+    env:
+      COUNTERMARK_TEST_KUSTO: http://127.0.0.1:8080
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      # The emulator has no sign-in and no TLS, and runs only in CI. The
+      # tests load it with control commands sent straight to it; Countermark
+      # itself sends only queries and its own .show commands.
+      # -p 1: both packages load the same emulator database.
+      - name: KQL integration tests
+        run: go test -p 1 -count=1 -v -run 'KQLIntegration' ./internal/platform/ ./internal/cli/
+
   lint:
     name: lint
     runs-on: ubuntu-latest

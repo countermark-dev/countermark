@@ -38,6 +38,9 @@ type token struct {
 	kind tokKind
 	text string // for tIdent, as written; for tQuoted and tString, unquoted
 	up   string // tIdent upper-cased
+	// pos and end are where the token starts and ends in the text. Only
+	// the KQL lexer sets them.
+	pos, end int
 }
 
 const maxTokens = 20000
