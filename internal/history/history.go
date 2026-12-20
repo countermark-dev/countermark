@@ -107,8 +107,6 @@ type Def struct {
 	Filters []string
 }
 
-// Why a statement or a pick is left out. Each is counted and shown; none
-// is ever guessed past.
 // PostgresNote says what history can't give on Postgres. pg_stat_statements
 // keeps each query normalised, with its values replaced by $1, $2.
 const PostgresNote = "On Postgres, pg_stat_statements keeps queries without their values, so history gives groupings, like the top regions by revenue, but no filter values. A date in a query isn't kept either, so those questions use the latest full year."
@@ -122,6 +120,8 @@ func NoteFor(engine string) string {
 	return ""
 }
 
+// Why a statement or a pick is left out. Each is counted and shown; none
+// is ever guessed past.
 const (
 	ReasonOwn         = "a query Countermark sent"
 	ReasonUnreadable  = "SQL outside what Countermark reads with certainty"
