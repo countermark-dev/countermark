@@ -16,8 +16,9 @@ Semantic versioning. Before 1.0:
 2. **Changelog.** Move everything under **Unreleased** in `CHANGELOG.md` into a new version heading with today's date. Thank contributors by GitHub handle.
 3. **Citation.** Set the new version and date in `CITATION.cff`, `codemeta.json` and the README's citation block: `go run ./tools/citation -version 0.3.0 -date 2027-01-05`. CI fails if they don't match the newest changelog heading, and the release workflow stops if the tag doesn't match `CITATION.cff`.
 4. **Docs.** Any new flag or config key is on the docs site.
-5. **Usage data.** If `internal/telemetry/telemetry.go` changed, the Usage data page matches it.
-6. **Tag and push.**
+5. **Roadmap.** `ROADMAP.md` matches [countermark.sh/roadmap](https://countermark.sh/roadmap): what this release ships moves to **Now**, what's being built moves to **Next**, and nothing has a date.
+6. **Usage data.** If `internal/telemetry/telemetry.go` changed, the Usage data page matches it.
+7. **Tag and push.**
 
    ```bash
    git switch main && git pull
@@ -25,15 +26,15 @@ Semantic versioning. Before 1.0:
    git push origin v0.2.0
    ```
 
-7. **Watch the release workflow.** It builds, signs and publishes:
+8. **Watch the release workflow.** It builds, signs and publishes:
    - a GitHub Release with binaries, `checksums.txt`, SBOMs and Sigstore bundles
    - a build provenance attestation for every file in `checksums.txt`, which anyone can check with `gh attestation verify <file> --repo countermark-dev/countermark`
    - the Homebrew cask in `countermark-dev/homebrew-tap`
    - the Scoop manifest in `countermark-dev/scoop-bucket`
    - `.deb` and `.rpm` packages
    - the Docker image `ghcr.io/countermark-dev/countermark:<version>` and `:latest`
-8. **Check the installs.** The install-test workflow installs from every channel on fresh Windows, macOS and Linux runners and runs `countermark demo`. Look at it.
-9. **Announce.** The changelog on countermark.sh and GitHub Discussions.
+9. **Check the installs.** The install-test workflow installs from every channel on fresh Windows, macOS and Linux runners and runs `countermark demo`. Look at it.
+10. **Announce.** The changelog on countermark.sh and GitHub Discussions.
 
 ## If something goes wrong
 

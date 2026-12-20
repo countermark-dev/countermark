@@ -1,38 +1,46 @@
 # Roadmap
 
-What we're working on and what's next. Want something moved up? Vote on its issue with a thumbs up, or say why in a comment. The most-wanted platforms go first.
+What Countermark does now, what's being built next and what comes later. The same roadmap is at [countermark.sh/roadmap](https://countermark.sh/roadmap). Want something moved up? Vote on its issue with a thumbs up, or say why in a comment. The most wanted go first.
 
-Dates are targets, not promises.
+No dates: each part ships when it's tested.
 
-## Now: v0.1 (January 2027)
+## Now: in version 0.3.x
 
-- Fabric data agents, Databricks Genie, Snowflake Cortex Analyst and Cortex Agents, Microsoft Foundry agents, and any HTTP or MCP agent
-- Sources of truth: Power BI and Fabric semantic models, Databricks metric views, Snowflake semantic views, example and verified queries, CSV, Excel, YAML and JSON question files, tables
-- Commands: `demo`, `init`, `doctor`, `gen`, `run`, `report`, `diff`, `telemetry`, `self-update`, `version`
-- HTML, Markdown, JSON and JUnit reports, a README badge, and a GitHub Action with pull request comments
-- Install with the script, Homebrew, Scoop, Docker or GitHub Releases
+Each platform's release stage is defined on [Release stages](https://countermark.sh/docs/release-stages).
 
-## Next: v0.2 (February 2027)
+- Agents, generally available: Microsoft Fabric and Power BI data agents, Databricks Genie, Microsoft Foundry agents, and any HTTP or MCP agent
+- Agents in public preview: Snowflake Cortex Analyst and Snowflake Cortex Agents
+- Data and sources, generally available: dbt, SQL Server and Azure SQL, Postgres, and CSV, Parquet and Excel files
+- Data in public preview: BigQuery
+- Semantic models, example queries, test files and tables as sources of truth
+- Each question asked several times with `--repeat`, with a flip rate and a gate on it
+- HTML, Markdown, JSON and JUnit reports, a README badge and a GitHub Action
+- `countermark ci init`, which writes the CI workflow, and `doctor --ci`, which checks it can run with nobody there
+- Commands: `demo`, `init`, `discover`, `doctor`, `gen`, `run`, `report`, `diff`, `verify`, `ci init`, `auth signout`, `telemetry`, `self-update`, `version`
+- Install with the script, Homebrew, Scoop, Docker, `.deb` and `.rpm` packages or GitHub Releases, with signed checksums and an SBOM for each archive
 
-- dbt MetricFlow as a source of truth
-- CSV, Parquet and Excel data through a built-in DuckDB
-- Postgres, SQL Server, BigQuery and KQL
+### New in 0.3.0, in public preview
 
-## Later: v0.3 (March 2027)
+- Discovery: measures found in your database from the views, routines and queries your team already wrote, on SQL Server and Azure SQL, Postgres, BigQuery and files
+- `countermark verify`, which checks a report against the config, tests and data it was made from
 
-- Power BI report visuals and Databricks dashboards as sources
+## Next
+
+- KQL
+
+## Later
+
+- Power BI report visuals and Databricks dashboards as sources of truth
 - Questions taken from query history
 - Phrasing checks: does the answer change when the question is reworded?
-
-## After that
-
-- A hosted version for teams: score history, alerts, team admin. The CLI never loses features to it. See [GOVERNANCE.md](GOVERNANCE.md).
+- Retail calendars in discovery: 4-4-5 periods and 53-week years
+- Maybe a hosted version for teams, with score history, alerts and team admin. The CLI never loses features to it. See [GOVERNANCE.md](GOVERNANCE.md).
 
 ## Not planned
 
 | Not planned | Why |
 | --- | --- |
 | An LLM judge for scoring | Countermark compares numbers from your own platform. An LLM guessing whether an answer looks right is the problem we're solving. |
-| A query gate in front of the agent | Countermark tests agents from the outside, the way a user asks. |
+| A query gate in front of the agent | Countermark never sits in front of the agent's queries. The planned Guard checks answers after the agent replies, inside your own runner. |
 | Our own data agent | We test agents. We don't sell one. |
 | Storing your data | Everything runs on your machine or in your CI. |
