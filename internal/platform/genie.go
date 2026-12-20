@@ -17,6 +17,7 @@ import (
 	"github.com/countermark-dev/countermark/internal/config"
 	"github.com/countermark-dev/countermark/internal/databricks"
 	"github.com/countermark-dev/countermark/internal/entra"
+	"github.com/countermark-dev/countermark/internal/gen"
 	"github.com/countermark-dev/countermark/internal/httplog"
 	"github.com/countermark-dev/countermark/internal/model"
 	"github.com/countermark-dev/countermark/internal/sources/file"
@@ -64,10 +65,16 @@ func genieSettings(cfg *config.Config) (databricks.Settings, []model.TruthSource
 			if v, ok := src.Settings["max"]; ok {
 				s.TableMax, _ = strconv.Atoi(fmt.Sprint(v))
 			}
+		case src.Kind == "dashboard":
+			ref, err := dashboardRef(src)
+			if err != nil {
+				return s, nil, err
+			}
+			s.Dashboards = append(s.Dashboards, ref)
 		case src.Kind == "model":
 			return s, nil, &config.Error{What: "a Genie space reads metric views, not models", Fix: "use metric_view: catalog.schema.view"}
 		default:
-			return s, nil, &config.Error{What: fmt.Sprintf("a Genie space can't use a %s source", src.Kind), Fix: "use auto, metric_view:, tables: or file:"}
+			return s, nil, &config.Error{What: fmt.Sprintf("a Genie space can't use a %s source", src.Kind), Fix: "use auto, metric_view:, tables:, dashboard: or file:"}
 		}
 	}
 	if cfg.Agent.DataOnly {
@@ -84,6 +91,63 @@ func genieSettings(cfg *config.Config) (databricks.Settings, []model.TruthSource
 		return s, nil, &config.Error{What: "agent.name is missing", Fix: "set it to the Genie space's title or ID"}
 	}
 	return s, files, nil
+}
+
+// dashboardRef reads a dashboard source: its ID, or its address, and the
+// pages and widgets to read.
+func dashboardRef(src config.Source) (databricks.DashboardRef, error) {
+	v, _ := src.Value.(string)
+	if v == "" {
+		return databricks.DashboardRef{}, &config.Error{What: "a dashboard source needs the dashboard's ID",
+			Fix: "write it like dashboard: 01ef0123456789abcdef0123456789ab (the part after /dashboardsv3/ in its address)"}
+	}
+	id, err := databricks.DashboardID(v)
+	if err != nil {
+		return databricks.DashboardRef{}, &config.Error{What: err.Error(), Fix: "copy the ID from the dashboard's address, after /dashboardsv3/"}
+	}
+	ref := databricks.DashboardRef{ID: id}
+	for k, dst := range map[string]*[]string{"pages": &ref.Pages, "widgets": &ref.Widgets} {
+		raw, ok := src.Settings[k]
+		if !ok {
+			continue
+		}
+		list, ok := stringList(raw)
+		if !ok {
+			return ref, &config.Error{What: fmt.Sprintf("%s for dashboard %s isn't a list of names", k, id),
+				Fix: fmt.Sprintf("write it like %s: [Overview, Regions]", k)}
+		}
+		*dst = list
+	}
+	for k := range src.Settings {
+		if k != "pages" && k != "widgets" {
+			return ref, &config.Error{What: fmt.Sprintf("a dashboard source has no setting %s", k), Fix: "use pages: or widgets:"}
+		}
+	}
+	return ref, nil
+}
+
+// stringList reads a list of names, or one name, or names split by commas.
+func stringList(v any) ([]string, bool) {
+	var out []string
+	switch t := v.(type) {
+	case string:
+		for _, p := range strings.Split(t, ",") {
+			if p = strings.TrimSpace(p); p != "" {
+				out = append(out, p)
+			}
+		}
+	case []any:
+		for _, x := range t {
+			s, ok := x.(string)
+			if !ok || strings.TrimSpace(s) == "" {
+				return nil, false
+			}
+			out = append(out, strings.TrimSpace(s))
+		}
+	default:
+		return nil, false
+	}
+	return out, len(out) > 0
 }
 
 func genieHost(cfg *config.Config) string {
@@ -275,6 +339,9 @@ func genieDoctor(ctx context.Context, s *databricks.Session, method string, toke
 		}
 		return out
 	}
+	for _, d := range s.Dashboards() {
+		add(dashboardCheck(ctx, d))
+	}
 	for _, v := range s.Views() {
 		name := "Metric view " + v.Name
 		cat, err := s.ReadView(ctx, v.Name)
@@ -290,6 +357,38 @@ func genieDoctor(ctx context.Context, s *databricks.Session, method string, toke
 		}
 	}
 	return out
+}
+
+// DashboardPermissionFix is what to do when a dashboard can't be read.
+const DashboardPermissionFix = "Ask the dashboard's owner to share it with you: Can View (CAN_READ in the API) is enough. " +
+	"Its datasets' SQL runs as you, so you also need SELECT on the tables they read."
+
+// dashboardCheck reads a dashboard and says how many widgets become
+// questions and how many are skipped, and why.
+func dashboardCheck(ctx context.Context, d *databricks.DashSource) Check {
+	dash, plan, err := d.Read(ctx)
+	if err != nil {
+		c := genieAPICheck("Dashboard "+d.Ref().ID, err, DashboardPermissionFix)
+		if databricks.NotFound(err) {
+			c.Fix = "Check the dashboard ID in sources: it's the part after /dashboardsv3/ in the dashboard's address. " + DashboardPermissionFix
+		}
+		if c.Fix == "" {
+			c.Fix = DashboardPermissionFix
+		}
+		return c
+	}
+	name := "Dashboard " + dash.DisplayName
+	n := len(plan.Questions)
+	detail := fmt.Sprintf("%s read, %s", plural(plan.Widgets, "widget"), plural(n, "question"))
+	if sum := gen.SkipSummary(plan.Skipped(d.Name())); sum != "" {
+		detail += "; " + sum
+	}
+	if n == 0 {
+		return Check{Name: name, Warn: true, Detail: detail,
+			Why: "No widget gives a number Countermark can work out again, so this dashboard adds no tests.",
+			Fix: "See which widgets are read and why some are skipped: https://countermark.sh/docs/databricks-dashboards"}
+	}
+	return Check{Name: name, OK: true, Detail: detail}
 }
 
 // GenieCostNote is what doctor and run say about Genie billing. The
