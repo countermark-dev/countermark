@@ -29,7 +29,7 @@ chmod 700 "$TMP"
 # Tokens stay in memory and reach curl through a pipe: never in a file.
 FABRIC_TOKEN="$(az account get-access-token --resource https://api.fabric.microsoft.com --query accessToken -o tsv)"
 PBI_TOKEN="$(az account get-access-token --resource https://analysis.windows.net/powerbi/api --query accessToken -o tsv)"
-PY="$(command -v python3 || command -v python)"
+PY="${PY:-$(command -v python3 || command -v python)}"
 
 call() {
   local token="$FABRIC_TOKEN"
