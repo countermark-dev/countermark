@@ -215,7 +215,10 @@ func edgeCaseRows(cases []*edgecases.Case) []edgeCase {
 	out := make([]edgeCase, 0, len(cases))
 	for _, c := range cases {
 		row := edgeCase{Case: c}
-		if c.Kind == "discovery" {
+		switch {
+		case c.Kind == "discovery" && c.Dialect == "kql":
+			// KQL cases run in memory, through the KQL reader and writer.
+		case c.Kind == "discovery":
 			row.Databases = []string{"Postgres 17", "SQL Server", "DuckDB"}
 		}
 		for db := range c.Expect.On {

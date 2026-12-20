@@ -22,6 +22,7 @@ import (
 
 	"github.com/countermark-dev/countermark/internal/discover"
 	"github.com/countermark-dev/countermark/internal/discover/memdb"
+	"github.com/countermark-dev/countermark/internal/engines/kql"
 )
 
 // Case is one entry of the catalogue.
@@ -34,7 +35,12 @@ type Case struct {
 	Must        string `yaml:"must" json:"must"`
 	// Kind is "discovery" (a fixture database), "answer" (agent replies)
 	// or "period" (which periods questions ask about).
-	Kind     string     `yaml:"kind" json:"kind"`
+	Kind string `yaml:"kind" json:"kind"`
+	// Dialect is "kql" for a KQL database: views are materialized views,
+	// routines stored functions and history .show queries, all written in
+	// KQL, and what discovery must propose is written in KQL too. Empty
+	// is SQL.
+	Dialect  string     `yaml:"dialect" json:"dialect,omitempty"`
 	Tables   []TableDef `yaml:"tables" json:"-"`
 	Views    []DefSQL   `yaml:"views" json:"-"`
 	Routines []DefSQL   `yaml:"routines" json:"-"`
@@ -224,6 +230,9 @@ func Load(dir string) ([]*Case, error) {
 		default:
 			return nil, fmt.Errorf("%s: kind is %q, not discovery or answer", e.Name(), c.Kind)
 		}
+		if c.Dialect != "" && (c.Dialect != "kql" || c.Kind != "discovery") {
+			return nil, fmt.Errorf("%s: dialect is %q; only a discovery case may have one, and it must be kql", e.Name(), c.Dialect)
+		}
 		c.Test = "TestEdgeCases/" + c.Folder()
 		out = append(out, &c)
 	}
@@ -270,19 +279,27 @@ func (c *Case) Build() (*discover.Catalog, *memdb.DB, error) {
 		db.Tables[strings.ToLower(td.Name)] = &memdb.Table{Table: t, Data: rows}
 	}
 	for _, v := range c.Views {
-		cat.Defs = append(cat.Defs, discover.Def{Kind: "view", Name: v.Name, SQL: v.SQL})
+		cat.Defs = append(cat.Defs, discover.Def{Kind: "view", Name: v.Name, SQL: v.SQL, Lang: c.Dialect})
 	}
 	for _, r := range c.Routines {
-		cat.Defs = append(cat.Defs, discover.Def{Kind: "routine", Name: r.Name, SQL: r.SQL})
+		cat.Defs = append(cat.Defs, discover.Def{Kind: "routine", Name: r.Name, SQL: r.SQL, Lang: c.Dialect})
 	}
 	for _, h := range c.History {
 		runs := h.Runs
 		if runs == 0 {
 			runs = 1
 		}
-		cat.Defs = append(cat.Defs, discover.Def{Kind: "history", SQL: h.SQL, Runs: runs})
+		cat.Defs = append(cat.Defs, discover.Def{Kind: "history", SQL: h.SQL, Runs: runs, Lang: c.Dialect})
 	}
 	return cat, db, nil
+}
+
+// Finish writes the proposals in the case's dialect, as the CLI does for
+// a source in it: in KQL for a KQL case. A SQL case is left as it is.
+func (c *Case) Finish(res *discover.Result) {
+	if c.Dialect == "kql" {
+		discover.ToKQL(res, kql.Ident)
+	}
 }
 
 // Data gives the table's rows, generated then explicit, each in column
