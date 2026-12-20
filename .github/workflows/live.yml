@@ -63,7 +63,11 @@ jobs:
           DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
           DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
           CM_GENIE_SPACE: ${{ secrets.CM_GENIE_SPACE }}
-        run: go test -count=1 -v -run 'TestGenieLive' ./internal/platform
+          # An AI/BI dashboard to read, and the warehouse to run its SQL on
+          # (the space's when empty). Without CM_DASHBOARD_ID it's skipped.
+          CM_DASHBOARD_ID: ${{ secrets.CM_DASHBOARD_ID }}
+          CM_DATABRICKS_WAREHOUSE: ${{ secrets.CM_DATABRICKS_WAREHOUSE }}
+        run: go test -count=1 -v -run 'TestGenieLive|TestDashboardLive' ./internal/platform
 
       - name: Fabric
         if: inputs.platform == 'fabric'
