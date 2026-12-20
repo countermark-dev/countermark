@@ -382,7 +382,7 @@ func TestDashboardParameters(t *testing.T) {
 }
 
 func chart(kind, x, y string, extra string) string {
-	enc := `"x": {"fieldName": "x", "displayName": "X"}, "y": {"fieldName": "y", "displayName": "Total amount"}`
+	enc := `"x": {"fieldName": "x"}, "y": {"fieldName": "y", "displayName": "Total amount"}`
 	if kind == "pie" {
 		enc = `"color": {"fieldName": "x"}, "angle": {"fieldName": "y", "displayName": "Total amount"}`
 	}
@@ -405,6 +405,9 @@ func TestDashboardCharts(t *testing.T) {
 		{"area by day", chart("area", "`order_date`", "COUNT(`*`)", `"x": {"fieldName": "x"}, "y": {"fieldName": "y", "displayName": "Orders"}`),
 			"Which 3 days had the highest orders?", "DATE_FORMAT(`order_date`, 'yyyy-MM-dd')", ""},
 		{"pie", chart("pie", "`region`", "SUM(`amount`)", ""), "Which 3 regions had the highest total amount?", "CAST(`region` AS STRING)", ""},
+		{"display name", chart("bar", "`region`", "SUM(`amount`)",
+			`"x": {"fieldName": "x", "displayName": "Sales area"}, "y": {"fieldName": "y", "displayName": "Total amount"}`),
+			"Which 3 sales areas had the highest total amount?", "CAST(`region` AS STRING)", ""},
 		{"by week", chart("line", `DATE_TRUNC("WEEK", `+"`order_date`)", "SUM(`amount`)", ""), "", "", SkipCustom},
 		{"by time", chart("line", "`ordered_at`", "SUM(`amount`)", ""), "", "", SkipCustom},
 		{"binned", chart("bar", "BIN_FLOOR(`amount`, 10)", "COUNT(`*`)", ""), "", "", SkipCustom},
