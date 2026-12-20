@@ -16,10 +16,13 @@ import (
 const KindDashboard = "dashboard"
 
 // Skipped counts what a source read but couldn't turn into tests, for one
-// reason: "3 widgets: parameter with no saved value".
+// reason: "3 widgets: parameter with no saved value". A source that names
+// each thing it skipped, like a report visual, sets Item and a Count of 1.
 type Skipped struct {
 	Source string `json:"source"`
 	What   string `json:"what"` // what was skipped, in the singular: "widget"
+	// Item names the one thing skipped: "page Overview, visual Sales by month".
+	Item   string `json:"item,omitempty"`
 	Reason string `json:"reason"`
 	Count  int    `json:"count"`
 }
@@ -36,7 +39,19 @@ func SkipSummary(skips []Skipped) string {
 	if len(skips) == 0 {
 		return ""
 	}
-	s := append([]Skipped(nil), skips...)
+	// One entry per reason: a source that names each item has one entry
+	// for each, each with a count of 1.
+	var s []Skipped
+	at := map[string]int{}
+	for _, k := range skips {
+		if i, ok := at[k.Reason]; ok {
+			s[i].Count += k.Count
+			continue
+		}
+		at[k.Reason] = len(s)
+		k.Item = ""
+		s = append(s, k)
+	}
 	sort.SliceStable(s, func(i, j int) bool {
 		if s[i].Count != s[j].Count {
 			return s[i].Count > s[j].Count

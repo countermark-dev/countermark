@@ -1,0 +1,38 @@
+table Sales
+
+	measure Revenue = SUM(Sales[Amount])
+		formatString: \$#,0.00
+
+	measure Orders = COUNTROWS(Sales)
+		formatString: #,0
+
+	column OrderDate
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		summarizeBy: none
+		sourceColumn: OrderDate
+
+	column ProductKey
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: ProductKey
+
+	column CustomerKey
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: CustomerKey
+
+	column Amount
+		dataType: double
+		summarizeBy: sum
+		sourceColumn: Amount
+
+	partition Sales = m
+		mode: import
+		source =
+				let
+				    Source = #table(type table [OrderDate = date, ProductKey = Int64.Type, CustomerKey = Int64.Type, Amount = number], {{#date(2025, 1, 5), 1, 1, 1200}, {#date(2025, 1, 5), 2, 1, 85}, {#date(2025, 1, 20), 3, 1, 640}, {#date(2025, 1, 20), 1, 2, 45}, {#date(2025, 2, 5), 2, 2, 980}, {#date(2025, 2, 5), 3, 2, 120}, {#date(2025, 2, 20), 1, 3, 310}, {#date(2025, 2, 20), 2, 3, 760}, {#date(2025, 3, 5), 3, 3, 55}, {#date(2025, 3, 5), 1, 1, 1500}, {#date(2025, 3, 20), 2, 1, 230}, {#date(2025, 3, 20), 3, 1, 95}, {#date(2025, 4, 5), 1, 2, 870}, {#date(2025, 4, 5), 2, 2, 410}, {#date(2025, 4, 20), 3, 2, 66}, {#date(2025, 4, 20), 1, 3, 1320}, {#date(2025, 5, 5), 2, 3, 145}, {#date(2025, 5, 5), 3, 3, 580}, {#date(2025, 5, 20), 1, 1, 99}, {#date(2025, 5, 20), 2, 1, 720}, {#date(2025, 6, 5), 3, 1, 1050}, {#date(2025, 6, 5), 1, 2, 38}, {#date(2025, 6, 20), 2, 2, 450}, {#date(2025, 6, 20), 3, 2, 905}})
+				in
+				    Source

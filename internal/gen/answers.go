@@ -139,7 +139,10 @@ func Answer(ctx context.Context, eng model.QueryEngine, computedBy string, now t
 			t.Unit = model.UnitList
 		}
 		t.Expected = ans
-		t.ComputedBy = computedBy
+		if t.Kind != KindReport || t.ComputedBy == "" {
+			// A report test says how its own answer is worked out.
+			t.ComputedBy = computedBy
+		}
 		t.ComputedAt = now.UTC().Truncate(time.Second)
 		t.Alternates = keptAlternates(t, i, altVals)
 		out = append(out, t)

@@ -10,6 +10,7 @@
 //	GET  {fabric}/v1/workspaces                                     list workspaces
 //	GET  {fabric}/v1/workspaces/{ws}/items?type=T                   list items, continuationToken paging, 500 calls/min
 //	POST {fabric}/v1/workspaces/{ws}/items/{id}/getDefinition       200, or 202 and a long-running operation
+//	POST {fabric}/v1/workspaces/{ws}/reports/{id}/getDefinition     a report's definition, the same way
 //	GET  {fabric}/v1/operations/{op}  then  /v1/operations/{op}/result
 //	GET  {fabric}/v1/workspaces/{ws}/lakehouses/{id}                properties.sqlEndpointProperties.connectionString
 //	GET  {fabric}/v1/workspaces/{ws}/warehouses/{id}                properties.connectionString
@@ -417,6 +418,13 @@ func (c *Client) Definition(ctx context.Context, ws, id, format, scope string) (
 	if err != nil {
 		return nil, err
 	}
+	return c.definitionParts(ctx, r, scope)
+}
+
+// definitionParts reads the parts of a getDefinition answer, first waiting
+// for the long-running operation when the answer was 202.
+func (c *Client) definitionParts(ctx context.Context, r *response, scope string) ([]Part, error) {
+	var err error
 	if r.status == http.StatusAccepted {
 		if r, err = c.waitOperation(ctx, r, scope); err != nil {
 			return nil, err
@@ -628,6 +636,8 @@ func typeLabel(t string) string {
 		return "data agent"
 	case "SemanticModel":
 		return "semantic model"
+	case "Report":
+		return "report"
 	case "":
 		return "item"
 	}

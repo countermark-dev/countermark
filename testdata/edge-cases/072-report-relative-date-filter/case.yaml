@@ -1,0 +1,18 @@
+# Edge case 72. Docs: https://countermark.sh/docs/edge-cases
+id: 72
+slug: report-relative-date-filter
+title: "A report page filtered to the last three months"
+description: "A report page has a relative date filter: the last three months, including today."
+trap: "The dates move every day. A question that says \"the last three months\" has a different right answer tomorrow."
+must: "Work out the dates as of the run, put them in the DAX, and say them in the question, so the question and its answer stay true."
+kind: report
+report:
+  now: "2026-12-20"
+  files:
+    definition/pages/p/page.json: "{\"name\": \"p\", \"displayName\": \"Trends\", \"filterConfig\": {\"filters\": [{\"name\": \"f-rel\", \"field\": {\"Column\": {\"Expression\": {\"SourceRef\": {\"Entity\": \"Date\"}}, \"Property\": \"Date\"}}, \"type\": \"RelativeDate\", \"filter\": {\"Version\": 2, \"From\": [{\"Name\": \"d\", \"Entity\": \"Date\", \"Type\": 0}], \"Where\": [{\"Condition\": {\"Between\": {\"Expression\": {\"Column\": {\"Expression\": {\"SourceRef\": {\"Source\": \"d\"}}, \"Property\": \"Date\"}}, \"LowerBound\": {\"DateSpan\": {\"Expression\": {\"DateAdd\": {\"Expression\": {\"DateAdd\": {\"Expression\": {\"Now\": {}}, \"Amount\": 1, \"TimeUnit\": 0}}, \"Amount\": -3, \"TimeUnit\": 2}}, \"TimeUnit\": 0}}, \"UpperBound\": {\"DateSpan\": {\"Expression\": {\"Now\": {}}, \"TimeUnit\": 0}}}}}]}, \"howCreated\": \"User\"}]}}"
+    definition/pages/p/visuals/card1/visual.json: "{\"name\": \"card1\", \"visual\": {\"visualType\": \"card\", \"query\": {\"queryState\": {\"Values\": {\"projections\": [{\"field\": {\"Measure\": {\"Expression\": {\"SourceRef\": {\"Entity\": \"Sales\"}}, \"Property\": \"Revenue\"}}, \"queryRef\": \"q0\"}]}}}, \"visualContainerObjects\": {\"title\": [{\"properties\": {\"text\": {\"expr\": {\"Literal\": {\"Value\": \"'Total revenue'\"}}}}}]}}}"
+  questions:
+  - "from 21 September 2026 to 20 December 2026"
+  dax:
+  - "'Date'[Date] >= DATE(2026, 9, 21)"
+  - "'Date'[Date] < DATE(2026, 12, 21)"

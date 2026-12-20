@@ -1,0 +1,15 @@
+# Edge case 74. Docs: https://countermark.sh/docs/edge-cases
+id: 74
+slug: report-top-n-filter
+title: "A report visual with a Top N filter"
+description: "A table visual keeps only the top three categories by a measure, with a Top N filter."
+trap: "Which items are in the top three depends on how Power BI orders them against the visual's other filters, which DAX on the model doesn't reproduce exactly."
+must: "Skip the visual and count it, with the reason in plain words, rather than guess which items it keeps."
+kind: report
+report:
+  now: "2026-12-20"
+  files:
+    definition/pages/p/page.json: "{\"name\": \"p\", \"displayName\": \"Overview\"}"
+    definition/pages/p/visuals/table1/visual.json: "{\"name\": \"table1\", \"visual\": {\"visualType\": \"tableEx\", \"query\": {\"queryState\": {\"Values\": {\"projections\": [{\"field\": {\"Column\": {\"Expression\": {\"SourceRef\": {\"Entity\": \"Product\"}}, \"Property\": \"Category\"}}, \"queryRef\": \"q0\"}, {\"field\": {\"Measure\": {\"Expression\": {\"SourceRef\": {\"Entity\": \"Sales\"}}, \"Property\": \"Revenue\"}}, \"queryRef\": \"q1\"}]}}}, \"visualContainerObjects\": {\"title\": [{\"properties\": {\"text\": {\"expr\": {\"Literal\": {\"Value\": \"'Top categories'\"}}}}}]}}, \"filterConfig\": {\"filters\": [{\"name\": \"f-top\", \"field\": {\"Column\": {\"Expression\": {\"SourceRef\": {\"Entity\": \"Product\"}}, \"Property\": \"Category\"}}, \"type\": \"TopN\", \"filter\": {\"Version\": 2, \"From\": [{\"Name\": \"subquery\", \"Expression\": {\"Subquery\": {\"Query\": {\"Version\": 2, \"From\": [{\"Name\": \"p\", \"Entity\": \"Product\", \"Type\": 0}], \"Select\": [{\"Column\": {\"Expression\": {\"SourceRef\": {\"Source\": \"p\"}}, \"Property\": \"Category\"}}], \"Top\": 3}}}, \"Type\": 2}, {\"Name\": \"p\", \"Entity\": \"Product\", \"Type\": 0}], \"Where\": [{\"Condition\": {\"In\": {\"Expressions\": [{\"Column\": {\"Expression\": {\"SourceRef\": {\"Source\": \"p\"}}, \"Property\": \"Category\"}}], \"Table\": {\"SourceRef\": {\"Source\": \"subquery\"}}}}}]}}]}}"
+  skipped:
+  - "top or bottom items"

@@ -1,0 +1,11 @@
+{
+  "questions": [
+    {
+      "question": "What were orders for Bikes?",
+      "dax": "EVALUATE ROW(\"v\",\n  CALCULATE([Orders],\n    TREATAS({\"Bikes\"}, 'Product'[Category])))",
+      "evidence": "Report Sales, page Overview, visual Orders (card)",
+      "notes": "Filters: slicer Category: for Bikes."
+    }
+  ],
+  "skipped": []
+}

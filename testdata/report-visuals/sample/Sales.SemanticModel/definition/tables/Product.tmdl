@@ -1,0 +1,20 @@
+table Product
+
+	column ProductKey
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: ProductKey
+
+	column Category
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Category
+
+	partition Product = m
+		mode: import
+		source =
+				let
+				    Source = #table(type table [ProductKey = Int64.Type, Category = text], {{1, "Bikes"}, {2, "Clothing"}, {3, "Accessories"}})
+				in
+				    Source

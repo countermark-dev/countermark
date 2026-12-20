@@ -1,0 +1,18 @@
+# Edge case 71. Docs: https://countermark.sh/docs/edge-cases
+id: 71
+slug: report-slicer-saved-state
+title: "A report slicer at its saved selection"
+description: "A slicer on a report page was saved with one category picked, Bikes. A card on the same page shows orders."
+trap: "The card's number is for Bikes only, because the slicer filters it. Reading the card's measure alone gives the total for every category."
+must: "Apply the slicer's saved selection to every visual it filters, in the DAX and in the question's words."
+kind: report
+report:
+  now: "2026-12-20"
+  files:
+    definition/pages/p/page.json: "{\"name\": \"p\", \"displayName\": \"Overview\"}"
+    definition/pages/p/visuals/card2/visual.json: "{\"name\": \"card2\", \"visual\": {\"visualType\": \"card\", \"query\": {\"queryState\": {\"Values\": {\"projections\": [{\"field\": {\"Measure\": {\"Expression\": {\"SourceRef\": {\"Entity\": \"Sales\"}}, \"Property\": \"Orders\"}}, \"queryRef\": \"q0\"}]}}}, \"visualContainerObjects\": {\"title\": [{\"properties\": {\"text\": {\"expr\": {\"Literal\": {\"Value\": \"'Orders'\"}}}}}]}}}"
+    definition/pages/p/visuals/slicer1/visual.json: "{\"name\": \"slicer1\", \"visual\": {\"visualType\": \"slicer\", \"query\": {\"queryState\": {\"Values\": {\"projections\": [{\"field\": {\"Column\": {\"Expression\": {\"SourceRef\": {\"Entity\": \"Product\"}}, \"Property\": \"Category\"}}, \"queryRef\": \"q0\"}]}}}, \"visualContainerObjects\": {\"title\": [{\"properties\": {\"text\": {\"expr\": {\"Literal\": {\"Value\": \"'Category'\"}}}}}]}, \"objects\": {\"general\": [{\"properties\": {\"filter\": {\"filter\": {\"Version\": 2, \"From\": [{\"Name\": \"p\", \"Entity\": \"Product\", \"Type\": 0}], \"Where\": [{\"Condition\": {\"In\": {\"Expressions\": [{\"Column\": {\"Expression\": {\"SourceRef\": {\"Source\": \"p\"}}, \"Property\": \"Category\"}}], \"Values\": [[{\"Literal\": {\"Value\": \"'Bikes'\"}}]]}}}]}}}}]}}}"
+  questions:
+  - "Bikes"
+  dax:
+  - "TREATAS({\"Bikes\"}, 'Product'[Category])"

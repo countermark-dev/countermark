@@ -35,6 +35,9 @@ import (
 //	  - model: Finance Model          # another semantic model
 //	    fiscal_start_month: 7         # when the model's DAX doesn't say
 //	  - tables: SalesLakehouse        # table mode on a lakehouse or warehouse
+//	  - report: Sales Overview        # a Power BI report's visuals (needs discovery)
+//	    workspace: Reports            # optional: another workspace
+//	    model_workspace: Models       # optional: where its semantic model is
 //	  - file: tests/questions.xlsx
 //	auth:
 //	  method: user                    # user | service-principal | env | azure-cli
@@ -53,6 +56,8 @@ var FabricEnv = struct {
 	OpenSQL               func(host, db string) (fabric.Runner, error)
 	Sleep                 func(ctx context.Context, d time.Duration) error
 	Version               string
+	// Now fixes the date relative report filters are worked out from.
+	Now time.Time
 }{}
 
 func authSetting(cfg *config.Config, keys ...string) (string, error) {
@@ -128,7 +133,7 @@ const ReadOnlyProof = "https://github.com/countermark-dev/countermark/blob/main/
 // ConsentMessage explains the write permissions before Microsoft's sign-in
 // asks for them. Both are asked for in one sign-in.
 func ConsentMessage(scope string) string {
-	what := "your agent's setup"
+	what := "your agent's setup, or your report's"
 	if scope == entra.ScopeModelDefinition {
 		what = "your semantic model's setup"
 	}
@@ -151,7 +156,7 @@ func askConsent(scope string) error {
 
 func fabricSettings(cfg *config.Config) (fabric.Settings, []model.TruthSource, error) {
 	s := fabric.Settings{Workspace: cfg.Agent.Workspace, Agent: cfg.Agent.Name, Impersonate: cfg.Agent.String("impersonate"), Version: FabricEnv.Version,
-		NoDiscovery: strings.EqualFold(cfg.Agent.String("discovery"), "false")}
+		NoDiscovery: strings.EqualFold(cfg.Agent.String("discovery"), "false"), Now: FabricEnv.Now}
 	var files []model.TruthSource
 	for _, src := range cfg.Sources {
 		switch {
@@ -199,8 +204,20 @@ func fabricSettings(cfg *config.Config) (fabric.Settings, []model.TruthSource, e
 			}
 		case src.Kind == "examples":
 			s.Auto = true
+		case src.Kind == "report":
+			ref, err := reportRef(src)
+			if err != nil {
+				return s, nil, err
+			}
+			s.Reports = append(s.Reports, ref)
 		default:
-			return s, nil, &config.Error{What: fmt.Sprintf("a Fabric agent can't use a %s source", src.Kind), Fix: "use auto, model:, tables: or file:"}
+			return s, nil, &config.Error{What: fmt.Sprintf("a Fabric agent can't use a %s source", src.Kind), Fix: "use auto, model:, tables:, report: or file:"}
+		}
+	}
+	for _, r := range s.Reports {
+		if r.API && s.NoDiscovery {
+			return s, nil, &config.Error{What: fmt.Sprintf("the report %s has api: true, which reads its definition from Fabric, and agent.discovery is false", r.Name),
+				Fix: "read it from its Power BI project folder instead: path: reports/Sales.Report, or set agent.discovery: true"}
 		}
 	}
 	if s.Workspace == "" && cfg.Agent.DataOnly {
@@ -221,6 +238,50 @@ func fabricSettings(cfg *config.Config) (fabric.Settings, []model.TruthSource, e
 		return s, nil, &config.Error{What: "agent.name is missing", Fix: "set it to the data agent's name"}
 	}
 	return s, files, nil
+}
+
+// reportRef reads a report source: report: <name>, with path: to its Power
+// BI project folder (the default route, which needs no write permission),
+// or api: true to read it from Fabric with Get Report Definition. Optional:
+// model:, workspace:, model_workspace: and max:.
+func reportRef(src config.Source) (fabric.ReportRef, error) {
+	name, ok := src.Value.(string)
+	if !ok || strings.TrimSpace(name) == "" {
+		return fabric.ReportRef{}, &config.Error{What: "a report source needs a name",
+			Fix: "write it like - report: Sales Overview, with path: reports/Sales.Report under it"}
+	}
+	ref := fabric.ReportRef{Name: strings.TrimSpace(name)}
+	str := func(k string) string {
+		if v, ok := src.Settings[k]; ok && v != nil {
+			return strings.TrimSpace(fmt.Sprint(v))
+		}
+		return ""
+	}
+	ref.Path, ref.Model, ref.Workspace, ref.ModelWorkspace = str("path"), str("model"), str("workspace"), str("model_workspace")
+	if v, ok := src.Settings["api"]; ok {
+		b, isBool := v.(bool)
+		if !isBool {
+			return ref, &config.Error{What: fmt.Sprintf("api for the report %s is %v", ref.Name, v), Fix: "use api: true, or leave it out to read the report's folder"}
+		}
+		ref.API = b
+	}
+	switch {
+	case ref.API && ref.Path != "":
+		return ref, &config.Error{What: fmt.Sprintf("the report %s has both path: and api: true", ref.Name),
+			Fix: "keep path: to read its Power BI project folder (no write permission needed), or api: true to read it from Fabric"}
+	case !ref.API && ref.Path == "":
+		return ref, &config.Error{What: fmt.Sprintf("the report %s has no path:", ref.Name),
+			Fix: "point path: at the report's Power BI project folder, like path: reports/Sales.Report, and name its published semantic model with model: and workspace:. " +
+				"Reading a report by name or ID from Fabric needs api: true, and Microsoft requires Contributor and Item.ReadWrite.All for it"}
+	}
+	if v, ok := src.Settings["max"]; ok {
+		n, err := strconv.Atoi(fmt.Sprint(v))
+		if err != nil || n < 1 {
+			return ref, &config.Error{What: fmt.Sprintf("max for the report %s is %v", ref.Name, v), Fix: "use a whole number of tests, like max: 50"}
+		}
+		ref.Max = n
+	}
+	return ref, nil
 }
 
 func openFabric(ctx context.Context, cfg *config.Config) (*Conn, error) {
@@ -340,20 +401,13 @@ func fabricDoctor(ctx context.Context, s *fabric.Session, cred *entra.Credential
 		}
 		return out
 	}
+	reportChecks(ctx, s, add)
 	for _, m := range s.Models() {
 		name := "Model " + m.Name
-		if cat, err := s.ReadModel(ctx, m.ID); err != nil {
-			add(modelReadCheck(name+" read", err))
-		} else if s.ByHand(m.ID) {
-			d := fmt.Sprintf("%d measures named by hand, %d dimensions", len(cat.Measures), len(cat.Dimensions))
-			if cat.Calendar == nil {
-				d += ", no date table found, so no model questions"
-				add(Check{Name: name + " read", Warn: true, Detail: d, Fix: "Check the model has a date table with a date column; or read its definition (needs Contributor)."})
-			} else {
-				add(Check{Name: name + " read", OK: true, Detail: d})
-			}
-		} else {
-			add(Check{Name: name + " read", OK: true, Detail: fmt.Sprintf("%d measures from its definition", len(cat.Measures))})
+		// A model only a report uses has no read check of its own: the
+		// report check says whether its definition was read.
+		if !m.ForReport {
+			modelChecks(ctx, s, m, name, add)
 		}
 		_, qerr := m.Engine.Execute(ctx, `EVALUATE ROW("ok", 1)`)
 		if qerr != nil {
@@ -394,6 +448,94 @@ func fabricDoctor(ctx context.Context, s *fabric.Session, cred *entra.Credential
 		add(Check{Name: n + " SQL endpoint answers", OK: true, Detail: fmt.Sprintf("%d tables", tc.Tables)})
 	}
 	return out
+}
+
+func modelChecks(ctx context.Context, s *fabric.Session, m fabric.ModelInfo, name string, add func(Check)) {
+	cat, err := s.ReadModel(ctx, m.ID)
+	switch {
+	case err != nil:
+		add(modelReadCheck(name+" read", err))
+	case s.ByHand(m.ID):
+		d := fmt.Sprintf("%d measures named by hand, %d dimensions", len(cat.Measures), len(cat.Dimensions))
+		if cat.Calendar == nil {
+			d += ", no date table found, so no model questions"
+			add(Check{Name: name + " read", Warn: true, Detail: d, Fix: "Check the model has a date table with a date column; or read its definition (needs Contributor)."})
+		} else {
+			add(Check{Name: name + " read", OK: true, Detail: d})
+		}
+	default:
+		add(Check{Name: name + " read", OK: true, Detail: fmt.Sprintf("%d measures from its definition", len(cat.Measures))})
+	}
+}
+
+// reportChecks reads each report source: its definition, its semantic
+// model and what its visuals give.
+func reportChecks(ctx context.Context, s *fabric.Session, add func(Check)) {
+	infos, errs := s.Reports(ctx)
+	for i, r := range infos {
+		name := "Report " + r.Name
+		if r.API {
+			add(Check{Name: name + " read with Microsoft's API", Warn: true,
+				Detail: "api: true reads the report with Get Report Definition. Microsoft requires Contributor on the workspace and the write-capable Item.ReadWrite.All scope for that call, even though Countermark only reads",
+				Why:    "Countermark never writes: its Fabric client refuses any request that isn't a read. See " + ReadOnlyProof,
+				Fix:    "Run it against a test workspace, or read the report from its Power BI project folder with path: instead, which needs only Build on the semantic model."})
+		}
+		if err := errs[i]; err != nil {
+			add(reportCheck(name+" read", err))
+			continue
+		}
+		where := "from Fabric"
+		if r.Folder != "" {
+			where = "from the folder " + r.Folder
+		}
+		add(Check{Name: name + " read", OK: true, Detail: fmt.Sprintf("PBIR %s, %d pages, semantic model %s", where, r.Pages, r.Model)})
+		d := fmt.Sprintf("%d visuals give %d questions, %d skipped", r.Visuals, r.Questions, len(r.Skipped))
+		c := Check{Name: name + " visuals", OK: true, Detail: d}
+		if len(r.Skipped) > 0 {
+			k := r.Skipped[0]
+			c.Detail += fmt.Sprintf(". First skipped: %s on %s, because %s", k.Visual, k.Page, k.Reason)
+		}
+		if r.Questions == 0 {
+			c.OK, c.Warn = false, true
+			c.Fix = "Check the report has cards, KPIs, tables, matrices, bar, column or line charts built on its semantic model. countermark gen lists every visual it skipped and why."
+		}
+		add(c)
+		if r.ModelNote != "" {
+			c := Check{Name: name + " semantic model definition", Warn: true, Detail: r.ModelNote,
+				Why: "With path:, the model's definition is read from the model folder beside the report, if there is one. Nothing is read from Fabric for it.",
+				Fix: "Keep the <name>.SemanticModel folder beside the report in the project, or leave it: the report is still read."}
+			if r.API {
+				c.Why = "Reading the model's definition needs SemanticModel.ReadWrite.All, asked for with the same OK as the report's, and Contributor on the model's workspace."
+				c.Fix = "Allow it when asked, or set agent.discovery: true. Without it, the report is still read."
+			}
+			add(c)
+		}
+	}
+}
+
+// reportCheck says why a report source couldn't be read, with the fix.
+func reportCheck(name string, err error) Check {
+	var rd *fabric.ReportDenied
+	switch {
+	case errors.As(err, &rd) && errors.Is(err, entra.ErrConsentDeclined):
+		return Check{Name: name, Code: "permission", Detail: "not read: Fabric requires Item.ReadWrite.All to read a report's definition, and it wasn't granted",
+			Why: "Countermark never writes: its Fabric client refuses any request that isn't a read. See " + ReadOnlyProof,
+			Fix: "Run countermark doctor in a terminal to be asked, or set agent.discovery: true to allow it."}
+	case errors.As(err, &rd) && fabric.HasCode(err, "InsufficientScopes"):
+		return Check{Name: name, Code: "permission", Detail: "the sign-in doesn't include Item.ReadWrite.All",
+			Why: "Microsoft's Get Report Definition API asks for Report.ReadWrite.All or Item.ReadWrite.All, even though reading changes nothing.",
+			Fix: "Run countermark doctor in a terminal and allow it when asked."}
+	case errors.As(err, &rd) && fabric.IsStatus(err, http.StatusForbidden, http.StatusUnauthorized):
+		return Check{Name: name, Code: "permission", Detail: ErrText(err),
+			Why: "Microsoft's Get Report Definition API needs read and write permission on the report, even though Countermark only reads. Right answers then need Read and Build permission on the report's semantic model.",
+			Fix: "Ask for Contributor (or higher) on the report's workspace, and Build on its semantic model."}
+	case errors.As(err, &rd):
+		return apiCheck(name, err, "Check the report source in countermark.yaml.")
+	}
+	c := Check{Name: name, Code: "config", Detail: ErrText(err),
+		Fix: "Check the report source in countermark.yaml. If its semantic model is in another workspace, add workspace: under it (model_workspace: with api: true)."}
+	problemCheck(&c, err)
+	return c
 }
 
 // signInProblem explains a sign-in Microsoft turned away because of the

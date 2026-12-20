@@ -36,6 +36,21 @@ type TMDLTable struct {
 	Description  string
 	Columns      []TMDLColumn
 	Measures     []TMDLMeasure
+	// CalcGroup is set for a calculation group table.
+	CalcGroup   bool
+	Hierarchies []TMDLHierarchy
+}
+
+// TMDLHierarchy is a hierarchy and its levels, top first.
+type TMDLHierarchy struct {
+	Name   string
+	Levels []TMDLLevel
+}
+
+// TMDLLevel is one hierarchy level and the column it shows.
+type TMDLLevel struct {
+	Name   string
+	Column string
 }
 
 // TMDLColumn is one column.
@@ -282,6 +297,20 @@ func parseTable(text string) (*TMDLTable, error) {
 				Hidden: o.flags["isHidden"] || o.props["isHidden"] == "true", IsKey: o.flags["isKey"] || o.props["isKey"] == "true",
 				FormatString: unquote(o.props["formatString"]), SummarizeBy: o.props["summarizeBy"], DataCategory: o.props["dataCategory"],
 				SortByColumn: o.props["sortByColumn"]})
+		case "calculationGroup":
+			if t != nil {
+				t.CalcGroup = true
+			}
+		case "hierarchy":
+			if t != nil && o.indent == 1 {
+				t.Hierarchies = append(t.Hierarchies, TMDLHierarchy{Name: o.name})
+			}
+		case "level":
+			if t != nil && o.indent == 2 && len(t.Hierarchies) > 0 {
+				h := &t.Hierarchies[len(t.Hierarchies)-1]
+				col, _ := name(o.props["column"])
+				h.Levels = append(h.Levels, TMDLLevel{Name: o.name, Column: col})
+			}
 		case "measure":
 			if t == nil || o.indent != 1 {
 				continue

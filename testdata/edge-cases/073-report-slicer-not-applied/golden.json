@@ -1,0 +1,17 @@
+{
+  "questions": [
+    {
+      "question": "What was revenue overall?",
+      "dax": "EVALUATE ROW(\"v\",\n  [Revenue])",
+      "evidence": "Report Sales, page Overview, visual Total revenue (card)",
+      "notes": "No filters apply."
+    },
+    {
+      "question": "What were orders for Bikes?",
+      "dax": "EVALUATE ROW(\"v\",\n  CALCULATE([Orders],\n    TREATAS({\"Bikes\"}, 'Product'[Category])))",
+      "evidence": "Report Sales, page Overview, visual Orders (card)",
+      "notes": "Filters: slicer Category: for Bikes."
+    }
+  ],
+  "skipped": []
+}
