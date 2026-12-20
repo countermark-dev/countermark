@@ -210,7 +210,7 @@ func TestConfirmMessageFitsIn80Columns(t *testing.T) {
 		for name, mode := range map[string]ui.Mode{"plain": ui.Plain, "rich": ui.Rich, "wide terminal": wide} {
 			var errb bytes.Buffer
 			a := &App{Err: &errb, Mode: &mode}
-			if err := a.confirmAsk(150, 3, label, note, true); err != nil {
+			if err := a.confirmAsk(150, 3, 0, label, note, true); err != nil {
 				t.Fatal(err)
 			}
 			lines := strings.Split(strings.TrimRight(errb.String(), "\n"), "\n")

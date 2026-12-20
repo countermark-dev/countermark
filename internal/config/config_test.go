@@ -97,6 +97,23 @@ func TestRepeatAndCredit(t *testing.T) {
 	}
 }
 
+func TestPhrasings(t *testing.T) {
+	c, err := Parse([]byte("agent: {kind: demo}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Run.Phrasings != 0 || c.Score.FailOnPhrasing {
+		t.Errorf("defaults: phrasings %d, fail_on_phrasing %v", c.Run.Phrasings, c.Score.FailOnPhrasing)
+	}
+	c, err = Parse([]byte("agent: {kind: demo}\nrun: {phrasings: 2}\nscore: {fail_on_phrasing: true}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Run.Phrasings != 2 || !c.Score.FailOnPhrasing {
+		t.Errorf("set: phrasings %d, fail_on_phrasing %v", c.Run.Phrasings, c.Score.FailOnPhrasing)
+	}
+}
+
 func TestErrors(t *testing.T) {
 	cases := map[string]string{
 		"":                                                     "empty",
@@ -115,6 +132,9 @@ func TestErrors(t *testing.T) {
 		"agent: {kind: http}\nrun: {repeat: 6}\n":              "run.repeat is 6",
 		"agent: {kind: http}\nrun: {repeat: 5}\n":              "",
 		"agent: {kind: http}\nscore: {min_consistency: 101}\n": "score.min_consistency is 101",
+		"agent: {kind: http}\nrun: {phrasings: 11}\n":          "run.phrasings is 11",
+		"agent: {kind: http}\nrun: {phrasings: -1}\n":          "run.phrasings is -1",
+		"agent: {kind: http}\nrun: {phrasings: 10}\n":          "",
 		"agent: {kind: http}\nreport: {credit: maybe}\n":       "should be true or false",
 		"agent: {kind: http}\nauth: {method: magic}\n":         "auth.method",
 		"agent: {kind: http}\nsources: [everything]\n":         `"everything" isn't known`,
