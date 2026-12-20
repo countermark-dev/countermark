@@ -272,6 +272,9 @@ func (s *Session) Build(ctx context.Context) ([]model.TruthSource, error) {
 	}
 	for _, ref := range s.S.Reports {
 		ws := w.ID
+		if !ref.API && ref.ModelWorkspace != "" && ref.Workspace == "" {
+			ref.Workspace = ref.ModelWorkspace
+		}
 		if ref.Workspace != "" {
 			rw, err := s.C.ResolveWorkspace(ctx, ref.Workspace)
 			if err != nil {
@@ -279,9 +282,15 @@ func (s *Session) Build(ctx context.Context) ([]model.TruthSource, error) {
 			}
 			ws = rw.ID
 		}
+		if !ref.API {
+			// A project folder on disk: nothing is read from Fabric until
+			// the semantic model is looked up.
+			out = append(out, s.reportSource(ws, ref, Item{DisplayName: ref.Name}))
+			continue
+		}
 		if s.S.NoDiscovery {
-			return nil, fmt.Errorf("discovery is off (agent.discovery: false), so the definition of the report %s isn't read, and a report source needs it. "+
-				"Set agent.discovery: true, or take the report out of its sources", ref.Name)
+			return nil, fmt.Errorf("discovery is off (agent.discovery: false), so the definition of the report %s isn't read from Fabric, and api: true needs it. "+
+				"Set agent.discovery: true, or read the report from its Power BI project folder with path: instead of api: true", ref.Name)
 		}
 		it, err := s.C.FindItem(ctx, ws, "Report", ref.Name)
 		if err != nil {

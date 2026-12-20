@@ -238,6 +238,11 @@ var (
 // part's decoded text.
 func Parse(files map[string]string) (*Report, error) {
 	r := &Report{CustomVisuals: map[string]bool{}, ReportMeasures: map[string]bool{}}
+	if _, ok := files["definition/report.json"]; !ok {
+		if _, legacy := files["report.json"]; legacy {
+			return nil, ErrLegacy
+		}
+	}
 	pbir, ok := files["definition.pbir"]
 	if !ok {
 		return nil, errors.New("the definition has no definition.pbir, so the report's semantic model isn't known")

@@ -20,9 +20,20 @@ import (
 )
 
 // ReportRef is a Power BI report named in the config as a source of truth.
+// It's read from a Power BI project folder on disk (Path), or, only when the
+// config says api: true, from Fabric with Get Report Definition.
 type ReportRef struct {
-	Name string // name or ID
-	// Workspace holds the report; empty means the agent's.
+	Name string // a label; with API, the report's name or ID in Fabric
+	// Path is the report's Power BI project folder: a <name>.Report folder,
+	// the folder that holds one, or the .pbip file.
+	Path string
+	// API reads the report from Fabric instead of a folder.
+	API bool
+	// Model is the published semantic model the right answers come from,
+	// by name or ID. Needed when the report binds to a local model folder.
+	Model string
+	// Workspace holds the report (API) or its semantic model (Path); empty
+	// means the agent's.
 	Workspace string
 	// ModelWorkspace holds the report's semantic model, when the report's
 	// definition doesn't say and it isn't in the report's workspace.
@@ -71,6 +82,7 @@ type reportState struct {
 	qs     [][]pbir.Question
 	skips  []pbir.Skip
 	pages  int
+	folder string // the .Report folder read, for the folder route
 }
 
 // Kind is "powerbi-report".
@@ -148,6 +160,10 @@ type ReportInfo struct {
 	Skipped         []pbir.Skip
 	// ModelNote says why the model's definition wasn't read, when it wasn't.
 	ModelNote string
+	// Folder is the .Report folder read; empty when API is set.
+	Folder string
+	// API is set when the report is read with Get Report Definition.
+	API bool
 }
 
 // Reports reads every report source, for doctor. Each gets its info or the
@@ -161,7 +177,8 @@ func (s *Session) Reports(ctx context.Context) ([]ReportInfo, []error) {
 	for i, st := range all {
 		errs[i] = s.readReport(ctx, st)
 		st.mu.Lock()
-		infos[i] = ReportInfo{Name: st.item.DisplayName, Workspace: st.ws, Pages: st.pages, Skipped: st.skips, ModelNote: st.tmNote}
+		infos[i] = ReportInfo{Name: st.item.DisplayName, Workspace: st.ws, Pages: st.pages, Skipped: st.skips, ModelNote: st.tmNote,
+			Folder: st.folder, API: st.ref.API}
 		if st.model != nil {
 			infos[i].Model, infos[i].ModelWorkspace = st.model.name, st.model.ws
 		}
@@ -223,31 +240,25 @@ func (s *Session) readReport(ctx context.Context, st *reportState) error {
 }
 
 func (s *Session) readReportLocked(ctx context.Context, st *reportState) error {
-	if s.S.NoDiscovery {
-		return fmt.Errorf("discovery is off (agent.discovery: false), so the definition of the report %s isn't read, and a report source needs it. "+
-			"Set agent.discovery: true, or take the report out of its sources", st.item.DisplayName)
-	}
-	parts, err := s.C.ReportDefinition(ctx, st.ws, st.item.ID)
-	if err != nil {
-		return &ReportDenied{Report: st.item.DisplayName, Err: err}
-	}
-	files := map[string]string{}
-	for _, p := range parts {
-		if !strings.HasSuffix(p.Path, ".json") && !strings.HasSuffix(p.Path, ".pbir") {
-			continue
+	var files map[string]string
+	if st.ref.API {
+		var err error
+		if files, err = s.reportFromAPI(ctx, st); err != nil {
+			return err
 		}
-		text, err := p.Text()
+	} else {
+		dir, f, err := ReadReportFolder(st.ref.Path)
 		if err != nil {
-			return fmt.Errorf("the definition of the report %s can't be read: %w", st.item.DisplayName, err)
+			return fmt.Errorf("the report %s: %w", st.item.DisplayName, err)
 		}
-		files[p.Path] = text
+		st.folder, files = dir, f
 	}
 	rep, err := pbir.Parse(files)
 	if err != nil {
 		return fmt.Errorf("the report %s: %w", st.item.DisplayName, err)
 	}
 	st.pages = len(rep.Pages)
-	ws, it, err := s.reportModel(ctx, st, rep.Model)
+	ws, it, err := s.reportModelFor(ctx, st, rep.Model)
 	if err != nil {
 		return fmt.Errorf("the report %s: %w", st.item.DisplayName, err)
 	}
@@ -263,7 +274,11 @@ func (s *Session) readReportLocked(ctx context.Context, st *reportState) error {
 	}
 	s.mu.Unlock()
 	st.model = ms
-	st.tm, st.tmNote = s.reportModelDefinition(ctx, ms)
+	if st.ref.API {
+		st.tm, st.tmNote = s.reportModelDefinition(ctx, ms)
+	} else {
+		st.tm, st.tmNote = localModel(st.folder, rep.Model)
+	}
 	opt := pbir.Options{ReportName: st.item.DisplayName, Now: s.now()}
 	if tm := st.tm; tm != nil {
 		opt.Level, opt.CalcGroup, opt.Unit, opt.ColumnType = tm.Level, tm.IsCalcGroup, tm.MeasureUnitOf, tm.ColumnType
@@ -292,6 +307,53 @@ func (s *Session) readReportLocked(ctx context.Context, st *reportState) error {
 	}
 	st.skips = skips
 	return nil
+}
+
+// reportFromAPI reads the report's definition from Fabric with Get Report
+// Definition, which only api: true allows.
+func (s *Session) reportFromAPI(ctx context.Context, st *reportState) (map[string]string, error) {
+	if s.S.NoDiscovery {
+		return nil, fmt.Errorf("discovery is off (agent.discovery: false), so the definition of the report %s isn't read from Fabric, and api: true needs it. "+
+			"Set agent.discovery: true, or read the report from its Power BI project folder with path: instead", st.item.DisplayName)
+	}
+	parts, err := s.C.ReportDefinition(ctx, st.ws, st.item.ID)
+	if err != nil {
+		return nil, &ReportDenied{Report: st.item.DisplayName, Err: err}
+	}
+	files := map[string]string{}
+	for _, p := range parts {
+		if !strings.HasSuffix(p.Path, ".json") && !strings.HasSuffix(p.Path, ".pbir") {
+			continue
+		}
+		text, err := p.Text()
+		if err != nil {
+			return nil, fmt.Errorf("the definition of the report %s can't be read: %w", st.item.DisplayName, err)
+		}
+		files[p.Path] = text
+	}
+	return files, nil
+}
+
+// reportModelFor finds the published semantic model the right answers come
+// from: the one named in the config, else the one the report binds to. A
+// report bound to a local model folder needs the config to name it.
+func (s *Session) reportModelFor(ctx context.Context, st *reportState, ref pbir.ModelRef) (string, *Item, error) {
+	if st.ref.Model != "" {
+		it, err := s.C.FindItem(ctx, st.ws, "SemanticModel", st.ref.Model)
+		if err != nil {
+			var nf *NotFound
+			if errors.As(err, &nf) {
+				return "", nil, fmt.Errorf("the semantic model %s named under the report source isn't in its workspace, or you can't read it there", st.ref.Model)
+			}
+			return "", nil, fmt.Errorf("can't look for the semantic model %s: %w", st.ref.Model, err)
+		}
+		return st.ws, it, nil
+	}
+	if ref.Path != "" && ref.ID == "" {
+		return "", nil, fmt.Errorf("it binds to a semantic model in a local folder (%s), so Countermark can't tell which published model to ask. "+
+			"Name it under the report source: model: <published model name> and workspace: <its workspace>", ref.Path)
+	}
+	return s.reportModel(ctx, st, ref)
 }
 
 // reportModel finds the semantic model a report binds to, in a workspace
