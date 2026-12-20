@@ -126,14 +126,14 @@ func (r *ReportSource) Tests(_ context.Context, _ *model.Catalog, opt model.GenO
 	return out, nil
 }
 
-// Skipped lists the visuals that gave no questions, and why.
-func (r *ReportSource) Skipped() []gen.Skip {
+// Skips lists the visuals that gave no questions, each by name, and why.
+func (r *ReportSource) Skips() []gen.Skipped {
 	st := r.st
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	var out []gen.Skip
+	var out []gen.Skipped
 	for _, k := range st.skips {
-		out = append(out, gen.Skip{Source: r.Name(), What: "page " + k.Page + ", visual " + k.Visual, Why: k.Reason})
+		out = append(out, gen.Skipped{Source: r.Name(), What: "visual", Item: "page " + k.Page + ", visual " + k.Visual, Reason: k.Reason, Count: 1})
 	}
 	return out
 }

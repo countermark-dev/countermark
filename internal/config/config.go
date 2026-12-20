@@ -97,7 +97,7 @@ func (s *Source) UnmarshalYAML(n *yaml.Node) error {
 		if err := n.Decode(&m); err != nil {
 			return err
 		}
-		for _, k := range []string{"file", "model", "examples", "tables", "metric_view", "semantic_view", "verified_queries", "space", "dashboard"} {
+		for _, k := range []string{"file", "model", "examples", "tables", "metric_view", "semantic_view", "verified_queries", "space", "dashboard", "report"} {
 			if v, ok := m[k]; ok {
 				s.Kind, s.Value = k, v
 				delete(m, k)
@@ -105,7 +105,7 @@ func (s *Source) UnmarshalYAML(n *yaml.Node) error {
 				return nil
 			}
 		}
-		return lineErr(n.Line, "this source has no kind", "start it with file:, model:, examples: or tables:")
+		return lineErr(n.Line, "this source has no kind", "start it with file:, model:, examples:, tables: or report:")
 	}
 	return lineErr(n.Line, "a source must be auto or a map", "see https://countermark.sh/docs/sources")
 }

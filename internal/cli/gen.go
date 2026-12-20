@@ -136,7 +136,7 @@ func (a *App) genCmd() *cobra.Command {
 	f.IntVar(&max, "max", 200, "most tests to write from the model")
 	f.IntVar(&phrasings, "phrasings", 3, "ways to ask each question")
 	f.Int64Var(&seed, "seed", 7, "seed for picking questions; the same seed writes the same tests")
-	f.StringSliceVar(&only, "only", nil, "only these sources: model, examples, file, tables")
+	f.StringSliceVar(&only, "only", nil, "only these sources: model, examples, file, tables, report")
 	f.BoolVar(&refresh, "refresh", false, "ignore the existing test file and write it again")
 	f.BoolVar(&useDiscovery, "discover", false, "also use the measures discovery finds in your database, in memory, without writing them to countermark.yaml")
 	f.BoolVar(&fromHistory, "from-history", false, "ask first what your team's queries ask most: filter values, periods and groupings from query history")
@@ -192,7 +192,7 @@ func pickSources(all []model.TruthSource, only []string) ([]model.TruthSource, e
 		return all, nil
 	}
 	alias := map[string]string{"model": "semantic-model", "examples": "example-queries", "file": "file", "tables": "table",
-		"metric_view": "metric-view", "semantic_view": "semantic-view", "verified": "verified-queries", "dashboards": "dashboard"}
+		"metric_view": "metric-view", "semantic_view": "semantic-view", "verified": "verified-queries", "dashboards": "dashboard", "report": "report"}
 	want := map[string]bool{}
 	for _, o := range only {
 		k := strings.ToLower(strings.TrimSpace(o))
@@ -267,6 +267,9 @@ func (a *App) genSummary(out *gen.Output, path string) {
 			for _, line := range skipLines(out.Skipped) {
 				fmt.Fprintf(a.Err, "warning: %s\n", line)
 			}
+			for _, k := range skippedItems(out.Skipped) {
+				fmt.Fprintf(a.Err, "note: skipped %s in %s: %s\n", k.Item, gen.Describe(k.Source), k.Reason)
+			}
 		}
 		line := fmt.Sprintf("tests=%d added=%d changed=%d removed=%d failed=%d conflicts=%d", out.Count(), added, changed, removed, len(out.Failed), out.Conflicts)
 		if out.History != nil {
@@ -311,16 +314,31 @@ func (a *App) genSummary(out *gen.Output, path string) {
 	for _, line := range skipLines(out.Skipped) {
 		p.Line("%s %s", m.Warn(), line)
 	}
+	if items := skippedItems(out.Skipped); len(items) > 0 {
+		n := len(items)
+		p.Line("%s %d report %s skipped, with the reason for each:", m.Warn(), n, pluralWord(n, "visual was", "visuals were"))
+		for i, k := range items {
+			if i == maxSkipsShown {
+				p.Line("  %s", m.Grey(fmt.Sprintf("and %d more. countermark gen --json lists them all.", n-maxSkipsShown)))
+				break
+			}
+			p.Line("  %s", m.Grey(fmt.Sprintf("%s in %s: %s", k.Item, gen.Describe(k.Source), k.Reason)))
+		}
+	}
 	p.Line("%s Next: %s", m.Arrow(), m.Bold("countermark run"))
 	p.Blank()
 }
 
 // skipLines says, per source, what was read but gave no tests, and why:
 // "dashboard:Sales overview: 3 widgets skipped: no number to ask about (2), ...".
+// Sources that name each thing they skipped are listed one by one instead.
 func skipLines(skips []gen.Skipped) []string {
 	var order []string
 	by := map[string][]gen.Skipped{}
 	for _, s := range skips {
+		if s.Item != "" {
+			continue
+		}
 		if _, ok := by[s.Source]; !ok {
 			order = append(order, s.Source)
 		}
@@ -369,6 +387,21 @@ func noHistoryNote(h *gen.HistoryInfo) string {
 	}
 	return fmt.Sprintf("Query history gave no questions: none of the %d queries read asked about a measure in countermark.yaml in a way Countermark can ask.", h.Statements)
 }
+
+// skippedItems is what sources skipped and named one by one, like report
+// visuals.
+func skippedItems(skips []gen.Skipped) []gen.Skipped {
+	var out []gen.Skipped
+	for _, s := range skips {
+		if s.Item != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// maxSkipsShown is how many skipped visuals gen lists in a terminal.
+const maxSkipsShown = 10
 
 // GenSchema names the layout of gen --json. Fields are only ever added
 // within one schema.

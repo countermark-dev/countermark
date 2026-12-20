@@ -228,7 +228,7 @@ func (a *App) initCmd() *cobra.Command {
 	f.StringVar(&kind, "agent", "", "the kind of agent: fabric, genie, cortex, cortex-agent, foundry, http, mcp or demo, with its name after a colon: fabric:SalesAgent")
 	f.StringVar(&name, "name", "", "the agent's name")
 	f.StringVar(&location, "workspace", "", "workspace, space, account or URL, depending on the agent")
-	f.StringSliceVar(&sources, "source", nil, "a source of truth: auto, model, examples, tables, metric_view (Databricks), semantic_view (Snowflake) or file=PATH (repeat it)")
+	f.StringSliceVar(&sources, "source", nil, "a source of truth: auto, model, examples, tables, metric_view (Databricks), semantic_view (Snowflake), report=NAME (Fabric) or file=PATH (repeat it)")
 	f.StringVar(&endpoint, "endpoint", "", "Foundry: the project endpoint, https://<resource>.services.ai.azure.com/api/projects/<project>")
 	f.StringVar(&data, "data", "", "with --engine: where the data is. server/database for sqlserver, host/database for postgres, project.dataset for bigquery, https://<cluster>/<database> or loganalytics:<workspace ID> for kql, or file paths for files")
 	f.StringVar(&engine, "engine", "", "for an agent you built: where right answers come from: powerbi, databricks, snowflake, dbt, sqlserver, postgres, bigquery, kql, files or demo")
@@ -352,13 +352,18 @@ func parseSourceFlag(s string) (config.Source, error) {
 			return config.Source{}, errors.New("--source file needs a path: --source file=tests/questions.xlsx")
 		}
 		return config.Source{Kind: "file", Value: v}, nil
+	case "report":
+		if v == "" {
+			return config.Source{}, errors.New("--source report needs the report's name or ID: --source \"report=Sales Overview\"")
+		}
+		return config.Source{Kind: k, Value: v}, nil
 	case "model", "examples", "tables", "metric_view", "semantic_view", "space", "dashboard":
 		if v == "" {
 			return config.Source{Kind: k, Value: true}, nil
 		}
 		return config.Source{Kind: k, Value: v}, nil
 	}
-	return config.Source{}, fmt.Errorf("--source %q isn't known. Use auto, model, examples, tables, dashboard=ID or file=PATH", s)
+	return config.Source{}, fmt.Errorf("--source %q isn't known. Use auto, model, examples, tables, dashboard=ID, report=NAME or file=PATH", s)
 }
 
 // afterInit tries the connection and shows what it found.
