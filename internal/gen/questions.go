@@ -99,7 +99,7 @@ type filterPhrase struct {
 func ModelQuestions(cat *model.Catalog, source string, opt model.GenOptions, taken map[string]bool) []model.Test {
 	plan := opt.Plan
 	if len(plan) == 0 {
-		plan = PlanFor(opt.Max, cat.Calendar.HasFiscal())
+		plan = PlanFor(opt.Max, hasFiscal(cat.Calendar))
 	}
 	var out []model.Test
 	for _, kind := range []string{KindFiltered, KindFiscal, KindSingle, KindChange, KindTop, KindRelative} {
@@ -136,7 +136,7 @@ func candidates(cat *model.Catalog, kind string, opt model.GenOptions) []candida
 	yearRef := cal.Table + "[" + cal.Year + "]"
 	years := fullYears(cal)
 	yearPeriod := func(y string) period {
-		if cal.HasFiscal() {
+		if hasFiscal(cal) {
 			return period{long: "in calendar year " + y, short: y, bare: "in " + y}
 		}
 		return period{long: "in " + y, short: y, bare: "in " + y}
@@ -232,6 +232,9 @@ func candidates(cat *model.Catalog, kind string, opt model.GenOptions) []candida
 			}
 		}
 	case KindFiscal:
+		if cal.HasRetail() {
+			return retailCandidates(cat)
+		}
 		if !cal.HasFiscal() {
 			return nil
 		}
@@ -272,6 +275,69 @@ func candidates(cat *model.Catalog, kind string, opt model.GenOptions) []candida
 		}
 	}
 	return out
+}
+
+// hasFiscal reports whether a calendar has fiscal years: from a start
+// month, or from a retail calendar table.
+func hasFiscal(c *model.Calendar) bool { return c.HasFiscal() || c.HasRetail() }
+
+// retailCandidates are the questions about a retail calendar's fiscal
+// quarters, periods and 53rd weeks, named the way retail does: "Q1 of
+// fiscal 2025", "fiscal period 3 of FY2025", "the 53rd week of fiscal
+// 2024". Each one is for a span with data from its first day to its last.
+func retailCandidates(cat *model.Catalog) []candidate {
+	cal := cat.Calendar
+	rc := cal.Retail
+	first, last := dayOf(cal.First), dayOf(cal.Last)
+	inData := func(s, e time.Time) bool { return !s.Before(first) && !e.After(last) }
+	ref := func(f string) string { return cal.Table + "[" + f + "]" }
+	var out []candidate
+	for _, m := range cat.Measures {
+		for _, y := range rc.Years {
+			fy := strconv.Itoa(y.Year)
+			if cal.FiscalQtr != "" {
+				for q := 1; q <= 4; q++ {
+					var ps []model.RetailPeriod
+					for _, p := range y.Periods {
+						if p.Quarter == q {
+							ps = append(ps, p)
+						}
+					}
+					if len(ps) == 0 || !inData(ps[0].Start, ps[len(ps)-1].End) {
+						continue
+					}
+					right := fmt.Sprintf("fiscal Q%d %d", q, y.Year)
+					out = append(out, candidate{kind: KindFiscal, measure: m,
+						period: period{long: fmt.Sprintf("in Q%d of fiscal %d", q, y.Year), short: right},
+						query:  model.Query{Measure: m.Name, Filters: map[string]string{ref(cal.FiscalYear): fy, ref(cal.FiscalQtr): strconv.Itoa(q)}},
+						alts:   monthsAlternate(cal, m.Name, ps, right)})
+				}
+			}
+			if cal.FiscalPeriod != "" {
+				for _, p := range y.Periods {
+					if !inData(p.Start, p.End) {
+						continue
+					}
+					right := fmt.Sprintf("fiscal period %d of FY%d", p.Number, y.Year)
+					out = append(out, candidate{kind: KindFiscal, measure: m,
+						period: period{long: "in " + right, short: fmt.Sprintf("FY%d period %d", y.Year, p.Number)},
+						query:  model.Query{Measure: m.Name, Filters: map[string]string{ref(cal.FiscalYear): fy, ref(cal.FiscalPeriod): strconv.Itoa(p.Number)}},
+						alts:   monthsAlternate(cal, m.Name, []model.RetailPeriod{p}, right)})
+				}
+			}
+			if cal.FiscalWeek != "" && y.Weeks == 53 && inData(y.End.AddDate(0, 0, -6), y.End) {
+				out = append(out, candidate{kind: KindFiscal, measure: m,
+					period: period{long: fmt.Sprintf("in the 53rd week of fiscal %d", y.Year), short: fmt.Sprintf("week 53 of fiscal %d", y.Year)},
+					query:  model.Query{Measure: m.Name, Filters: map[string]string{ref(cal.FiscalYear): fy, ref(cal.FiscalWeek): "53"}}})
+			}
+		}
+	}
+	return out
+}
+
+func dayOf(t time.Time) time.Time {
+	t = t.UTC()
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
 }
 
 // fullYears lists calendar years with data for every month.

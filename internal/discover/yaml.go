@@ -25,6 +25,16 @@ func (p Proposal) YAML() *yaml.Node {
 	if p.FiscalStart > 1 {
 		add("fiscal_start_month", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: strconv.Itoa(p.FiscalStart)})
 	}
+	if c := p.Calendar; c != nil {
+		cm := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Style: yaml.FlowStyle}
+		for _, kv := range [][2]string{{"table", c.Table}, {"date_column", c.Date}, {"fiscal_year", c.Year}, {"fiscal_period", c.Period},
+			{"fiscal_quarter", c.Quarter}, {"fiscal_week", c.Week}} {
+			if kv[1] != "" {
+				cm.Content = append(cm.Content, scalar(kv[0]), scalar(kv[1]))
+			}
+		}
+		add("calendar", cm)
+	}
 	if len(p.Dims) > 0 {
 		dims := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", Style: yaml.FlowStyle}
 		for _, d := range p.Dims {

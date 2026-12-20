@@ -15,6 +15,7 @@ import (
 	"github.com/countermark-dev/countermark/internal/engines/sqlm"
 	"github.com/countermark-dev/countermark/internal/model"
 	"github.com/countermark-dev/countermark/internal/readonly"
+	"github.com/countermark-dev/countermark/internal/retailcal"
 )
 
 // recorder answers every query with an empty table, after the read-only
@@ -97,7 +98,7 @@ func TestProberQueriesOnlyRead(t *testing.T) {
 				return nil, err
 			}
 			one := 1.0
-			return &model.ResultTable{Rows: [][]model.Value{{{Num: &one}, {Num: &one}, {Num: &one}, {Num: &one}}}}, nil
+			return &model.ResultTable{Rows: [][]model.Value{{{Num: &one}, {Num: &one}, {Num: &one}, {Num: &one}, {Num: &one}, {Num: &one}, {Num: &one}, {Num: &one}}}}, nil
 		}}
 		if _, err := p.NonNull(ctx, tb, []string{"amount", "order date"}); err != nil {
 			t.Errorf("%s NonNull: %v", name, err)
@@ -117,6 +118,13 @@ func TestProberQueriesOnlyRead(t *testing.T) {
 		if _, _, _, _, err := p.FirstPeriod(ctx, tb, "day", "fiscal_period"); err != nil {
 			t.Errorf("%s FirstPeriod: %v", name, err)
 		}
+		spec := retailcal.Spec{Table: "sales.dim_date", Date: "day", Year: "fiscal_year", Quarter: "fiscal_quarter", Period: "fiscal_period", Week: "fiscal_week"}
+		if _, err := p.CalendarRows(ctx, &discover.Table{Name: "sales.dim_date"}, spec); err != nil {
+			t.Errorf("%s CalendarRows: %v", name, err)
+		}
+		if n, _, err := p.Missing(ctx, tb, "order_date", spec, 5); err != nil || n != 1 {
+			t.Errorf("%s Missing: %d %v", name, n, err)
+		}
 		for _, q := range r.sent {
 			if strings.Contains(q, "SELECT *") {
 				t.Errorf("%s: a query reads whole rows: %s", name, q)
@@ -125,7 +133,7 @@ func TestProberQueriesOnlyRead(t *testing.T) {
 				t.Errorf("%s: SQL Server refuses TOP before DISTINCT: %s", name, q)
 			}
 		}
-		if p.Queries != 6 {
+		if p.Queries != 9 {
 			t.Errorf("%s: %d queries", name, p.Queries)
 		}
 	}

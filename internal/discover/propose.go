@@ -12,6 +12,8 @@ import (
 	"unicode"
 
 	"github.com/countermark-dev/countermark/internal/discover/sqlparse"
+	"github.com/countermark-dev/countermark/internal/model"
+	"github.com/countermark-dev/countermark/internal/retailcal"
 )
 
 // Evidence is where a definition was found.
@@ -50,18 +52,21 @@ type Alt struct {
 
 // Proposal is one measure discovery proposes.
 type Proposal struct {
-	Name         string     `json:"name"`
-	Table        string     `json:"table"`
-	Expr         string     `json:"expr"`
-	Filter       string     `json:"filter,omitempty"`
-	DateColumn   string     `json:"date_column"`
-	FiscalStart  int        `json:"fiscal_start_month,omitempty"`
-	Dims         []Dim      `json:"dimensions,omitempty"`
-	Joins        []Join     `json:"joins,omitempty"`
-	Evidence     []Evidence `json:"evidence,omitempty"`
-	Grade        string     `json:"grade"` // "B" with evidence, "C" from the schema only
-	Notes        []string   `json:"notes,omitempty"`
-	Alternatives []Alt      `json:"alternatives,omitempty"`
+	Name        string `json:"name"`
+	Table       string `json:"table"`
+	Expr        string `json:"expr"`
+	Filter      string `json:"filter,omitempty"`
+	DateColumn  string `json:"date_column"`
+	FiscalStart int    `json:"fiscal_start_month,omitempty"`
+	// Calendar is a retail calendar table the measure's fiscal questions
+	// join to, on its date column.
+	Calendar     *retailcal.Spec `json:"calendar,omitempty"`
+	Dims         []Dim           `json:"dimensions,omitempty"`
+	Joins        []Join          `json:"joins,omitempty"`
+	Evidence     []Evidence      `json:"evidence,omitempty"`
+	Grade        string          `json:"grade"` // "B" with evidence, "C" from the schema only
+	Notes        []string        `json:"notes,omitempty"`
+	Alternatives []Alt           `json:"alternatives,omitempty"`
 
 	agg       string // SUM, COUNT, AVG
 	argPlain  string // what is summed, for the sentence
@@ -136,6 +141,10 @@ var (
 	privateName  = regexp.MustCompile(`(?i)(^|_)(password|passwd|pwd|secret|token|hash|salt|api_?key|private_key|credential|email|e_mail|phone|mobile|fax|ssn|tax_id|iban|card_number|first_?name|last_?name|full_?name|surname|username|user_?name|login|birth_?date|date_of_birth|dob|ip_address|address\d*|street)($|_)`)
 	softDelete   = regexp.MustCompile(`(?i)^(deleted_at|deleted|is_deleted|deleted_on|deleted_date|removed_at)$`)
 	fiscalPeriod = regexp.MustCompile(`(?i)^(fiscal_month|fiscal_period|fiscal_month_number|fiscal_period_number|fiscal_month_of_year)$`)
+	fiscalYear   = regexp.MustCompile(`(?i)^(fiscal_year|fiscal_yr|fiscal_year_number|fiscalyear)$`)
+	fiscalQtr    = regexp.MustCompile(`(?i)^(fiscal_quarter|fiscal_qtr|fiscal_quarter_number|fiscal_quarter_of_year|fiscalquarter)$`)
+	fiscalWeek   = regexp.MustCompile(`(?i)^(fiscal_week|fiscal_wk|fiscal_week_number|fiscal_week_of_year|fiscalweek)$`)
+	calDateName  = []string{"date", "day", "calendar_date", "cal_date", "full_date", "date_day"}
 	datePrefer   = []string{"order_date", "created_at", "transaction_date", "sale_date", "invoice_date", "date", "event_date", "created_date", "booking_date"}
 )
 
@@ -1240,44 +1249,133 @@ func (d *discoverer) duplicates(t *Table) (note, alt string, err error) {
 	return t.Short() + " has no primary key, so repeated rows would be counted more than once.", "", nil
 }
 
-// fiscal reads the fiscal year's first month from a calendar table, when
-// there is one. Calendars that aren't month-aligned are declined.
+// fiscal reads the fiscal year from a calendar table, when there is one:
+// its first month when every fiscal year starts on the 1st of the same
+// month, or else, when the table is a clean 4-4-5, 4-5-4 or 5-4-4
+// calendar with a row for every day, the table itself. Anything else is
+// declined with the reason.
 func (d *discoverer) fiscal() {
 	start := 0
+	var spec *retailcal.Spec
+	var rc *model.RetailCalendar
 	for i := range d.cat.Tables {
 		t := &d.cat.Tables[i]
-		var date, period string
+		var date, period, year, qtr, week string
 		for _, c := range t.Columns {
 			if c.Kind == KindDate && date == "" {
 				date = c.Name
 			}
-			if fiscalPeriod.MatchString(c.Name) && c.Kind == KindNumber {
+			if c.Kind != KindNumber {
+				continue
+			}
+			switch {
+			case fiscalPeriod.MatchString(c.Name):
 				period = c.Name
+			case fiscalYear.MatchString(c.Name):
+				year = c.Name
+			case fiscalQtr.MatchString(c.Name):
+				qtr = c.Name
+			case fiscalWeek.MatchString(c.Name):
+				week = c.Name
+			}
+		}
+		for _, n := range calDateName {
+			if c, ok := t.Col(n); ok && c.Kind == KindDate {
+				date = c.Name
+				break
 			}
 		}
 		if date == "" || period == "" {
 			continue
 		}
+		what := "the fiscal calendar in " + t.Short()
 		minM, maxM, minD, maxD, err := d.p.FirstPeriod(d.ctx, t, date, period)
 		if err != nil {
-			d.res.Declined = append(d.res.Declined, Decline{What: "the fiscal calendar in " + t.Short(), Why: "Countermark couldn't read it: " + err.Error()})
+			d.res.Declined = append(d.res.Declined, Decline{What: what, Why: "Countermark couldn't read it: " + err.Error()})
 			continue
 		}
 		if minM == 0 {
 			continue
 		}
-		if minM != maxM || minD != 1 || maxD != 1 {
-			d.res.Declined = append(d.res.Declined, Decline{What: "the fiscal calendar in " + t.Short(),
-				Why: "Its fiscal periods don't start on the 1st of the same month each year, as in a 4-4-5 or 53-week calendar. Countermark asks about calendar years only."})
+		if minM == maxM && minD == 1 && maxD == 1 {
+			start = minM
+			break
+		}
+		if year == "" {
+			d.res.Declined = append(d.res.Declined, Decline{What: what,
+				Why: "Its fiscal periods don't start on the 1st of the same month each year, and it has no fiscal year column to read a 4-4-5 or 53-week calendar from. Countermark asks about calendar years only."})
 			continue
 		}
-		start = minM
+		s := retailcal.Spec{Table: t.Name, Date: date, Year: year, Period: period, Quarter: qtr, Week: week}
+		rows, err := d.p.CalendarRows(d.ctx, t, s)
+		if err != nil {
+			d.res.Declined = append(d.res.Declined, Decline{What: what, Why: "Countermark couldn't read it: " + err.Error()})
+			continue
+		}
+		c, err := retailcal.Check(s, rows)
+		if err != nil {
+			d.res.Declined = append(d.res.Declined, Decline{What: what,
+				Why: "Its fiscal periods don't start on the 1st of the same month each year, and it isn't a 4-4-5, 4-5-4 or 5-4-4 calendar Countermark can read: " +
+					lowerFirst(err.Error()) + " Countermark asks about calendar years only."})
+			continue
+		}
+		spec, rc = &s, c
 		break
 	}
 	if start > 1 {
 		for i := range d.res.Proposals {
 			d.res.Proposals[i].FiscalStart = start
 		}
+	}
+	if spec != nil {
+		d.useCalendar(*spec, rc)
+	}
+}
+
+func lowerFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToLower(s[:1]) + s[1:]
+}
+
+// useCalendar gives every proposal the retail calendar, when the calendar
+// has a row for every date in the proposal's table. Where it doesn't, the
+// calendar is declined for that table, naming the dates it lacks.
+func (d *discoverer) useCalendar(s retailcal.Spec, rc *model.RetailCalendar) {
+	cal := d.cat.Table(s.Table)
+	what := "quarters and periods"
+	if s.Week != "" {
+		what = "quarters, periods and weeks"
+	}
+	covered := map[string]bool{}
+	for i := range d.res.Proposals {
+		p := &d.res.Proposals[i]
+		k := strings.ToLower(p.Table + "|" + p.DateColumn)
+		ok, seen := covered[k]
+		if !seen {
+			t := d.cat.Table(p.Table)
+			decline := func(why string) {
+				d.res.Declined = append(d.res.Declined, Decline{What: "the fiscal calendar in " + cal.Short() + " for " + t.Short(), Why: why})
+			}
+			n, first, err := d.p.Missing(d.ctx, t, p.DateColumn, s, 5)
+			switch {
+			case err != nil:
+				decline("Countermark couldn't check that it has every date in " + t.Short() + "." + p.DateColumn + ": " + err.Error())
+			case n > 0:
+				decline(retailcal.MissingReason(t.Name, p.DateColumn, s, n, first) +
+					" Countermark uses a calendar table only when it has every date, so it asks about calendar years only for " + t.Short() + ".")
+			default:
+				ok = true
+			}
+			covered[k] = ok
+		}
+		if !ok {
+			continue
+		}
+		c := s
+		p.Calendar = &c
+		p.Notes = append(p.Notes, "Fiscal "+what+" come from "+retailcal.Describe(s, rc)+", joined on "+p.DateColumn+".")
 	}
 }
 

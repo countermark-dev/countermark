@@ -93,6 +93,43 @@ type Calendar struct {
 	MonthFormat string `json:"month_format,omitempty" yaml:"month_format,omitempty"`
 	// FiscalNamedByStart is true when fiscal 2025 starts in 2025, not ends in it.
 	FiscalNamedByStart bool `json:"fiscal_named_by_start,omitempty" yaml:"fiscal_named_by_start,omitempty"`
+	// FiscalPeriod and FiscalWeek are the fields for a retail calendar's
+	// fiscal periods and weeks, when it has them.
+	FiscalPeriod string `json:"fiscal_period,omitempty" yaml:"fiscal_period,omitempty"`
+	FiscalWeek   string `json:"fiscal_week,omitempty" yaml:"fiscal_week,omitempty"`
+	// Retail is a 4-4-5, 4-5-4 or 5-4-4 calendar read from a calendar
+	// table. With it, fiscal years, quarters, periods and weeks are the
+	// table's, and FiscalStart is 0. Fiscal years are named as the table
+	// names them.
+	Retail *RetailCalendar `json:"retail,omitempty" yaml:"retail,omitempty"`
+}
+
+// RetailCalendar is a calendar of fiscal years of 52 or 53 weeks, each cut
+// into periods of whole weeks.
+type RetailCalendar struct {
+	// Pattern is the weeks in each quarter's periods: "4-4-5", "4-5-4" or
+	// "5-4-4", or "4-4-4-4" for 13 periods of 4 weeks.
+	Pattern string       `json:"pattern" yaml:"pattern"`
+	Periods int          `json:"periods" yaml:"periods"` // in a year: 12 or 13
+	Years   []RetailYear `json:"years" yaml:"years"`
+}
+
+// RetailYear is one fiscal year of a retail calendar.
+type RetailYear struct {
+	Year    int            `json:"year" yaml:"year"`
+	Start   time.Time      `json:"start" yaml:"start"`
+	End     time.Time      `json:"end" yaml:"end"` // the last day, not the day after
+	Weeks   int            `json:"weeks" yaml:"weeks"`
+	Periods []RetailPeriod `json:"periods" yaml:"periods"`
+}
+
+// RetailPeriod is one fiscal period.
+type RetailPeriod struct {
+	Number  int       `json:"number" yaml:"number"`
+	Quarter int       `json:"quarter,omitempty" yaml:"quarter,omitempty"` // 0 when quarters aren't known
+	Start   time.Time `json:"start" yaml:"start"`
+	End     time.Time `json:"end" yaml:"end"`
+	Weeks   int       `json:"weeks" yaml:"weeks"`
 }
 
 // FiscalYearValue writes a fiscal year, given as the calendar year it ends in.
@@ -145,6 +182,12 @@ func numFormat(f, def string, n int) string {
 // HasFiscal reports whether the model has a fiscal calendar that differs from the calendar year.
 func (c *Calendar) HasFiscal() bool {
 	return c != nil && c.FiscalStart > 1 && c.FiscalYear != "" && c.FiscalQtr != ""
+}
+
+// HasRetail reports whether the model has a retail calendar read from a
+// calendar table.
+func (c *Calendar) HasRetail() bool {
+	return c != nil && c.Retail != nil && len(c.Retail.Years) > 0 && c.FiscalYear != ""
 }
 
 // ExampleQuery is a question with a query someone already checked, such as a

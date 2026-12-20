@@ -13,10 +13,12 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/countermark-dev/countermark/internal/discover"
 	"github.com/countermark-dev/countermark/internal/engines/sqlm"
 	"github.com/countermark-dev/countermark/internal/model"
+	"github.com/countermark-dev/countermark/internal/retailcal"
 )
 
 // Exec runs one query through the source's read-only guard.
@@ -171,6 +173,41 @@ func (p *Prober) FirstPeriod(ctx context.Context, t *discover.Table, date, col s
 		return 0, 0, 0, 0, err
 	}
 	return int(num(row[0])), int(num(row[1])), int(num(row[2])), int(num(row[3])), nil
+}
+
+func (p *Prober) cal() retailcal.Dialect {
+	return retailcal.Dialect{Ident: p.D.Ident, Table: p.D.Table, Count: p.D.Count, TopFirst: p.D.TopFirst}
+}
+
+// CalendarRows reads a calendar's shape in one grouped SELECT.
+func (p *Prober) CalendarRows(ctx context.Context, t *discover.Table, s retailcal.Spec) ([]retailcal.Row, error) {
+	s.Table = t.Name
+	p.Queries++
+	res, err := p.Run(ctx, retailcal.Query(p.cal(), s))
+	if err != nil {
+		return nil, err
+	}
+	return retailcal.ParseRows(s, res)
+}
+
+// Missing counts the days with no calendar row in one SELECT, and lists
+// the first n in another when there are some.
+func (p *Prober) Missing(ctx context.Context, t *discover.Table, date string, s retailcal.Spec, n int) (int64, []time.Time, error) {
+	row, err := p.one(ctx, retailcal.MissingCount(p.cal(), t.Name, date, s))
+	if err != nil {
+		return 0, nil, err
+	}
+	count := int64(num(row[0]))
+	if count == 0 {
+		return 0, nil, nil
+	}
+	p.Queries++
+	res, err := p.Run(ctx, retailcal.MissingList(p.cal(), t.Name, date, s, n))
+	if err != nil {
+		return 0, nil, err
+	}
+	first, err := retailcal.ParseList(res)
+	return count, first, err
 }
 
 // KindOf sorts a database type into the kinds discovery cares about, and

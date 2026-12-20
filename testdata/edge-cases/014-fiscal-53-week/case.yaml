@@ -2,9 +2,9 @@
 id: 14
 slug: fiscal-53-week
 title: 53-week fiscal years
-description: A calendar table defines 52 or 53-week fiscal years that start on a different day each year.
-trap: The fiscal year doesn't start on the same date each year, so no month-based rule matches it.
-must: Decline the fiscal calendar and say why. Ask about calendar years only.
+description: A calendar table defines 52 or 53-week fiscal years that start on a different day each year, with a fiscal week column.
+trap: The fiscal year doesn't start on the same date each year, so no month-based rule matches it, and a 53-week year has a week the others don't.
+must: Read the calendar table, check its 53-week year puts the extra week in its last period, and join every measure to it for fiscal questions.
 kind: discovery
 tables:
 - name: shop.orders
@@ -42,116 +42,17 @@ tables:
     type: int
   - name: fiscal_period
     type: int
-  rows:
-  - - '2023-07-02'
-    - 2024
-    - 1
-  - - '2023-07-30'
-    - 2024
-    - 2
-  - - '2023-08-27'
-    - 2024
-    - 3
-  - - '2023-10-01'
-    - 2024
-    - 4
-  - - '2023-10-29'
-    - 2024
-    - 5
-  - - '2023-11-26'
-    - 2024
-    - 6
-  - - '2023-12-31'
-    - 2024
-    - 7
-  - - '2024-01-28'
-    - 2024
-    - 8
-  - - '2024-02-25'
-    - 2024
-    - 9
-  - - '2024-03-31'
-    - 2024
-    - 10
-  - - '2024-04-28'
-    - 2024
-    - 11
-  - - '2024-05-26'
-    - 2024
-    - 12
-  - - '2024-06-30'
-    - 2025
-    - 1
-  - - '2024-07-28'
-    - 2025
-    - 2
-  - - '2024-08-25'
-    - 2025
-    - 3
-  - - '2024-09-29'
-    - 2025
-    - 4
-  - - '2024-10-27'
-    - 2025
-    - 5
-  - - '2024-11-24'
-    - 2025
-    - 6
-  - - '2024-12-29'
-    - 2025
-    - 7
-  - - '2025-01-26'
-    - 2025
-    - 8
-  - - '2025-02-23'
-    - 2025
-    - 9
-  - - '2025-03-30'
-    - 2025
-    - 10
-  - - '2025-04-27'
-    - 2025
-    - 11
-  - - '2025-05-25'
-    - 2025
-    - 12
-  - - '2025-06-29'
-    - 2026
-    - 1
-  - - '2025-07-27'
-    - 2026
-    - 2
-  - - '2025-08-24'
-    - 2026
-    - 3
-  - - '2025-09-28'
-    - 2026
-    - 4
-  - - '2025-10-26'
-    - 2026
-    - 5
-  - - '2025-11-23'
-    - 2026
-    - 6
-  - - '2025-12-28'
-    - 2026
-    - 7
-  - - '2026-01-25'
-    - 2026
-    - 8
-  - - '2026-02-22'
-    - 2026
-    - 9
-  - - '2026-03-29'
-    - 2026
-    - 10
-  - - '2026-04-26'
-    - 2026
-    - 11
-  - - '2026-05-24'
-    - 2026
-    - 12
+  - name: fiscal_week
+    type: int
+  generate:
+    count: 1099
+    values:
+      day: days 2023-01-29
+      fiscal_year: runs 2023*371|2024*364|2025*364
+      fiscal_period: runs 1*28|2*35|3*28|4*28|5*35|6*28|7*28|8*35|9*28|10*28|11*35|12*35|1*28|2*35|3*28|4*28|5*35|6*28|7*28|8*35|9*28|10*28|11*35|12*28|1*28|2*35|3*28|4*28|5*35|6*28|7*28|8*35|9*28|10*28|11*35|12*28
+      fiscal_week: runs 1-53*7|1-52*7|1-52*7
 expect:
-  declined:
-  - 53-week
+  calendar: shop.dim_date
   fiscal_start_month: 0
+  notes:
+  - the 4-5-4 calendar in dim_date

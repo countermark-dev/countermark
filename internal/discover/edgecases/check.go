@@ -131,6 +131,17 @@ func Check(t *testing.T, c *Case, res *discover.Result) {
 			}
 		}
 	}
+	if e.Calendar != nil {
+		for _, p := range res.Proposals {
+			got := ""
+			if p.Calendar != nil {
+				got = p.Calendar.Table
+			}
+			if !strings.EqualFold(got, *e.Calendar) {
+				t.Errorf("%s joins the calendar %q for fiscal questions, want %q", p.Name, got, *e.Calendar)
+			}
+		}
+	}
 	for _, a := range e.Alternatives {
 		found := false
 		for _, p := range res.Proposals {

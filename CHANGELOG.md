@@ -13,10 +13,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `score.fail_on_phrasing` or `run --fail-on-phrasing` fails the run, exit 1, when any question is phrasing-sensitive. It needs `--phrasings`.
 - Phrasings you add to the tests file are asked too, and `gen` keeps them when it writes a test again.
 - Edge cases 41 to 44: the same question in another word order, synonyms like revenue and sales, the same number written another way, and a phrasing with no clear answer.
+- Retail calendars in discovery. When a calendar table has a row for every day and defines 4-4-5, 4-5-4 or 5-4-4 fiscal periods, or 13 periods of 4 weeks, in years of 52 or 53 weeks, discovery reads it and uses it for fiscal questions: "fiscal period 3 of FY2025", "Q1 of fiscal 2025", "the 53rd week of fiscal 2024". Each question joins the measure's table to the calendar on the date column, on SQL Server, Postgres, BigQuery and files. A calendar is used only when it has every date in the measure's table; otherwise discovery declines it and names the dates it lacks. A calendar whose pattern isn't clean is declined with the reason.
+- `calendar:` on a measure in countermark.yaml names the calendar table and its columns: `{ table, date_column, fiscal_year, fiscal_period, fiscal_quarter, fiscal_week }`. Discovery writes it, and you can write it yourself. `doctor` checks it.
+- An answer for the calendar months a fiscal period or quarter mostly falls in is named as a fiscal calendar mix-up.
+- Edge cases 045 to 048: a calendar table that stops before the data, one with a missing day, a 53-week year inside the data, and one that changes pattern.
 
 ### Changed
 
 - The sample agent in `countermark demo` and `agent: {kind: demo}` writes a number another way when a question is asked in other words, and reads one casual phrasing with the wrong measure, so `run --phrasings` has something to find. Questions asked as written get the same answers as before.
+- Edge cases 013 and 014, 4-4-5 calendars and 53-week years, now pass by using the calendar table, where they declined it before.
 
 ## [0.3.0] - 2026-12-20
 

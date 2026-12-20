@@ -1,0 +1,60 @@
+# Edge case 47. Docs: https://countermark.sh/docs/edge-cases
+id: 47
+slug: retail-53-week-year
+title: A 53-week year inside the data
+description: A 5-4-4 calendar table with fiscal quarter and week columns has a 53-week year in the middle of the orders.
+trap: The 53rd week belongs to no calendar month or other year, and the year's last period is a week longer than the same period a year later.
+must: Read the calendar, its quarters and its weeks, and join every measure to it, so a question about the 53rd week has a right answer.
+kind: discovery
+tables:
+- name: shop.orders
+  columns:
+  - name: id
+    type: int
+  - name: order_date
+    type: date
+  - name: region
+    type: text
+  - name: channel
+    type: text
+  - name: status
+    type: text
+  - name: amount
+    type: decimal
+  generate:
+    count: 240
+    values:
+      id: seq
+      order_date: days 2024-01-01 3
+      region: cycle North|South|East|West
+      channel: mod 2 Online|Retail
+      status: cycle paid|paid|paid|cancelled
+      amount: cycle 10|20.5|30|45.25|12
+  pk:
+  - id
+- name: shop.dim_date
+  pk:
+  - day
+  columns:
+  - name: day
+    type: date
+  - name: fiscal_year
+    type: int
+  - name: fiscal_quarter
+    type: int
+  - name: fiscal_period
+    type: int
+  - name: fiscal_week
+    type: int
+  generate:
+    count: 1099
+    values:
+      day: days 2023-10-01
+      fiscal_year: runs 2024*371|2025*364|2026*364
+      fiscal_quarter: runs 1*91|2*91|3*91|4*98|1*91|2*91|3*91|4*91|1*91|2*91|3*91|4*91
+      fiscal_period: runs 1*35|2*28|3*28|4*35|5*28|6*28|7*35|8*28|9*28|10*35|11*28|12*35|1*35|2*28|3*28|4*35|5*28|6*28|7*35|8*28|9*28|10*35|11*28|12*28|1*35|2*28|3*28|4*35|5*28|6*28|7*35|8*28|9*28|10*35|11*28|12*28
+      fiscal_week: runs 1-53*7|1-52*7|1-52*7
+expect:
+  calendar: shop.dim_date
+  notes:
+  - fiscal quarters, periods and weeks come from the 5-4-4 calendar in dim_date

@@ -12,6 +12,9 @@ import (
 	"context"
 	"sort"
 	"strings"
+	"time"
+
+	"github.com/countermark-dev/countermark/internal/retailcal"
 )
 
 // Kind is what a column holds, as far as discovery cares.
@@ -150,4 +153,10 @@ type Prober interface {
 	// FirstPeriod gives the smallest and largest calendar month and day of
 	// date where col = 1.
 	FirstPeriod(ctx context.Context, t *Table, date, col string) (minMonth, maxMonth, minDay, maxDay int, err error)
+	// CalendarRows reads a calendar table's shape, as retailcal.Query
+	// does: one row per fiscal year, quarter, period and week.
+	CalendarRows(ctx context.Context, t *Table, s retailcal.Spec) ([]retailcal.Row, error)
+	// Missing counts the days of date in t that have no row in the
+	// calendar, and lists the first n of them.
+	Missing(ctx context.Context, t *Table, date string, s retailcal.Spec, n int) (int64, []time.Time, error)
 }

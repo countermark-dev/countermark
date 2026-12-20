@@ -28,6 +28,7 @@ import (
 	"github.com/countermark-dev/countermark/internal/discover/memdb"
 	"github.com/countermark-dev/countermark/internal/engines/sqlm"
 	"github.com/countermark-dev/countermark/internal/model"
+	"github.com/countermark-dev/countermark/internal/retailcal"
 )
 
 // The discovery edge cases run on real databases too. Each case's tables
@@ -344,6 +345,72 @@ func checkDiscovered(t *testing.T, c *edgecases.Case, res *discover.Result, f fl
 			case math.Abs(*gotV-want) > 1e-6*math.Max(1, math.Abs(want)):
 				t.Errorf("%s: %s gave %v, worked out directly %v", d.name, f.name, *gotV, want)
 			}
+		}
+		if p.Calendar != nil {
+			checkCalendarJoin(t, f, e, p, mem)
+		}
+	}
+}
+
+// checkCalendarJoin compiles fiscal questions on a measure with a retail
+// calendar, runs them, and checks each against the rows between the
+// period's first and last day, worked out directly.
+func checkCalendarJoin(t *testing.T, f flavor, e *sqlm.Engine, p discover.Proposal, mem *memdb.DB) {
+	t.Helper()
+	ctx := context.Background()
+	rows, err := mem.CalendarRows(ctx, &discover.Table{Name: p.Calendar.Table}, *p.Calendar)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc, err := retailcal.Check(*p.Calendar, rows)
+	if err != nil {
+		t.Fatalf("the calendar discovery chose doesn't check: %v", err)
+	}
+	ref := func(field string) string { return p.Table + "[" + p.DateColumn + "." + field + "]" }
+	type ask struct {
+		filters  map[string]string
+		from, to time.Time
+	}
+	var asks []ask
+	for _, y := range rc.Years {
+		fy := strconv.Itoa(y.Year)
+		per := y.Periods[2]
+		asks = append(asks, ask{map[string]string{ref("fiscal_year"): fy, ref("fiscal_period"): "3"}, per.Start, per.End})
+		asks = append(asks, ask{map[string]string{ref("fiscal_year"): fy, ref("fiscal_quarter"): "2"}, y.Periods[3].Start, y.Periods[5].End})
+		if y.Weeks == 53 && p.Calendar.Week != "" {
+			asks = append(asks, ask{map[string]string{ref("fiscal_year"): fy, ref("fiscal_week"): "53"}, y.End.AddDate(0, 0, -6), y.End})
+		}
+	}
+	for _, a := range asks {
+		text, err := e.Compile(model.Query{Measure: p.Name, Filters: a.filters})
+		if err != nil {
+			t.Errorf("%s %v: %v", p.Name, a.filters, err)
+			continue
+		}
+		r, err := e.Execute(ctx, text)
+		if err != nil {
+			t.Errorf("%s: %s: %v", p.Name, text, err)
+			continue
+		}
+		filter := p.DateColumn + " >= DATE '" + a.from.Format("2006-01-02") + "' AND " + p.DateColumn + " < DATE '" + a.to.AddDate(0, 0, 1).Format("2006-01-02") + "'"
+		if p.Filter != "" {
+			filter = "(" + unquote(p.Filter) + ") AND " + filter
+		}
+		want, ok, err := mem.Tables[strings.ToLower(p.Table)].Aggregate(unquote(p.Expr), filter)
+		if err != nil {
+			t.Errorf("%s: worked out directly: %v", p.Name, err)
+			continue
+		}
+		var got *float64
+		if len(r.Rows) == 1 && len(r.Rows[0]) == 1 {
+			got = r.Rows[0][0].Num
+		}
+		switch {
+		case !ok && got == nil:
+		case !ok || got == nil:
+			t.Errorf("%s %v: %s gave %v, worked out directly %v (ok %v): %s", p.Name, a.filters, f.name, got, want, ok, text)
+		case math.Abs(*got-want) > 1e-6*math.Max(1, math.Abs(want)):
+			t.Errorf("%s %v: %s gave %v, worked out directly %v: %s", p.Name, a.filters, f.name, *got, want, text)
 		}
 	}
 }

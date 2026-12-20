@@ -10,12 +10,14 @@ package memdb
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/countermark-dev/countermark/internal/discover"
 	"github.com/countermark-dev/countermark/internal/discover/sqlparse"
+	"github.com/countermark-dev/countermark/internal/retailcal"
 )
 
 // Value is one cell: nil, float64, string, bool or time.Time.
@@ -244,6 +246,126 @@ func (db *DB) FirstPeriod(_ context.Context, t *discover.Table, date, col string
 		}
 	}
 	return minM, maxM, minD, maxD, nil
+}
+
+func dayOf(v Value) (time.Time, bool) {
+	t, ok := v.(time.Time)
+	if !ok {
+		return time.Time{}, false
+	}
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC), true
+}
+
+// CalendarRows implements discover.Prober.
+func (db *DB) CalendarRows(_ context.Context, t *discover.Table, s retailcal.Spec) ([]retailcal.Row, error) {
+	m, err := db.table(t)
+	if err != nil {
+		return nil, err
+	}
+	di, err := m.idx(s.Date)
+	if err != nil {
+		return nil, err
+	}
+	idx := []int{-1, -1, -1, -1}
+	for i, c := range []string{s.Year, s.Quarter, s.Period, s.Week} {
+		if c == "" {
+			continue
+		}
+		if idx[i], err = m.idx(c); err != nil {
+			return nil, err
+		}
+	}
+	type group struct {
+		row  retailcal.Row
+		days map[time.Time]bool
+	}
+	groups := map[[4]int]*group{}
+	var keys [][4]int
+	for _, r := range m.Data {
+		var k [4]int
+		for i, j := range idx {
+			if j < 0 {
+				continue
+			}
+			if f, ok := r[j].(float64); ok {
+				k[i] = int(f)
+			}
+		}
+		g, ok := groups[k]
+		if !ok {
+			g = &group{row: retailcal.Row{Year: k[0], Quarter: k[1], Period: k[2], Week: k[3]}, days: map[time.Time]bool{}}
+			groups[k] = g
+			keys = append(keys, k)
+		}
+		g.row.Rows++
+		d, ok := dayOf(r[di])
+		if !ok {
+			continue
+		}
+		g.days[d] = true
+		if g.row.First.IsZero() || d.Before(g.row.First) {
+			g.row.First = d
+		}
+		if d.After(g.row.Last) {
+			g.row.Last = d
+		}
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		for x := 0; x < 4; x++ {
+			if keys[i][x] != keys[j][x] {
+				return keys[i][x] < keys[j][x]
+			}
+		}
+		return false
+	})
+	var out []retailcal.Row
+	for _, k := range keys {
+		g := groups[k]
+		g.row.Days = int64(len(g.days))
+		out = append(out, g.row)
+	}
+	return out, nil
+}
+
+// Missing implements discover.Prober.
+func (db *DB) Missing(_ context.Context, t *discover.Table, date string, s retailcal.Spec, n int) (int64, []time.Time, error) {
+	m, err := db.table(t)
+	if err != nil {
+		return 0, nil, err
+	}
+	c, err := db.table(&discover.Table{Name: s.Table})
+	if err != nil {
+		return 0, nil, err
+	}
+	di, err := m.idx(date)
+	if err != nil {
+		return 0, nil, err
+	}
+	ci, err := c.idx(s.Date)
+	if err != nil {
+		return 0, nil, err
+	}
+	have := map[time.Time]bool{}
+	for _, r := range c.Data {
+		if d, ok := dayOf(r[ci]); ok {
+			have[d] = true
+		}
+	}
+	missing := map[time.Time]bool{}
+	for _, r := range m.Data {
+		if d, ok := dayOf(r[di]); ok && !have[d] {
+			missing[d] = true
+		}
+	}
+	var days []time.Time
+	for d := range missing {
+		days = append(days, d)
+	}
+	sort.Slice(days, func(i, j int) bool { return days[i].Before(days[j]) })
+	if len(days) > n {
+		return int64(len(missing)), days[:n], nil
+	}
+	return int64(len(missing)), days, nil
 }
 
 // Eval works out a condition on one row: true, false or nil (unknown).

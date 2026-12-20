@@ -79,6 +79,8 @@ type ColumnDef struct {
 //	days 2024-01-01 [step]   one date per row, step days apart
 //	cycle a|b|c    a, b, c, a, ...; "null" is a NULL
 //	mod 7 a|b|c    cycle, but stepping every 7 rows
+//	runs a*28|b*35 a for 28 rows, then b for 35, then again from a;
+//	               1-52*7 is 1 for 7 rows, 2 for 7, up to 52
 type Generate struct {
 	Count  int               `yaml:"count"`
 	Values map[string]string `yaml:"values"`
@@ -109,6 +111,9 @@ type Expect struct {
 	Dimensions []string `yaml:"dimensions"`
 	// Fiscal is the fiscal start month every proposal must have.
 	Fiscal *int `yaml:"fiscal_start_month"`
+	// Calendar is the calendar table every proposal must join for fiscal
+	// questions; empty means none may.
+	Calendar *string `yaml:"calendar"`
 	// Alternatives lists alternatives that must be worked out.
 	Alternatives []MainDef `yaml:"alternatives"`
 	// Notes lists text that must appear in some proposal's notes.
@@ -383,8 +388,54 @@ func generated(rule string, i int, typ string) (memdb.Value, error) {
 			return nil, nil
 		}
 		return typed(v, typ)
+	case "runs":
+		v, err := runValue(strings.Join(f[1:], " "), i)
+		if err != nil {
+			return nil, err
+		}
+		return typed(v, typ)
 	}
-	return nil, fmt.Errorf("the rule %q isn't one of seq, days, cycle and mod", rule)
+	return nil, fmt.Errorf("the rule %q isn't one of seq, days, cycle, mod and runs", rule)
+}
+
+// runValue is row i's value in a runs rule: each part is value*count, or
+// first-last*count for each whole number from first to last in turn.
+func runValue(spec string, i int) (string, error) {
+	type run struct {
+		v string
+		n int
+	}
+	var runs []run
+	total := 0
+	for _, part := range strings.Split(spec, "|") {
+		v, c, ok := strings.Cut(strings.TrimSpace(part), "*")
+		n, err := strconv.Atoi(c)
+		if !ok || err != nil || n < 1 {
+			return "", fmt.Errorf("runs needs value*count, not %q", part)
+		}
+		if a, b, isRange := strings.Cut(v, "-"); isRange {
+			lo, err1 := strconv.Atoi(a)
+			hi, err2 := strconv.Atoi(b)
+			if err1 != nil || err2 != nil || hi < lo {
+				return "", fmt.Errorf("runs has a range %q that isn't first-last", v)
+			}
+			for x := lo; x <= hi; x++ {
+				runs = append(runs, run{strconv.Itoa(x), n})
+				total += n
+			}
+			continue
+		}
+		runs = append(runs, run{v, n})
+		total += n
+	}
+	i %= total
+	for _, r := range runs {
+		if i < r.n {
+			return r.v, nil
+		}
+		i -= r.n
+	}
+	return "", fmt.Errorf("runs: no value for row %d", i)
 }
 
 func typed(v any, typ string) (memdb.Value, error) {

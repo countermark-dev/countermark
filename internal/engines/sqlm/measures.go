@@ -17,6 +17,11 @@
 //	        fiscal_start_month: 7
 //	        dimensions: [region, channel]
 //
+// A retail calendar (4-4-5, 4-5-4 or 5-4-4 periods, 52 or 53-week years)
+// comes from a calendar table instead of fiscal_start_month:
+//
+//	calendar: { table: dbo.dim_date, date_column: day, fiscal_year: fiscal_year, fiscal_period: fiscal_period }
+//
 // With measures, answers are scored (grade A). Without them, the engine
 // falls back to table mode: counts, sums and distinct counts on the tables
 // it finds (grade C, shown but not scored).
@@ -25,10 +30,12 @@ package sqlm
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/countermark-dev/countermark/internal/model"
+	"github.com/countermark-dev/countermark/internal/retailcal"
 )
 
 // Measure is one entry of engine.<name>.measures.
@@ -38,8 +45,12 @@ type Measure struct {
 	Table       string // one table or view, like dbo.orders
 	DateColumn  string
 	FiscalStart int // 1 to 12; 0 or 1 means no fiscal calendar
-	Dimensions  []string
-	Unit        model.Unit
+	// Calendar is a calendar table that defines fiscal years, quarters,
+	// periods and weeks. A fiscal question joins the measure's table to
+	// it on DateColumn.
+	Calendar   *retailcal.Spec
+	Dimensions []string
+	Unit       model.Unit
 	// Filter is a condition every row must meet, in the source's own SQL:
 	// status <> 'cancelled'.
 	Filter string
@@ -86,6 +97,14 @@ func (e *SettingError) Error() string { return e.What }
 
 var nameRE = regexp.MustCompile(`^\pL[\pL\pN_ ]*$`)
 
+// measureKeys and calendarKeys are the settings a measure and its calendar
+// take. config/schema.json lists the same ones.
+var (
+	measureKeys = []string{"name", "expr", "table", "date_column", "fiscal_start_month", "calendar", "dimensions", "unit",
+		"filter", "joins", "evidence", "grade", "alternatives"}
+	calendarKeys = []string{"table", "date_column", "fiscal_year", "fiscal_period", "fiscal_quarter", "fiscal_week"}
+)
+
 // ParseMeasures reads engine.<engine>.measures. raw is what YAML gave: a
 // list of maps. Nil or missing gives no measures.
 func ParseMeasures(engine string, raw any) ([]Measure, error) {
@@ -113,12 +132,11 @@ func ParseMeasures(engine string, raw any) ([]Measure, error) {
 			return strings.TrimSpace(fmt.Sprint(v))
 		}
 		for k := range m {
-			switch k {
-			case "name", "expr", "table", "date_column", "fiscal_start_month", "dimensions", "unit",
-				"filter", "joins", "evidence", "grade", "alternatives":
+			switch {
+			case slices.Contains(measureKeys, k):
 			default:
 				return nil, &SettingError{What: fmt.Sprintf("%s has %s, which isn't a measure setting", at, k),
-					Fix: "use name, expr, table, date_column, fiscal_start_month, dimensions, unit, filter, joins, evidence, grade and alternatives"}
+					Fix: "use name, expr, table, date_column, fiscal_start_month, calendar, dimensions, unit, filter, joins, evidence, grade and alternatives"}
 			}
 		}
 		me := Measure{Name: str("name"), Expr: str("expr"), Table: str("table"), DateColumn: str("date_column"),
@@ -165,6 +183,9 @@ func ParseMeasures(engine string, raw any) ([]Measure, error) {
 				return nil, &SettingError{What: fmt.Sprintf("%s.fiscal_start_month is %s", at, v), Fix: "use a month number from 1 to 12"}
 			}
 			me.FiscalStart = n
+		}
+		if err := parseCalendar(at, m["calendar"], &me); err != nil {
+			return nil, err
 		}
 		switch d := m["dimensions"].(type) {
 		case nil:
@@ -254,6 +275,42 @@ func parseJoins(at string, raw any, me *Measure) error {
 	return nil
 }
 
+// parseCalendar reads a measure's calendar: a table, its date column, and
+// its fiscal year and period columns, with fiscal_quarter and fiscal_week
+// when it has them.
+func parseCalendar(at string, raw any, me *Measure) error {
+	if raw == nil {
+		return nil
+	}
+	fix := "write it as calendar: { table: dbo.dim_date, date_column: day, fiscal_year: fiscal_year, fiscal_period: fiscal_period }"
+	m, ok := raw.(map[string]any)
+	if !ok {
+		return &SettingError{What: at + ".calendar isn't a map", Fix: fix}
+	}
+	s := func(k string) string { return strings.TrimSpace(fmt.Sprint(orEmpty(m[k]))) }
+	for k := range m {
+		switch {
+		case slices.Contains(calendarKeys, k):
+		default:
+			return &SettingError{What: fmt.Sprintf("%s.calendar has %s, which isn't a calendar setting", at, k),
+				Fix: "use table, date_column, fiscal_year, fiscal_period, fiscal_quarter and fiscal_week"}
+		}
+	}
+	c := &retailcal.Spec{Table: s("table"), Date: s("date_column"), Year: s("fiscal_year"), Period: s("fiscal_period"),
+		Quarter: s("fiscal_quarter"), Week: s("fiscal_week")}
+	for _, req := range []struct{ k, v string }{{"table", c.Table}, {"date_column", c.Date}, {"fiscal_year", c.Year}, {"fiscal_period", c.Period}} {
+		if req.v == "" {
+			return &SettingError{What: at + ".calendar has no " + req.k, Fix: fix}
+		}
+	}
+	if me.FiscalStart > 1 {
+		return &SettingError{What: at + " has both fiscal_start_month and calendar",
+			Fix: "use fiscal_start_month for a fiscal year that starts on the 1st of a month, or calendar for a 4-4-5 or 53-week calendar, not both"}
+	}
+	me.Calendar = c
+	return nil
+}
+
 func orEmpty(v any) any {
 	if v == nil {
 		return ""
@@ -319,6 +376,9 @@ const (
 	monthField      = ".month"
 	fiscalYearField = ".fiscal_year"
 	fiscalQtrField  = ".fiscal_quarter"
+	// With a calendar table only.
+	fiscalPeriodField = ".fiscal_period"
+	fiscalWeekField   = ".fiscal_week"
 )
 
 // Group is measures that share a table, date column, fiscal year and
@@ -329,6 +389,7 @@ type Group struct {
 	Table    string
 	Date     string
 	Fiscal   int
+	Calendar *retailcal.Spec
 	Dims     []string
 	Measures []Measure
 	Grade    model.Grade
@@ -345,10 +406,15 @@ func Groups(ms []Measure) []*Group {
 		if grade == "" {
 			grade = model.GradeA
 		}
-		key := fmt.Sprintf("%s|%s|%d|%s|%s", strings.ToLower(m.Table), strings.ToLower(m.DateColumn), fiscalOf(m.FiscalStart), strings.Join(dims, ","), grade)
+		cal := ""
+		if m.Calendar != nil {
+			c := m.Calendar
+			cal = strings.ToLower(strings.Join([]string{c.Table, c.Date, c.Year, c.Period, c.Quarter, c.Week}, ","))
+		}
+		key := fmt.Sprintf("%s|%s|%d|%s|%s|%s", strings.ToLower(m.Table), strings.ToLower(m.DateColumn), fiscalOf(m.FiscalStart), strings.Join(dims, ","), grade, cal)
 		g, ok := idx[key]
 		if !ok {
-			g = &Group{Key: key, Table: m.Table, Date: m.DateColumn, Fiscal: fiscalOf(m.FiscalStart), Dims: dims, Grade: grade}
+			g = &Group{Key: key, Table: m.Table, Date: m.DateColumn, Fiscal: fiscalOf(m.FiscalStart), Calendar: m.Calendar, Dims: dims, Grade: grade}
 			idx[key] = g
 			out = append(out, g)
 		}
@@ -386,6 +452,16 @@ func (g *Group) Catalog() *model.Catalog {
 	if g.Fiscal > 1 {
 		cal.FiscalYear, cal.FiscalQtr, cal.FiscalStart = g.Date+fiscalYearField, g.Date+fiscalQtrField, g.Fiscal
 		cal.FiscalYearFormat, cal.FiscalQtrFormat = "%d", "%d"
+	}
+	if c := g.Calendar; c != nil {
+		// The engine's Catalogs reads the calendar into cal.Retail; until
+		// then, and if it can't, there are no fiscal questions.
+		cal.FiscalYear, cal.FiscalQtr = g.Date+fiscalYearField, g.Date+fiscalQtrField
+		cal.FiscalYearFormat, cal.FiscalQtrFormat = "%d", "%d"
+		cal.FiscalPeriod = g.Date + fiscalPeriodField
+		if c.Week != "" {
+			cal.FiscalWeek = g.Date + fiscalWeekField
+		}
 	}
 	cat.Calendar = cal
 	return cat

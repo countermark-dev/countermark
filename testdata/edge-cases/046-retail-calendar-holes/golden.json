@@ -1,0 +1,62 @@
+{
+  "proposals": [
+    {
+      "sentence": "Number of orders: the number of rows in orders, by region, channel or status. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "number_of_orders",
+      "table": "shop.orders",
+      "expr": "COUNT(*)",
+      "date_column": "order_date",
+      "dimensions": [
+        {
+          "name": "region",
+          "column": "region",
+          "table": "shop.orders"
+        },
+        {
+          "name": "channel",
+          "column": "channel",
+          "table": "shop.orders"
+        },
+        {
+          "name": "status",
+          "column": "status",
+          "table": "shop.orders"
+        }
+      ],
+      "grade": "C"
+    },
+    {
+      "sentence": "Amount: the sum of amount on orders, by region, channel or status. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "amount",
+      "table": "shop.orders",
+      "expr": "SUM(amount)",
+      "date_column": "order_date",
+      "dimensions": [
+        {
+          "name": "region",
+          "column": "region",
+          "table": "shop.orders"
+        },
+        {
+          "name": "channel",
+          "column": "channel",
+          "table": "shop.orders"
+        },
+        {
+          "name": "status",
+          "column": "status",
+          "table": "shop.orders"
+        }
+      ],
+      "grade": "C"
+    }
+  ],
+  "declined": [
+    {
+      "what": "the fiscal calendar in dim_date",
+      "why": "Its fiscal periods don't start on the 1st of the same month each year, and it isn't a 4-4-5, 4-5-4 or 5-4-4 calendar Countermark can read: fiscal period 12 of FY2025 runs from 2025-05-25 to 2025-06-28 but has 34 days, so some days are missing. Countermark asks about calendar years only."
+    }
+  ],
+  "parsed": 0,
+  "skipped": 0
+}
