@@ -4,7 +4,7 @@ slug: dashboard-parameter-without-saved-value
 title: A dashboard parameter with no saved value
 description: Two datasets take a parameter. One parameter is saved at 2025; the other, a region, has no saved value, so each viewer picks one.
 trap: With no saved value there is no single right answer, and guessing a value would test a question nobody asked. A saved value left out of the question would make it ask about every year.
-must: Fill in the saved value as a checked literal and name it in the question. Skip the widget whose parameter has no saved value, and count it.
+must: Put the saved value in the SQL as a checked literal and name it in the question. Skip the widget whose parameter has no saved value, and count it.
 kind: dashboard
 dashboard:
   columns:
