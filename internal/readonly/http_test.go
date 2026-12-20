@@ -136,6 +136,7 @@ func firstString(e ast.Expr) string {
 var allowed = []struct{ call, why string }{
 	{"internal/databricks/auth.go reachable GET /oidc/.well-known/oauth-authorization-server", "reads the workspace's public OAuth metadata, only to check the host answers before a browser sign-in opens"},
 	{"internal/databricks/auth.go postForm POST (no path)", "gets a sign-in token"},
+	{"internal/databricks/lakeview.go Client.Dashboard GET /api/2.0/lakeview/dashboards/", "reads an AI/BI dashboard's draft: its datasets, pages and widgets. Lakeview API, GET only"},
 	{"internal/databricks/genie.go Client.Ask GET (no path)", "polls Genie for the answer to our question"},
 	{"internal/databricks/genie.go Client.Ask GET /attachments/", "reads the result of the query Genie ran"},
 	{"internal/databricks/genie.go Client.Ask POST /start-conversation", "asks Genie a test question, as a user would"},
@@ -145,8 +146,8 @@ var allowed = []struct{ call, why string }{
 	{"internal/bigquery/client.go Client.Query POST /bigquery/v2/projects/", "runs a query, after readonly.CheckSelect and a dry run that says it's a SELECT"},
 	{"internal/bigquery/client.go Client.dryRun POST /bigquery/v2/projects/", "asks BigQuery what kind of statement a query is, without running it"},
 	{"internal/bigquery/client.go Client.results GET /bigquery/v2/projects/", "waits for a query's result, or reads its next page"},
-	{"internal/databricks/statements.go Client.Execute GET /api/2.0/sql/statements/", "polls for a query's result"},
-	{"internal/databricks/statements.go Client.Execute POST /api/2.0/sql/statements", "runs a query, after readonly.Check"},
+	{"internal/databricks/statements.go Client.statement GET /api/2.0/sql/statements/", "polls for a query's result"},
+	{"internal/databricks/statements.go Client.statement POST /api/2.0/sql/statements", "runs a query, after readonly.Check"},
 	{"internal/databricks/statements.go Client.Table GET (no path)", "reads the next part of a query's result"},
 	{"internal/databricks/statements.go Client.Warehouse GET /api/2.0/sql/warehouses/", "reads a SQL warehouse's state"},
 	{"internal/databricks/statements.go Client.cancel POST /api/2.0/sql/statements/", "cancels Countermark's own query when a run stops"},

@@ -29,6 +29,8 @@ type Settings struct {
 	MetricViews []ViewRef
 	Tables      []string // catalog.schema.table, or catalog.schema for every table in it
 	TableMax    int
+	// Dashboards are AI/BI dashboards whose widgets become questions.
+	Dashboards []DashboardRef
 }
 
 // ViewRef is a metric view named in the config.
@@ -54,6 +56,7 @@ type Session struct {
 	numeric  map[string]bool
 	tables   []string
 	scalars  map[string]bool
+	dashes   []*DashSource
 	// spokenSet is true once shared measure names have been qualified.
 	spokenSet bool
 }
@@ -212,6 +215,11 @@ func (s *Session) Build(ctx context.Context) ([]model.TruthSource, error) {
 		addTable(t)
 	}
 	out = append(out, tables...)
+	for _, ref := range s.S.Dashboards {
+		d := &DashSource{s: s, ref: ref}
+		s.dashes = append(s.dashes, d)
+		out = append(out, d)
+	}
 	if denied && len(out) == 0 {
 		return nil, &SetupDenied{Space: sp.Title}
 	}
