@@ -1,0 +1,51 @@
+# Edge case 52. Docs: https://countermark.sh/docs/edge-cases
+id: 52
+slug: history-nothing-usable
+title: A history with nothing usable in it
+description: Every query in history is one Countermark sent, SQL the parser can't read with certainty, a query on a table it can't see, or one with no aggregate.
+trap: Guessing at what those queries meant, or taking Countermark's own questions as what people ask, would make it agree with itself.
+must: Leave every one out and say why, then write the usual questions as if history had not been asked for.
+kind: history
+tables:
+- name: shop.orders
+  columns:
+  - name: id
+    type: int
+  - name: order_date
+    type: date
+  - name: region
+    type: text
+  - name: amount
+    type: decimal
+  generate:
+    count: 731
+    values:
+      id: seq
+      order_date: days 2024-01-01
+      region: cycle North|South|East|West
+      amount: cycle 10|20.5|30|45.25|12
+  pk:
+  - id
+measures:
+- name: revenue
+  expr: SUM(amount)
+  table: shop.orders
+  date_column: order_date
+  dimensions: [region]
+history:
+- sql: SELECT SUM(amount) AS v FROM shop.orders WHERE region = 'North'
+  runs: 900
+- sql: SELECT region AS k, SUM(amount) AS v FROM shop.orders GROUP BY region ORDER BY v DESC LIMIT 3
+  runs: 300
+- sql: SELECT DISTINCT region AS countermark_k FROM shop.orders WHERE region IN ('North')
+  runs: 20
+- sql: WITH t AS (SELECT region, amount FROM shop.orders) SELECT region, SUM(amount) FROM t GROUP BY region
+  runs: 50
+- sql: SELECT SUM(amount) FROM shop.orders_archive WHERE region = 'North'
+  runs: 40
+- sql: SELECT MAX(amount) FROM shop.orders WHERE region = 'East'
+  runs: 30
+expect:
+  history:
+    questions: 0
+    left_out: [a query Countermark sent, SQL outside what Countermark reads with certainty, a query on a table not in the catalog, a query with no aggregate Countermark can use]

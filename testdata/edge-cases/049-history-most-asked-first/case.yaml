@@ -1,0 +1,59 @@
+# Edge case 49. Docs: https://countermark.sh/docs/edge-cases
+id: 49
+slug: history-most-asked-first
+title: The questions people ask most
+description: Query history shows the filter values, periods and groupings a team uses most, each query run a different number of times.
+trap: Picking questions at random tests slices nobody asks about, and can miss the ones the team checks every day.
+must: Ask first what history asks most, ranked by how often each query ran, and keep only the number of queries, never their text.
+kind: history
+tables:
+- name: shop.orders
+  columns:
+  - name: id
+    type: int
+  - name: order_date
+    type: date
+  - name: region
+    type: text
+  - name: channel
+    type: text
+  - name: status
+    type: text
+  - name: amount
+    type: decimal
+  generate:
+    count: 731
+    values:
+      id: seq
+      order_date: days 2024-01-01
+      region: cycle North|South|East|West
+      channel: cycle Online|Retail|Partner|Phone|Online
+      status: cycle paid|paid|paid|cancelled
+      amount: cycle 10|20.5|30|45.25|12
+  pk:
+  - id
+measures:
+- name: revenue
+  expr: SUM(amount)
+  table: shop.orders
+  date_column: order_date
+  filter: status <> 'cancelled'
+  dimensions: [region, channel]
+- name: orders
+  expr: COUNT(*)
+  table: shop.orders
+  date_column: order_date
+  dimensions: [region, channel]
+history:
+- sql: SELECT SUM(amount) AS revenue FROM shop.orders WHERE status <> 'cancelled' AND region = 'North' AND order_date >= '2025-01-01' AND order_date < '2026-01-01'
+  runs: 300
+- sql: SELECT o.channel, SUM(o.amount) FROM shop.orders o WHERE o.status <> 'cancelled' GROUP BY o.channel
+  runs: 120
+- sql: SELECT COUNT(*) AS n FROM shop.orders WHERE YEAR(order_date) = 2024 AND channel = 'Online'
+  runs: 45
+- sql: SELECT region, SUM(amount) FROM shop.orders GROUP BY region ORDER BY 2 DESC
+  runs: 12
+expect:
+  history:
+    questions: 4
+    values: [North, Online]

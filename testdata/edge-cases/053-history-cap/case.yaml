@@ -1,0 +1,56 @@
+# Edge case 53. Docs: https://countermark.sh/docs/edge-cases
+id: 53
+slug: history-cap
+title: More questions in history than the cap
+description: History asks about six regions, two of them the same number of times, and two queries ask the same thing in different words.
+trap: Taking all of them crowds out the usual questions, and a tie broken by chance gives different tests each run.
+must: Take at most the cap, most run first, add up queries that ask the same thing, break ties the same way every time, and fill the rest of the plan with the usual questions.
+kind: history
+tables:
+- name: shop.orders
+  columns:
+  - name: id
+    type: int
+  - name: order_date
+    type: date
+  - name: region
+    type: text
+  - name: amount
+    type: decimal
+  generate:
+    count: 731
+    values:
+      id: seq
+      order_date: days 2024-01-01
+      region: cycle North|South|East|West|Central|Coastal
+      amount: cycle 10|20.5|30|45.25|12
+  pk:
+  - id
+measures:
+- name: revenue
+  expr: SUM(amount)
+  table: shop.orders
+  date_column: order_date
+  dimensions: [region]
+history:
+- sql: SELECT SUM(amount) FROM shop.orders WHERE region = 'North'
+  runs: 30
+- sql: SELECT SUM(o.amount) AS total FROM shop.orders o WHERE o.region = 'North'
+  runs: 30
+- sql: SELECT SUM(amount) FROM shop.orders WHERE region = 'South'
+  runs: 50
+- sql: SELECT SUM(amount) FROM shop.orders WHERE region = 'East'
+  runs: 50
+- sql: SELECT SUM(amount) FROM shop.orders WHERE region = 'West'
+  runs: 30
+- sql: SELECT SUM(amount) FROM shop.orders WHERE region = 'Central'
+  runs: 20
+- sql: SELECT SUM(amount) FROM shop.orders WHERE region = 'Coastal'
+  runs: 10
+expect:
+  history:
+    max: 3
+    questions: 3
+    capped: 3
+    values: [North, East, South]
+    not_values: [West, Central, Coastal]

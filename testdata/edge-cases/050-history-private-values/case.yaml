@@ -1,0 +1,71 @@
+# Edge case 50. Docs: https://countermark.sh/docs/edge-cases
+id: 50
+slug: history-private-values
+title: Private columns and personal values in history
+description: The most run queries filter by a customer's email, a flag kept as a number, and references that are card numbers, IBANs and phone numbers.
+trap: Taking the values people filter by most would copy personal data into questions, the tests file and the report.
+must: Never take a value from a column discovery treats as private, and drop any value that looks like an email, a phone, card or account number, a national ID or a UUID, while keeping values like Q1-2025 and UK-North.
+kind: history
+tables:
+- name: shop.orders
+  columns:
+  - name: id
+    type: int
+  - name: order_date
+    type: date
+  - name: region
+    type: text
+  - name: campaign
+    type: text
+  - name: customer_email
+    type: text
+  - name: reference
+    type: text
+  - name: is_test
+    type: int
+  - name: amount
+    type: decimal
+  generate:
+    count: 731
+    values:
+      id: seq
+      order_date: days 2024-01-01
+      region: cycle UK-North|UK-South|EU-West|EU-East
+      campaign: cycle Q1-2025|Q2-2025|Q3-2025|Q4-2025
+      customer_email: cycle ana@example.com|ben@example.com
+      reference: cycle 4111 1111 1111 1111|GB82 WEST 1234 5698 7654 32|+44 20 7946 0958|123-45-6789|R-100
+      is_test: cycle 0
+      amount: cycle 10|20.5|30|45.25|12
+  pk:
+  - id
+measures:
+- name: revenue
+  expr: SUM(amount)
+  table: shop.orders
+  date_column: order_date
+  dimensions: [region, campaign, customer_email, reference]
+history:
+- sql: SELECT SUM(amount) FROM shop.orders WHERE customer_email = 'ana@example.com'
+  runs: 500
+- sql: SELECT SUM(amount) FROM shop.orders WHERE reference = '4111 1111 1111 1111'
+  runs: 400
+- sql: SELECT SUM(amount) FROM shop.orders WHERE reference = 'GB82 WEST 1234 5698 7654 32'
+  runs: 300
+- sql: SELECT SUM(amount) FROM shop.orders WHERE reference = '+44 20 7946 0958'
+  runs: 250
+- sql: SELECT SUM(amount) FROM shop.orders WHERE reference = '123-45-6789'
+  runs: 240
+- sql: SELECT SUM(amount) FROM shop.orders WHERE is_test = 0
+  runs: 220
+- sql: SELECT SUM(amount) FROM shop.orders WHERE region = 'UK-North'
+  runs: 200
+- sql: SELECT SUM(amount) FROM shop.orders WHERE campaign = 'Q1-2025'
+  runs: 150
+- sql: SELECT customer_email, SUM(amount) FROM shop.orders GROUP BY customer_email
+  runs: 100
+expect:
+  history:
+    questions: 2
+    values: [UK-North, Q1-2025]
+    not_values: ['4111', GB82, '+44', '123-45', example.com]
+    left_out: [a private column, a value that looks like personal data]

@@ -1,0 +1,47 @@
+# Edge case 51. Docs: https://countermark.sh/docs/edge-cases
+id: 51
+slug: history-values-not-in-data
+title: Values in history that aren't in the data
+description: History holds filter values the data no longer has, a region that was renamed and a value typed in the wrong case.
+trap: A question about a value with no rows has no right answer, or an answer of zero that tests nothing.
+must: Check every value against the data with one read-only query per dimension, and leave out each value that isn't there.
+kind: history
+tables:
+- name: shop.orders
+  columns:
+  - name: id
+    type: int
+  - name: order_date
+    type: date
+  - name: region
+    type: text
+  - name: amount
+    type: decimal
+  generate:
+    count: 731
+    values:
+      id: seq
+      order_date: days 2024-01-01
+      region: cycle North|South|East|West
+      amount: cycle 10|20.5|30|45.25|12
+  pk:
+  - id
+measures:
+- name: revenue
+  expr: SUM(amount)
+  table: shop.orders
+  date_column: order_date
+  dimensions: [region]
+history:
+- sql: SELECT SUM(amount) FROM shop.orders WHERE region = 'Atlantis'
+  runs: 500
+- sql: SELECT SUM(amount) FROM shop.orders WHERE region = 'north'
+  runs: 300
+- sql: SELECT SUM(amount) FROM shop.orders WHERE region = 'South'
+  runs: 100
+expect:
+  history:
+    questions: 1
+    values: [South]
+    not_values: [Atlantis, north]
+    left_out: [a value not in the data]
