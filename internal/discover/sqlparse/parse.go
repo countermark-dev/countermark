@@ -213,18 +213,31 @@ func (c Case) String() string {
 const maxDepth = 200
 
 type parser struct {
-	t     []token
-	i     int
-	depth int
+	t         []token
+	i         int
+	depth     int
+	dateParts bool
 }
 
 // Parse reads one SELECT statement. A trailing semicolon is allowed.
 func Parse(sql string) (*Select, error) {
+	return parse(sql, false)
+}
+
+// ParseDateParts is Parse that also reads the date part functions in
+// funcsDatePart, only in WHERE: YEAR(order_date) = 2025. Query history
+// filters by period this way. Their meaning differs between dialects, so
+// discovery never reads them into a definition.
+func ParseDateParts(sql string) (*Select, error) {
+	return parse(sql, true)
+}
+
+func parse(sql string, dateParts bool) (*Select, error) {
 	toks, err := lex(sql)
 	if err != nil {
 		return nil, err
 	}
-	p := &parser{t: toks}
+	p := &parser{t: toks, dateParts: dateParts}
 	s, err := p.selectStmt()
 	if err != nil {
 		return nil, err
@@ -255,6 +268,25 @@ func Parse(sql string) (*Select, error) {
 		})
 		if bad != "" {
 			return nil, p.unsupported("the function " + bad + " outside a grouping")
+		}
+	}
+	// A date part function is read only in WHERE.
+	outside := append([]Expr{s.Having}, s.GroupBy...)
+	for _, it := range s.Items {
+		outside = append(outside, it.Expr)
+	}
+	for _, j := range s.Joins {
+		outside = append(outside, j.On)
+	}
+	for _, e := range outside {
+		bad := ""
+		Walk(e, func(x Expr) {
+			if c, ok := x.(Call); ok && funcsDatePart[c.Name] {
+				bad = c.Name
+			}
+		})
+		if bad != "" {
+			return nil, p.unsupported("the function " + bad + " outside WHERE")
 		}
 	}
 	return s, nil
@@ -919,6 +951,9 @@ var funcsKnown = map[string]bool{
 // definition.
 var funcsGrouping = map[string]bool{"DATE_TRUNC": true}
 
+// funcsDatePart are read only by ParseDateParts, and only in WHERE.
+var funcsDatePart = map[string]bool{"YEAR": true, "QUARTER": true, "MONTH": true, "DATEPART": true, "DATE_PART": true}
+
 func (p *parser) primary() (Expr, error) {
 	if err := p.enter(); err != nil {
 		return nil, err
@@ -1045,7 +1080,7 @@ func (p *parser) call(name string) (Expr, error) {
 		}
 		return a, nil
 	}
-	if !funcsKnown[name] && !funcsGrouping[name] {
+	if !funcsKnown[name] && !funcsGrouping[name] && !(p.dateParts && funcsDatePart[name]) {
 		return nil, p.unsupported("the function " + name)
 	}
 	c := Call{Name: name}

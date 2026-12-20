@@ -58,7 +58,7 @@ func FromSQL(cat *discover.Catalog) *Read {
 			continue
 		}
 		r.Statements++
-		sel, err := sqlparse.Parse(d.SQL)
+		sel, err := sqlparse.ParseDateParts(d.SQL)
 		if err != nil {
 			r.Dropped[ReasonUnreadable]++
 			continue
