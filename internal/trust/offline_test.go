@@ -17,7 +17,7 @@ func TestRightAnswersCannotReachTheNetwork(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("the go command isn't on PATH")
 	}
-	pkgs := []string{"score", "gen", "discover", "discover/dbread", "discover/sqlparse", "engines/sqlm", "readonly", "report", "trust"}
+	pkgs := []string{"score", "gen", "discover", "discover/dbread", "discover/sqlparse", "history", "engines/sqlm", "readonly", "report", "trust"}
 	for _, p := range pkgs {
 		out, err := exec.Command("go", "list", "-deps", "github.com/countermark-dev/countermark/internal/"+p).Output()
 		if err != nil {
