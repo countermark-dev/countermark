@@ -12,6 +12,7 @@ import (
 	"github.com/countermark-dev/countermark/internal/discover"
 	"github.com/countermark-dev/countermark/internal/model"
 	"github.com/countermark-dev/countermark/internal/readonly"
+	"github.com/countermark-dev/countermark/internal/retailcal"
 )
 
 const kqlSchemaAnswer = `{"Databases":{"Sales":{"Name":"Sales","Tables":{
@@ -179,6 +180,50 @@ func TestKQLProberQueries(t *testing.T) {
 		}
 	}
 	if p.Queries != 4 {
+		t.Errorf("counted %d", p.Queries)
+	}
+}
+
+func TestKQLProberCalendar(t *testing.T) {
+	var sent []string
+	p := &KQLProber{Run: func(_ context.Context, q string) (*model.ResultTable, error) {
+		if err := readonly.CheckKQL(q); err != nil {
+			t.Fatalf("%q: %v", q, err)
+		}
+		sent = append(sent, q)
+		num := func(f float64) model.Value { return model.Value{Num: &f} }
+		switch {
+		case strings.Contains(q, "countermark_first"):
+			return &model.ResultTable{Rows: [][]model.Value{{num(2025), num(1), {Text: "2024-06-30T00:00:00Z"}, {Text: "2024-07-27T00:00:00Z"}, num(28), num(28)}}}, nil
+		case strings.Contains(q, "sort by countermark_day"):
+			return &model.ResultTable{Rows: [][]model.Value{{{Text: "2026-07-01T00:00:00Z"}}}}, nil
+		default:
+			return &model.ResultTable{Rows: [][]model.Value{{num(3)}}}, nil
+		}
+	}}
+	s := retailcal.Spec{Table: "ignored", Date: "Day", Year: "FiscalYear", Period: "FiscalPeriod"}
+	rows, err := p.CalendarRows(context.Background(), &discover.Table{Name: "Retail Calendar"}, s)
+	if err != nil || len(rows) != 1 || rows[0].Year != 2025 || rows[0].Period != 1 || rows[0].Days != 28 {
+		t.Fatalf("rows %+v %v", rows, err)
+	}
+	n, first, err := p.Missing(context.Background(), &discover.Table{Name: "Orders"}, "OrderDate", retailcal.Spec{Table: "Retail Calendar", Date: "Day"}, 5)
+	if err != nil || n != 3 || len(first) != 1 || first[0].Format("2006-01-02") != "2026-07-01" {
+		t.Fatalf("missing %d %v %v", n, first, err)
+	}
+	want := []string{
+		"['Retail Calendar'] | summarize countermark_first = min(startofday(Day)), countermark_last = max(startofday(Day)), countermark_n = count(), countermark_d = count_distinct(startofday(Day)) by countermark_y = FiscalYear, countermark_p = FiscalPeriod | sort by countermark_y asc, countermark_p asc | take 5001",
+		"Orders | where isnotnull(OrderDate) | summarize by countermark_day = startofday(OrderDate) | where countermark_day !in ((['Retail Calendar'] | project startofday(Day))) | summarize countermark_n = count()",
+		"Orders | where isnotnull(OrderDate) | summarize by countermark_day = startofday(OrderDate) | where countermark_day !in ((['Retail Calendar'] | project startofday(Day))) | sort by countermark_day asc | take 5",
+	}
+	if len(sent) != len(want) {
+		t.Fatalf("sent %v", sent)
+	}
+	for i := range want {
+		if sent[i] != want[i] {
+			t.Errorf("query %d:\n got %s\nwant %s", i, sent[i], want[i])
+		}
+	}
+	if p.Queries != 3 {
 		t.Errorf("counted %d", p.Queries)
 	}
 }

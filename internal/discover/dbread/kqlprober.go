@@ -8,10 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/countermark-dev/countermark/internal/discover"
 	"github.com/countermark-dev/countermark/internal/engines/kql"
 	"github.com/countermark-dev/countermark/internal/model"
+	"github.com/countermark-dev/countermark/internal/retailcal"
 )
 
 // KQLProber answers discovery's questions with one KQL query each, every
@@ -145,4 +147,35 @@ func (p *KQLProber) FirstPeriod(ctx context.Context, t *discover.Table, date, co
 		return 0, 0, 0, 0, err
 	}
 	return int(num(row[0])), int(num(row[1])), int(num(row[2])), int(num(row[3])), nil
+}
+
+// CalendarRows reads a calendar's shape in one grouped query.
+func (p *KQLProber) CalendarRows(ctx context.Context, t *discover.Table, s retailcal.Spec) ([]retailcal.Row, error) {
+	s.Table = t.Name
+	p.Queries++
+	res, err := p.Run(ctx, kql.CalendarQuery(s))
+	if err != nil {
+		return nil, err
+	}
+	return retailcal.ParseRows(s, res)
+}
+
+// Missing counts the days with no calendar row in one query, and lists
+// the first n in another when there are some.
+func (p *KQLProber) Missing(ctx context.Context, t *discover.Table, date string, s retailcal.Spec, n int) (int64, []time.Time, error) {
+	row, err := p.one(ctx, kql.MissingCountQuery(t.Name, date, s))
+	if err != nil {
+		return 0, nil, err
+	}
+	count := int64(num(row[0]))
+	if count == 0 {
+		return 0, nil, nil
+	}
+	p.Queries++
+	res, err := p.Run(ctx, kql.MissingListQuery(t.Name, date, s, n))
+	if err != nil {
+		return 0, nil, err
+	}
+	first, err := retailcal.ParseList(res)
+	return count, first, err
 }
