@@ -33,6 +33,8 @@ tables:
 history:
 - sql: "['Order Lines'] | where isnotempty(['Ship Date']) | summarize store_sales = sum(['Unit Price']) by ['Store Name']"
   runs: 22
+- sql: "['Order Lines'] | where isnotempty(['Ship Date']) | summarize store_sales = sum(['Unit Price'])"
+  runs: 8
 expect:
   main:
   - table: Order Lines

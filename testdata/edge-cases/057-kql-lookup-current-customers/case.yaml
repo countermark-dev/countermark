@@ -4,7 +4,7 @@ slug: kql-lookup-current-customers
 title: A lookup to the current row of each customer
 description: Customers keeps a row for every change to a customer, with IsCurrent marking the current one. Queries look up the current row to slice Sales by segment.
 trap: A lookup to every row of Customers would repeat the sales of customers who changed segment.
-must: "Take the join only with IsCurrent == true, which makes the key unique, and write the join's filter in KQL."
+must: Count the lookup to IsCurrent == true rows as evidence, because that filter makes the key unique, and skip the lookup to every row, which may repeat sales.
 kind: discovery
 dialect: kql
 tables:
@@ -59,9 +59,12 @@ tables:
 history:
 - sql: Sales | lookup kind=leftouter (Customers | where IsCurrent == true) on $left.CustomerId == $right.Id | summarize sales = sum(Amount) by Segment
   runs: 30
+- sql: Sales | lookup kind=leftouter (Customers) on $left.CustomerId == $right.Id | summarize sales = sum(Amount) by Segment
+  runs: 5
 expect:
   main:
   - table: Sales
     expr: sum(Amount)
     filter: ''
     grade: B
+  skipped: 1

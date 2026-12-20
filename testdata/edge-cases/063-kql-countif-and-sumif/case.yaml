@@ -44,6 +44,10 @@ history:
   runs: 45
 - sql: Sales | summarize kept_sales = sumif(Amount, Status != 'Returned') by Region
   runs: 35
+- sql: Sales | summarize returned_orders = countif(Status == 'Returned') by Channel
+  runs: 12
+- sql: Sales | where OrderDate >= datetime(2024-06-01) | summarize kept_sales = sumif(Amount, Status != 'Returned')
+  runs: 9
 expect:
   main:
   - table: Sales
