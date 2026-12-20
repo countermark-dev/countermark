@@ -222,15 +222,19 @@ func (d *discoverer) skip(why string) {
 func (d *discoverer) mine() {
 	for _, def := range d.cat.Defs {
 		var stmts []string
-		switch def.Kind {
-		case "view":
+		switch {
+		case def.Lang == "kql":
+			// A KQL function or materialized view is one query, with no
+			// CREATE around it.
+			stmts = []string{def.SQL}
+		case def.Kind == "view":
 			body, ok := sqlparse.ViewBody(def.SQL)
 			if !ok {
 				d.skip("a view definition Countermark can't read")
 				continue
 			}
 			stmts = []string{body}
-		case "routine":
+		case def.Kind == "routine":
 			sel, skipped := sqlparse.Statements(def.SQL)
 			for i := 0; i < skipped; i++ {
 				d.skip("a statement in a routine that isn't a SELECT")
@@ -241,9 +245,13 @@ func (d *discoverer) mine() {
 		}
 		ev := Evidence{Kind: def.Kind, Name: def.Name, Runs: def.Runs}
 		for _, s := range stmts {
-			sel, err := sqlparse.Parse(s)
+			parse, outside := sqlparse.Parse, "SQL outside what Countermark reads with certainty"
+			if def.Lang == "kql" {
+				parse, outside = sqlparse.ParseKQL, "KQL outside what Countermark reads with certainty"
+			}
+			sel, err := parse(s)
 			if err != nil {
-				d.skip("SQL outside what Countermark reads with certainty")
+				d.skip(outside)
 				continue
 			}
 			if def.Kind == "history" && ownQuery(sel) {

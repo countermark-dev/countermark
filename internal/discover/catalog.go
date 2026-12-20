@@ -82,6 +82,9 @@ type Def struct {
 	Name string `json:"name"` // the view or routine; for history, empty
 	SQL  string `json:"sql"`
 	Runs int64  `json:"runs,omitempty"` // for history: how many times it ran
+	// Lang is "kql" for a KQL function, materialized view or query, whose
+	// text is one KQL query. Empty is SQL.
+	Lang string `json:"lang,omitempty"`
 }
 
 // Catalog is everything discovery read.
