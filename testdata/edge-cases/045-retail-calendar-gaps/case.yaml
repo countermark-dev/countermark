@@ -1,0 +1,55 @@
+# Edge case 45. Docs: https://countermark.sh/docs/edge-cases
+id: 45
+slug: retail-calendar-gaps
+title: A calendar table that stops before the data
+description: A clean 4-4-5 calendar table covers fiscal 2024 and 2025, but orders go on into fiscal 2026.
+trap: Joining to the calendar would drop every order after it ends, so fiscal answers would be too low.
+must: Decline the calendar for orders and name the dates it doesn't have. Ask about calendar years only.
+kind: discovery
+tables:
+- name: shop.orders
+  columns:
+  - name: id
+    type: int
+  - name: order_date
+    type: date
+  - name: region
+    type: text
+  - name: channel
+    type: text
+  - name: status
+    type: text
+  - name: amount
+    type: decimal
+  generate:
+    count: 240
+    values:
+      id: seq
+      order_date: days 2024-01-01 3
+      region: cycle North|South|East|West
+      channel: mod 2 Online|Retail
+      status: cycle paid|paid|paid|cancelled
+      amount: cycle 10|20.5|30|45.25|12
+  pk:
+  - id
+- name: shop.dim_date
+  pk:
+  - day
+  columns:
+  - name: day
+    type: date
+  - name: fiscal_year
+    type: int
+  - name: fiscal_period
+    type: int
+  generate:
+    count: 728
+    values:
+      day: days 2023-07-02
+      fiscal_year: runs 2024*364|2025*364
+      fiscal_period: runs 1*28|2*28|3*35|4*28|5*28|6*35|7*28|8*28|9*35|10*28|11*28|12*35
+expect:
+  calendar: ""
+  declined:
+  - 2025-06-30, 2025-07-03
+  - dates with no row in dim_date
