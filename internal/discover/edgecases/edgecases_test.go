@@ -60,6 +60,30 @@ func runAnswers(t *testing.T, c *Case) {
 		if string(r.Verdict) != a.Verdict {
 			t.Errorf("%q to %q: %s, want %s (%s %s)", a.Reply, a.Question, r.Verdict, a.Verdict, r.Cause, r.CauseText)
 		}
+		if (len(a.Phrasings) > 0) != (a.Sensitive != nil) {
+			t.Errorf("%q: phrasings need sensitive, and sensitive needs phrasings", a.Question)
+			continue
+		}
+		if a.Sensitive == nil {
+			continue
+		}
+		// The phrasing check, the way run --phrasings does it: each
+		// phrasing judged on its own, then compared with the main answer.
+		var ps []model.PhrasingAnswer
+		for _, p := range a.Phrasings {
+			pt := test
+			pt.Question = p.Question
+			pr := score.Judge(pt, &model.Reply{Text: p.Reply}, score.DefaultTolerance)
+			ps = append(ps, model.PhrasingAnswer{Question: p.Question, Verdict: pr.Verdict, Got: pr.Got, GotText: pr.GotText, Reply: pr.Reply})
+		}
+		r.Phrasings = score.CheckPhrasings(test, r, ps, score.DefaultTolerance)
+		if r.PhrasingSensitive() != *a.Sensitive {
+			t.Errorf("%q with its phrasings: phrasing-sensitive %v, want %v (%+v)", a.Reply, r.PhrasingSensitive(), *a.Sensitive, r.Phrasings)
+		}
+		// The main question's verdict never changes.
+		if string(r.Verdict) != a.Verdict {
+			t.Errorf("%q: the phrasing check changed the verdict to %s", a.Reply, r.Verdict)
+		}
 	}
 }
 

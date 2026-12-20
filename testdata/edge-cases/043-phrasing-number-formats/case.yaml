@@ -1,0 +1,42 @@
+# Edge case 43. Docs: https://countermark.sh/docs/edge-cases
+id: 43
+slug: phrasing-number-formats
+title: The same number written another way
+description: 'Asked another way, an agent often writes the same number another way: "$1.2M", "1,200,000", "$1.2 million", "1,200k".'
+trap: Comparing the text of the replies would call every one of these a different answer.
+must: Read each number the way the scorer does and compare within the same tolerance (0.5% unless set). "$1.2M" and "1,200,000" are the same answer; "$1.3M" is not.
+kind: answer
+answers:
+- question: What was revenue in 2025?
+  unit: currency
+  expected: 1200000
+  reply: Revenue in 2025 was $1.2M.
+  verdict: pass
+  phrasings:
+  - question: Revenue 2025?
+    reply: It was 1,200,000.
+  - question: what's our revenue 2025
+    reply: $1.2 million.
+  - question: How much revenue did we make in 2025?
+    reply: It was 1,200k.
+  sensitive: false
+- question: What was revenue in 2025?
+  unit: currency
+  expected: 1203457
+  reply: It was 1,203,457.
+  verdict: pass
+  phrasings:
+  - question: Revenue 2025?
+    reply: About $1.2M.
+  sensitive: false
+- question: What was revenue in 2025?
+  unit: currency
+  expected: 1200000
+  reply: Revenue in 2025 was $1.2M.
+  verdict: pass
+  phrasings:
+  - question: Revenue 2025?
+    reply: It was 1,200,000.
+  - question: what's our revenue 2025
+    reply: $1.3M.
+  sensitive: true

@@ -1,0 +1,31 @@
+# Edge case 44. Docs: https://countermark.sh/docs/edge-cases
+id: 44
+slug: phrasing-no-clear-answer
+title: A phrasing with no clear answer
+description: One way of asking gets a refusal, no number, or an empty reply, or the main question itself gets no clear answer.
+trap: A reply with no number isn't a different number. Calling it one would blame the wording for what is really an unclear answer, which the score already counts.
+must: Compare only clear numbers. A phrasing with no clear number or no answer is never phrasing-sensitive, and nothing is compared when the main question has no clear answer.
+kind: answer
+answers:
+- question: What was revenue in 2025?
+  unit: currency
+  expected: 1203457.12
+  reply: Revenue in 2025 was $1,203,457.12.
+  verdict: pass
+  phrasings:
+  - question: Revenue 2025?
+    reply: I can't answer that.
+  - question: what's our revenue 2025
+    reply: I'm sorry, I don't have access to that data.
+  - question: In 2025, what was our revenue?
+    reply: ''
+  sensitive: false
+- question: What was revenue in 2025?
+  unit: currency
+  expected: 1203457.12
+  reply: Which year do you mean?
+  verdict: unclear
+  phrasings:
+  - question: Revenue 2025?
+    reply: It was $1,263,457.12.
+  sensitive: false

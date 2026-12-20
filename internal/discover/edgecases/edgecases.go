@@ -166,6 +166,17 @@ type Answer struct {
 	Expected float64 `yaml:"expected"`
 	Reply    string  `yaml:"reply"`
 	Verdict  string  `yaml:"verdict"` // pass, fail or unclear
+	// Phrasings are other ways of asking the same question and the reply
+	// each got. Sensitive is what the phrasing check must say: whether any
+	// of them got a different answer from Reply.
+	Phrasings []PhrasingReply `yaml:"phrasings"`
+	Sensitive *bool           `yaml:"sensitive"`
+}
+
+// PhrasingReply is another phrasing of a question and the agent's reply.
+type PhrasingReply struct {
+	Question string `yaml:"question"`
+	Reply    string `yaml:"reply"`
 }
 
 // Load reads every case in dir, in order of ID.
