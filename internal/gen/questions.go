@@ -102,6 +102,12 @@ func ModelQuestions(cat *model.Catalog, source string, opt model.GenOptions, tak
 		plan = PlanFor(opt.Max, hasFiscal(cat.Calendar))
 	}
 	var out []model.Test
+	if len(opt.History) > 0 {
+		// Questions from history come first and take their place in the
+		// plan; the usual questions fill the rest, so coverage stays wide.
+		out = historyTests(cat, source, opt, taken)
+		plan = lessPlan(plan, out)
+	}
 	for _, kind := range []string{KindFiltered, KindFiscal, KindSingle, KindChange, KindTop, KindRelative} {
 		n := plan[kind]
 		if n <= 0 {

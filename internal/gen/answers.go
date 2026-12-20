@@ -277,10 +277,12 @@ func Reconcile(tests []model.Test, tol score.Tolerance) (kept []model.Test, drop
 		o := &tests[j]
 		if o.Source == t.Source && o.Kind == t.Kind && o.Query != nil && t.Query != nil && o.Query.Key() == t.Query.Key() {
 			drop[i] = true // the same question twice from one source
+			keepHistory(o, t)
 			continue
 		}
 		if sameAnswer(o.Expected, t.Expected, t.Unit, tol) {
 			drop[i] = true
+			keepHistory(o, t)
 			continue
 		}
 		o.Status, t.Status = model.StatusConflict, model.StatusConflict
@@ -303,6 +305,32 @@ func Reconcile(tests []model.Test, tol score.Tolerance) (kept []model.Test, drop
 		}
 	}
 	return kept, dropped
+}
+
+// keepHistory marks the test kept as from history when the duplicate
+// dropped was: one test, history-backed.
+func keepHistory(kept *model.Test, dropped *model.Test) {
+	if !dropped.FromHistory() {
+		return
+	}
+	if !kept.FromHistory() {
+		kept.Origin = model.OriginHistory
+		if kept.Notes == "" {
+			kept.Notes = model.HistoryNote(dropped.HistoryQueries)
+		}
+	}
+	if dropped.HistoryQueries > kept.HistoryQueries {
+		kept.HistoryQueries = dropped.HistoryQueries
+		if isHistoryNote(kept.Notes) {
+			kept.Notes = model.HistoryNote(kept.HistoryQueries)
+		}
+	}
+}
+
+// isHistoryNote reports whether a test's notes are only the history note
+// gen writes.
+func isHistoryNote(n string) bool {
+	return strings.HasPrefix(n, "based on ") && strings.HasSuffix(n, " from history")
 }
 
 func sameAnswer(a, b model.Answer, unit model.Unit, tol score.Tolerance) bool {
@@ -357,6 +385,14 @@ func Merge(old, fresh []model.Test) ([]model.Test, []Change) {
 				// Kept as it was, hand edits and all, but the mistakes to
 				// look for and the period are worked out fresh each time.
 				o.Alternates, o.Relative = t.Alternates, t.Relative
+				// So is whether it's from history, and how many queries.
+				o.Origin, o.HistoryQueries = t.Origin, t.HistoryQueries
+				switch {
+				case t.FromHistory() && (o.Notes == "" || isHistoryNote(o.Notes)):
+					o.Notes = t.Notes
+				case !t.FromHistory() && isHistoryNote(o.Notes):
+					o.Notes = ""
+				}
 				posToID[i] = o.ID
 				out = append(out, o)
 				continue

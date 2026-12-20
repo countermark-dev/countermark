@@ -472,6 +472,52 @@ func (e *Engine) SampleValues(ctx context.Context, dim model.Dimension, n int) (
 	return out, nil
 }
 
+// HasValues says which of values a dimension has in the data, with one
+// read-only query: SELECT DISTINCT the column WHERE it is one of them. The
+// column is named countermark_k, so discovery and history never take this
+// query for one a person ran.
+func (e *Engine) HasValues(ctx context.Context, dim model.Dimension, values []string) ([]string, error) {
+	if len(values) == 0 {
+		return nil, nil
+	}
+	var m Measure
+	found := false
+	for _, x := range e.Measures {
+		if strings.EqualFold(x.Table, dim.Table) && hasDim(x, dim.Column) {
+			m, found = x, true
+			break
+		}
+	}
+	if !found {
+		return nil, fmt.Errorf("no measure has %s", dim.Ref())
+	}
+	c := e.col(dim.Column)
+	cmp := c
+	if e.D.Text != nil {
+		cmp = e.D.Text(c)
+	}
+	lits := make([]string, len(values))
+	for i, v := range values {
+		lits[i] = e.D.Lit(v)
+	}
+	t, err := e.Execute(ctx, "SELECT DISTINCT "+c+" AS countermark_k FROM "+e.from(m)+" WHERE "+cmp+" IN ("+strings.Join(lits, ", ")+")")
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, row := range t.Rows {
+		if len(row) == 0 {
+			continue
+		}
+		if v := row[0]; v.Text != "" {
+			out = append(out, v.Text)
+		} else if v.Num != nil {
+			out = append(out, model.FormatPlain(*v.Num))
+		}
+	}
+	return out, nil
+}
+
 // DateRange finds the first and last dates with data in a group's table.
 func (e *Engine) DateRange(ctx context.Context, g *Group) (time.Time, time.Time, error) {
 	c := e.D.Ident(g.Date)

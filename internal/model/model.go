@@ -380,6 +380,47 @@ type Test struct {
 	// Relative is set on questions like "last month", whose right answer
 	// depends on today's date.
 	Relative *Relative `json:"relative,omitempty" yaml:"relative,omitempty"`
+	// Origin is "history" for a question gen took from query history, and
+	// HistoryQueries how many queries from history it is based on. The
+	// text of those queries is never kept.
+	Origin         string `json:"origin,omitempty" yaml:"origin,omitempty"`
+	HistoryQueries int64  `json:"history_queries,omitempty" yaml:"history_queries,omitempty"`
+}
+
+// OriginHistory marks a test gen took from query history.
+const OriginHistory = "history"
+
+// FromHistory reports whether gen took the test from query history.
+func (t Test) FromHistory() bool { return t.Origin == OriginHistory }
+
+// HistoryNote is all a tests file or a report says about where a question
+// from history came from: "based on 412 queries from history".
+func HistoryNote(queries int64) string {
+	if queries == 1 {
+		return "based on 1 query from history"
+	}
+	return fmt.Sprintf("based on %d queries from history", queries)
+}
+
+// HistoryPeriod is the period a question from history asks about. Unit is
+// empty when history kept no dates: gen then asks about the latest full
+// year.
+type HistoryPeriod struct {
+	Unit string `json:"unit,omitempty"` // year, quarter, month, fiscal_year or fiscal_quarter
+	Year int    `json:"year,omitempty"` // the calendar year, or the fiscal year by the year it ends in
+	N    int    `json:"n,omitempty"`    // the quarter or month in the year
+}
+
+// HistoryPick is one question picked from query history: a measure, at
+// most one filter value or grouping, and a period, with how many queries
+// from history asked it. It holds no query text.
+type HistoryPick struct {
+	Measure string        `json:"measure"`
+	Dim     string        `json:"dimension,omitempty"` // the dimension filtered or grouped by
+	Value   string        `json:"value,omitempty"`     // the filter value; empty for a grouping
+	Top     bool          `json:"top,omitempty"`       // a ranked list by Dim
+	Period  HistoryPeriod `json:"period"`
+	Queries int64         `json:"queries"`
 }
 
 // MeasureName returns the measure the test is about, if any.
@@ -403,6 +444,10 @@ type GenOptions struct {
 	Plan map[string]int
 	// Taken holds query keys other sources already cover. Sources add to it.
 	Taken map[string]bool
+	// History holds the questions picked from query history, most asked
+	// first. Each source writes the ones about its measures before the
+	// rest of its plan.
+	History []HistoryPick
 }
 
 // AgentInfo is what an agent says about itself.

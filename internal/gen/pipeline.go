@@ -37,6 +37,8 @@ type Input struct {
 	Now        time.Time
 	// ValueSampler picks real values for questions. Nil means use the engine for every dimension.
 	ValueSampler func(ctx context.Context, cat *model.Catalog) (map[string][]string, error)
+	// History, when set, takes questions from query history (gen --from-history).
+	History *HistoryInput
 }
 
 // Output is what gen wrote.
@@ -54,6 +56,10 @@ type Output struct {
 	Phrasings  int
 	// Skipped counts what sources read but couldn't make tests from, by reason.
 	Skipped []Skipped
+	// History says what gen made of query history; nil without --from-history.
+	History *HistoryInfo
+	// FromHistory counts the tests written that are from query history.
+	FromHistory int
 }
 
 // Count is the number of tests that will be asked: everything except conflicts.
@@ -73,6 +79,7 @@ const (
 	StepSample  = "Sampling real values"
 	StepWrite   = "Writing questions"
 	StepAnswers = "Getting right answers"
+	StepHistory = "Reading query history"
 )
 
 // Generate reads every source, writes questions, gets their answers and merges with the existing file.
@@ -131,6 +138,24 @@ func Generate(ctx context.Context, in Input, steps Steps) (*Output, error) {
 	opt.Values = values
 	steps.Done(StepSample, sampleSummary(out.Values))
 
+	if in.History != nil && in.History.Source != nil {
+		steps.Start(StepHistory)
+		limit := in.History.Max
+		if limit <= 0 {
+			limit = DefaultHistoryMax
+		}
+		if opt.Max > 0 && opt.Max < limit {
+			limit = opt.Max
+		}
+		h, err := pickHistory(ctx, in, cats, values, limit)
+		if err != nil {
+			return nil, fmt.Errorf("reading query history: %w", err)
+		}
+		opt.History = h.Picks
+		out.History = h
+		steps.Done(StepHistory, historySummary(h))
+	}
+
 	steps.Start(StepWrite)
 	var all []model.Test
 	for i, s := range in.Sources {
@@ -162,6 +187,9 @@ func Generate(ctx context.Context, in Input, steps Steps) (*Output, error) {
 	out.Tests = merged
 	out.Changes = changes
 	for _, t := range merged {
+		if t.FromHistory() {
+			out.FromHistory++
+		}
 		if t.Status == model.StatusConflict {
 			out.Conflicts++
 			continue
