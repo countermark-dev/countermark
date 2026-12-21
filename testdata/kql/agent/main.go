@@ -44,16 +44,21 @@ func wrong(id string) bool {
 
 // reply is the agent's answer to one test.
 func reply(t model.Test) map[string]string {
+	r := map[string]string{}
 	switch {
 	case len(t.Expected.List) > 0:
-		return map[string]string{"answer": strings.Join(t.Expected.List, ", ") + ".", "kql": t.QueryText}
+		r["answer"] = strings.Join(t.Expected.List, ", ") + "."
 	case t.Expected.Num == nil:
 		return map[string]string{"answer": "I don't have enough information to answer that."}
 	case wrong(t.ID):
 		return map[string]string{"answer": "About " + strconv.FormatFloat(*t.Expected.Num*1.1+1, 'f', 2, 64) + "."}
 	default:
-		return map[string]string{"answer": "It was " + strconv.FormatFloat(*t.Expected.Num, 'f', -1, 64) + ".", "kql": t.QueryText}
+		r["answer"] = "It was " + strconv.FormatFloat(*t.Expected.Num, 'f', -1, 64) + "."
 	}
+	if t.QueryText != "" {
+		r["kql"] = t.QueryText
+	}
+	return r
 }
 
 // book holds the answers, read again when the tests file changes.
