@@ -74,7 +74,7 @@ func TestKQLConsentBlockedMessage(t *testing.T) {
 		{"kusto", "    cluster: https://x.westeurope.kusto.windows.net\n    database: Sales\n    auth: { method: user, tenant: contoso.onmicrosoft.com }\n", []string{
 			"admin consent for the Countermark app (client ID " + entra.DefaultClientID + ") for the delegated permission user_impersonation on Azure Data Explorer",
 			"https://login.microsoftonline.com/contoso.onmicrosoft.com/v2.0/adminconsent?client_id=" + entra.DefaultClientID + "&scope=" + kusto.KustoUserScope + "&redirect_uri=http://localhost",
-			"auth.method azure-cli", "Database Viewer"}},
+			"auth: { method: azure-cli } under engine.kql", "Database Viewer"}},
 		{"log analytics", "    kind: loganalytics\n    workspace: 11111111-2222-3333-4444-555555555555\n", []string{
 			"for the delegated permission Data.Read on Log Analytics API",
 			"https://login.microsoftonline.com/<directory ID>/v2.0/adminconsent?client_id=" + entra.DefaultClientID + "&scope=" + kusto.LogAnalyticsUserScope,
