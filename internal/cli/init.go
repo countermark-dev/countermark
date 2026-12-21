@@ -160,11 +160,12 @@ func (a *App) initCmd() *cobra.Command {
 						}
 					}
 					// KQL signs in with Microsoft Entra: the method goes
-					// with the engine, so the agent keeps its own.
+					// with the engine, so the agent keeps its own. With no
+					// --auth it's user, browser sign-in, the default.
 					if engine == "kql" && !kqlAuth[auth] {
 						return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{What: "--auth " + auth + " doesn't work with --engine kql",
 							Why:   []string{"KQL signs in with Microsoft Entra."},
-							Fixes: []ui.Fix{{Label: "Fix", Text: "use --auth azure-cli (after az login), service-principal or env"}}}}
+							Fixes: []ui.Fix{{Label: "Fix", Text: "leave out --auth for browser sign-in, or use --auth azure-cli (after az login), service-principal or env"}}}}
 					}
 					if engine == "kql" && auth != "" && auth != "user" {
 						settings["auth"] = map[string]any{"method": auth}
@@ -733,7 +734,8 @@ func dataSettings(engine, data string) (map[string]any, error) {
 	return nil, fmt.Errorf("--data works with --engine sqlserver, postgres, bigquery, kql or files, not %s", engine)
 }
 
-// kqlAuth are the sign-ins --auth may name with --engine kql.
+// kqlAuth are the sign-ins --auth may name with --engine kql. user, the
+// default, is browser sign-in.
 var kqlAuth = map[string]bool{"user": true, "azure-cli": true, "service-principal": true, "env": true}
 
 // kqlData reads --data for --engine kql: a query URI with the database as

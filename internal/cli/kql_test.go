@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/countermark-dev/countermark/internal/config"
 	"github.com/countermark-dev/countermark/internal/platform"
 )
 
@@ -78,5 +79,59 @@ func TestInitKQL(t *testing.T) {
 				t.Error("init wrote countermark.yaml anyway")
 			}
 		})
+	}
+}
+
+// TestInitKQLDefaultIsBrowser: with no --auth, init --engine kql keeps the
+// default, user, which is browser sign-in for KQL, and writes no other
+// method into the file.
+func TestInitKQLDefaultIsBrowser(t *testing.T) {
+	if f := (&App{}).initCmd().Flags().Lookup("auth"); f == nil || f.DefValue != "user" {
+		t.Fatalf("--auth default: %+v", f)
+	}
+	platform.KQLEnv.Tokens = kqlNoToken{}
+	t.Cleanup(func() { platform.KQLEnv.Tokens = nil })
+	t.Chdir(t.TempDir())
+	r := cm(t, "init", "--yes", "--agent", "http", "--workspace", "http://127.0.0.1:1/ask", "--engine", "kql", "--data", "http://127.0.0.1:1/Sales")
+	if r.code != 0 {
+		t.Fatalf("init: %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	b, err := os.ReadFile("countermark.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "method:") {
+		t.Errorf("init wrote a sign-in method; the default should be left as user:\n%s", b)
+	}
+	cfg, err := config.Parse(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Auth.Method != "user" {
+		t.Errorf("auth.method is %q, want user", cfg.Auth.Method)
+	}
+}
+
+// TestCIPlanKQL: browser sign-in, the KQL default, can't work in CI, so ci
+// init says to sign in through the Azure CLI; azure-cli gets the login step.
+func TestCIPlanKQL(t *testing.T) {
+	base := "version: 1\nagent: { kind: http, url: \"https://agent.example.com/ask\", answer: $.answer }\nsources: [auto]\nengine:\n  kql:\n    cluster: https://x.westeurope.kusto.windows.net\n    database: Sales\n"
+	for _, tc := range []struct {
+		name, extra string
+		problem     bool
+	}{
+		{"default", "", true},
+		{"user", "    auth: { method: user }\n", true},
+		{"azure-cli", "    auth: { method: azure-cli }\n", false},
+	} {
+		cfg, err := config.Parse([]byte(base + tc.extra))
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := planCI(cfg)
+		got := strings.Contains(strings.Join(p.Problems, "\n"), "engine.kql signs in as a person")
+		if got != tc.problem || !p.AzureOIDC {
+			t.Errorf("%s: problems %q, azure login %v", tc.name, p.Problems, p.AzureOIDC)
+		}
 	}
 }
