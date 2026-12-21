@@ -19,7 +19,7 @@
 #   CM          countermark.exe to run (default out/bin/countermark.exe, from
 #               the kql-live-bin artifact)
 #   AGENT_BIN   the stand-in agent (default out/bin/kql-agent.exe)
-#   KQL_AUTH    how Countermark signs in: browser (the default), azure-cli,
+#   KQL_AUTH    how Countermark signs in: user, browser sign-in (the default), azure-cli,
 #               service-principal or env
 #   KQL_CLUSTER, KQL_DATABASE   for kusto, if out/kusto.env isn't there
 #   LA_WORKSPACE_ID             for loganalytics, if out/loganalytics.env isn't there
@@ -31,7 +31,7 @@
 set -euo pipefail
 
 KIND="${KIND:-kusto}"
-KQL_AUTH="${KQL_AUTH:-browser}"
+KQL_AUTH="${KQL_AUTH:-user}"
 export COUNTERMARK_INTERNAL=1 DO_NOT_TRACK=1
 OUT="$(pwd)/out"
 CM="${CM:-$OUT/bin/countermark.exe}"

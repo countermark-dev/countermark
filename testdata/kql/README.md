@@ -100,7 +100,7 @@ workspace's 30 days of retention, counted from TimeGenerated.
   gh run download <run ID> -R countermark-dev/countermark -n kql-live-bin -D out/bin
   ```
 
-  Use a ref that has browser sign-in for KQL (`auth: { method: browser }`).
+  Use a ref that has browser sign-in for KQL (`auth: { method: user }`, browser sign-in).
   Until then, run live.sh with `KQL_AUTH=azure-cli`.
 
 Run every command from the root of the CLI repo. Each script writes what it
@@ -168,9 +168,9 @@ In `out/kusto` or `out/loganalytics`, with `COUNTERMARK_INTERNAL=1` and
 `DO_NOT_TRACK=1`:
 
 1. Writes `hand.yaml`, a config written by hand like
-   `countermark.kusto.yaml`, with `auth: { method: browser }`.
+   `countermark.kusto.yaml`, with `auth: { method: user }`, browser sign-in.
 2. Starts the stand-in agent on http://127.0.0.1:8002/ask.
-3. `countermark init --yes --agent http --workspace http://127.0.0.1:8002/ask --engine kql --data <where> --auth browser`,
+3. `countermark init --yes --agent http --workspace http://127.0.0.1:8002/ask --engine kql --data <where> --auth user`,
    with discovery, which writes `countermark.yaml`. `<where>` is
    `https://<cluster>/<database>` or `loganalytics:<workspace ID>`. Then it
    adds `query: $.kql` and `dialect: kql` to the agent, so the agent's own
@@ -183,7 +183,7 @@ Everything each step prints is saved beside the config: `init.txt`,
 `discover.json`, `doctor.txt`, `doctor-hand.txt`, `gen.txt`, `run.txt`,
 `verify.txt` and `agent.log`. Settings: `CM` and `AGENT_BIN` for the two
 programs (default `out/bin/countermark.exe` and `out/bin/kql-agent.exe`),
-`KQL_AUTH` for the sign-in (default `browser`; or `azure-cli`,
+`KQL_AUTH` for the sign-in (default `user`, browser sign-in; or `azure-cli`,
 `service-principal`, `env`), and `FROM_HISTORY=0` or `1`. No token is
 printed: Countermark signs in itself.
 
