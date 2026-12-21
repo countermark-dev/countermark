@@ -13,9 +13,6 @@ name: kql sample
 # UCI download.
 
 on:
-  push: # first run on the branch only; removed before review
-    branches: [kql-live]
-    paths: [.github/workflows/kql-sample.yml]
   workflow_dispatch:
 
 permissions:

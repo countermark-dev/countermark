@@ -8,9 +8,6 @@ name: kql live bin
 # Nothing is signed or published.
 
 on:
-  push: # first run on the branch only; removed before review
-    branches: [kql-live]
-    paths: [.github/workflows/kql-live-bin.yml, testdata/kql/agent/**]
   workflow_dispatch:
     inputs:
       ref:
