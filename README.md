@@ -110,6 +110,8 @@ Then open `countermark-report.html`. Start with the top cause under "Why it fail
 
 What each release stage means: [Release stages](https://countermark.sh/docs/release-stages).
 
+**Query history on Fabric Eventhouse.** On a Fabric Eventhouse or KQL database, Countermark can't read query history yet, so discovery and `gen --from-history` don't propose questions from it. Everything else works there. See [#135](https://github.com/countermark-dev/countermark/issues/135).
+
 **Fabric in CI with a service principal.** In our live test, a Fabric data agent whose only source was a lakehouse answered a service principal. One whose source was a semantic model never answered it, even with the setup Microsoft's [service principal page](https://learn.microsoft.com/en-us/fabric/data-science/data-agent-service-principal) asks for: Member on the workspace and read access to the model. Microsoft's [source control page](https://learn.microsoft.com/en-us/fabric/data-science/data-agent-source-control) says service principals are supported "only as part of ALM scenarios". Warehouse sources weren't tested. For an agent over a semantic model, sign in as a user (`auth.method: user`) to test it.
 
 Every test has a grade so you know how far to trust it: **A** from a semantic layer or a verified query, **B** from a test file, **C** from plain tables. The score counts A and B by default.
@@ -193,7 +195,7 @@ If you use Countermark in research or a report, please cite it. GitHub's "Cite t
 <!-- cite:start (written by tools/citation from CITATION.cff) -->
 APA:
 
-> Izuafa, A. (2026). *Countermark* (Version 0.5.0) [Computer software]. Izusoft Technologies. https://github.com/countermark-dev/countermark
+> Izuafa, A. (2026). *Countermark* (Version 0.5.1) [Computer software]. Izusoft Technologies. https://github.com/countermark-dev/countermark
 
 BibTeX:
 
@@ -201,7 +203,7 @@ BibTeX:
 @software{izuafa_countermark_2026,
   author    = {Izuafa, Abdulrafiu},
   title     = {Countermark},
-  version   = {0.5.0},
+  version   = {0.5.1},
   year      = {2026},
   publisher = {Izusoft Technologies},
   url       = {https://github.com/countermark-dev/countermark},

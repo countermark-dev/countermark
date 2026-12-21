@@ -15,7 +15,7 @@ Each platform's release stage is defined on [Release stages](https://countermark
 - Semantic models, example queries, test files and tables as sources of truth
 - New in 0.5.0: KQL on Azure Data Explorer is generally available. The live test passed on a free Azure Data Explorer cluster.
 - New in 0.5.0: browser sign-in for KQL, the default, with `doctor` naming the read permission and what to ask an admin for
-- Since 0.5.0: KQL on Fabric Eventhouse and KQL databases, and on Azure Monitor Log Analytics, is generally available. The live tests passed on December 21, 2026, on an Eventhouse in a Fabric workspace and on a Log Analytics workspace.
+- New in 0.5.1: KQL on Fabric Eventhouse and KQL databases, and on Azure Monitor Log Analytics, is generally available. The live tests passed on December 21, 2026, on an Eventhouse in a Fabric workspace and on a Log Analytics workspace.
 - Power BI report visuals as a source of truth: each visual's number, with its filters and slicers, worked out with DAX against the report's semantic model
 - Databricks AI/BI dashboards as a source of truth: each widget's number, worked out from its dataset SQL on your SQL warehouse
 - Discovery: measures found in your database from the views, routines and queries your team already wrote, on SQL Server and Azure SQL, Postgres, BigQuery, files and KQL
