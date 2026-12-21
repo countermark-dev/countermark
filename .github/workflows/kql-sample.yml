@@ -1,0 +1,94 @@
+name: kql sample
+
+# The sample data for the KQL live test, by hand only:
+#   gh workflow run kql-sample.yml -R countermark-dev/countermark
+# Downloads Online Retail II from the UCI Machine Learning Repository
+# (CC BY 4.0), turns it into one CSV with testdata/kql/prepare.py, and
+# uploads the artifact kql-sample:
+#   sales.csv.gz              every row, for a Kusto database (load-adx.py)
+#   sample-loganalytics.csv   the rows from 2011-09-01 to 2011-11-30, for a
+#                             Log Analytics workspace (create-loganalytics.sh)
+#   sizes.txt                 rows, bytes and SHA-256 of each file
+# Nothing here signs in anywhere or calls a cloud service other than the
+# UCI download.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kql-sample
+  cancel-in-progress: false
+
+jobs:
+  sample:
+    name: Online Retail II as CSV
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download Online Retail II
+        run: |
+          mkdir -p download out
+          curl -fsSL --retry 5 --retry-delay 10 -o download/online_retail_ii.zip \
+            "https://archive.ics.uci.edu/static/public/502/online+retail+ii.zip"
+          (cd download && unzip -o online_retail_ii.zip && ls -l)
+          sha256sum download/online_retail_ii.zip | tee out/source.sha256
+
+      - name: Make sales.csv
+        run: |
+          python3 -m pip install --quiet openpyxl==3.1.5
+          xlsx="$(find download -name '*.xlsx' | head -n 1)"
+          [ -n "$xlsx" ] || { echo "No workbook in the zip"; exit 1; }
+          python3 testdata/kql/prepare.py "$xlsx" out/sales.csv
+
+      # Log Analytics bills by the GB, so its sample is three months only:
+      # the rows with InvoiceDate from 2011-09-01 to 2011-11-30. Dates are
+      # ISO strings, so comparing them as text is enough.
+      - name: Make sample-loganalytics.csv
+        run: |
+          python3 - out/sales.csv out/sample-loganalytics.csv <<'PY'
+          import csv, sys
+          src, dst = sys.argv[1], sys.argv[2]
+          n = 0
+          with open(src, newline="", encoding="utf-8") as f, open(dst, "w", newline="", encoding="utf-8") as g:
+              r, w = csv.reader(f), csv.writer(g, lineterminator="\n")
+              header = next(r)
+              w.writerow(header)
+              i = header.index("InvoiceDate")
+              for row in r:
+                  if "2011-09-01" <= row[i] < "2011-12-01":
+                      w.writerow(row)
+                      n += 1
+          print(f"{n} rows written to {dst}")
+          PY
+
+      - name: Sizes
+        working-directory: out
+        run: |
+          gzip -9 -k sales.csv
+          {
+            for f in sales.csv sales.csv.gz sample-loganalytics.csv; do
+              printf '%s: %s bytes, sha256 %s\n' "$f" "$(stat -c %s "$f")" "$(sha256sum "$f" | cut -d' ' -f1)"
+            done
+            echo "sales.csv rows (without the header): $(($(wc -l < sales.csv) - 1))"
+            echo "sample-loganalytics.csv rows (without the header): $(($(wc -l < sample-loganalytics.csv) - 1))"
+            echo "source zip: $(cut -d' ' -f1 source.sha256)"
+          } | tee sizes.txt
+          size=$(stat -c %s sample-loganalytics.csv)
+          [ "$size" -lt 20000000 ] || { echo "sample-loganalytics.csv is $size bytes, over 20 MB"; exit 1; }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kql-sample
+          path: |
+            out/sales.csv.gz
+            out/sample-loganalytics.csv
+            out/sizes.txt
+          if-no-files-found: error
+          retention-days: 30

@@ -1,0 +1,61 @@
+name: kql live bin
+
+# Windows builds for the KQL live test, by hand only:
+#   gh workflow run kql-live-bin.yml -R countermark-dev/countermark -f ref=<branch, tag or SHA>
+# Builds countermark.exe and kql-agent.exe (the stand-in agent in
+# testdata/kql/agent) for windows/amd64 from the ref you give, and uploads
+# them as the artifact kql-live-bin, with commit.txt naming the commit.
+# Nothing is signed or published.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit to build
+        required: true
+        default: main
+
+permissions:
+  contents: read
+
+env:
+  COUNTERMARK_INTERNAL: "1" # our own runs, left out of the usage numbers
+  DO_NOT_TRACK: "1"
+
+jobs:
+  build:
+    name: countermark.exe and kql-agent.exe
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref || github.sha }}
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Vet the stand-in agent
+        run: go vet ./testdata/kql/agent
+
+      - name: Build for windows/amd64
+        env:
+          GOOS: windows
+          GOARCH: amd64
+          CGO_ENABLED: "0"
+        run: |
+          mkdir -p bin
+          sha="$(git rev-parse HEAD)"
+          go build -trimpath -ldflags "-s -w -X main.version=0.0.0-live -X main.commit=$sha" -o bin/countermark.exe ./cmd/countermark
+          go build -trimpath -ldflags "-s -w" -o bin/kql-agent.exe ./testdata/kql/agent
+          echo "$sha" > bin/commit.txt
+          ls -l bin
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kql-live-bin
+          path: bin/
+          if-no-files-found: error
+          retention-days: 14

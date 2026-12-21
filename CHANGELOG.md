@@ -13,6 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added
 
 - Browser sign-in for KQL. `auth: { method: user }`, the default, now signs in to Azure Data Explorer, Fabric Eventhouses and KQL databases, and Log Analytics workspaces in the browser, as Fabric does: the same saved sign-in, `auth.tenant`, time limit, device code when there's no browser, and `countermark auth signout`. It asks only for read permission: `user_impersonation` on Azure Data Explorer, or `Data.Read` on the Log Analytics API. `doctor` names the permission, the role on the data that's also needed, and, when your directory needs an admin to consent, what to ask for and the admin consent link. `init --engine kql` uses it unless you pass `--auth`. `azure-cli`, `service-principal` and `env` still work.
+- Scripts for the KQL live test in `testdata/kql`: load the Online Retail II sample into a free Azure Data Explorer cluster or a Fabric Eventhouse, or set up a Log Analytics workspace with a daily cap and load a three-month slice there, then run init with discovery, doctor, gen, run and verify against a stand-in agent. Two manual workflows make the sample (`kql-sample.yml`) and build countermark.exe and the stand-in agent for Windows (`kql-live-bin.yml`). Countermark itself still only reads.
 
 ### Fixed
 

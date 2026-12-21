@@ -46,8 +46,10 @@ NetSales() {
 }
 
 // 6. Business rule two: completed sales by the day they were loaded, a
-//    different datetime column from the one the team reports on.
-.create-or-alter materialized-view with (backfill = true, docString = "Completed sales by load day")
+//    different datetime column from the one the team reports on. With
+//    backfill, the view must be new, and Azure Data Explorer builds it in
+//    the background: .show materialized-view LoadedDaily says when it's done.
+.create async ifnotexists materialized-view with (backfill = true, docString = "Completed sales by load day")
 LoadedDaily on table Sales {
     Sales
     | where Status == "Completed"
