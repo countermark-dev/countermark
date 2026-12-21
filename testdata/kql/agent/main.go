@@ -74,6 +74,7 @@ func (b *book) answer(q string) map[string]string {
 	if !fi.ModTime().Equal(b.mod) || b.answers == nil {
 		tests, err := gen.ReadTests(b.path)
 		if err != nil {
+			log.Printf("can't read %s: %v", b.path, err)
 			return map[string]string{"answer": "I can't read my tests file."}
 		}
 		b.answers = map[string]map[string]string{}
