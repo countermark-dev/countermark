@@ -1,0 +1,23 @@
+[....] Asking the agent a test question. Agents that run code can take 30 seconds.
+
+  Checking HTTP agent
+
+  [ok] Agent answers                           asked "What data can you answer questions about?", got "I have no tests file yet, so I can't answer questions."
+  [ok] Right answers from                      engine: kql
+  [ok] Signed in to Microsoft Entra            auth.method user, signed in as <your account>
+  [ok] Read permission for the app             Data.Read on Log Analytics API, granted to client ID 442b8782-aad0-464a-85e5-f3ec62769dd1
+  [ok] Sign-in saved                           saved, encrypted with a key in the OS keychain
+  [ok] Connected to Log Analytics              workspace <workspace ID>, with Microsoft Entra (user)
+  [ok] Read-only                               every query is checked by Countermark's KQL guard; the Log Analytics query API has no way to write
+  [ok] Workspace metadata readable             tables and saved functions
+  [ok] Measure number_of_Sales_CL              Sales_CL, dates 2011-09-01 to 2011-11-30
+  [ok] Measure BilledSize                      Sales_CL, dates 2011-09-01 to 2011-11-30
+  [ok] Measure Price                           Sales_CL, dates 2011-09-01 to 2011-11-30
+  [ok] Measure Quantity                        Sales_CL, dates 2011-09-01 to 2011-11-30
+  [ok] Measure net_sales                       Sales_CL, dates 2011-09-01 to 2011-11-30
+  [ok] What discovery can read                 698 tables, 0 views, 2 routines, 0 queries from history
+
+  14 ready
+  Reading the data also needs Log Analytics Reader on the workspace.
+  Discovery didn't read: query history: Log Analytics keeps no history Countermark can read, so proposals come from tables and saved functions only; row counts: 697 tables no saved function names weren't counted, so nothing is proposed on them; name one in a measure to use it. Countermark never asks for more access.
+

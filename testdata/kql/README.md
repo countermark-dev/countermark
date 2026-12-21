@@ -3,10 +3,11 @@
 This folder sets up a live test of Countermark's KQL support, on a real
 service, run by hand from your own machine. Countermark only reads. The
 setup scripts are the only things here that write, and only to the
-database or workspace they make or that you name. Option A, the free
-Azure Data Explorer cluster, was run live on December 21, 2026, and its
-results are in the docs. Options B and C, Eventhouse and Log Analytics,
-haven't been run live yet.
+database or workspace they make or that you name. All three options
+were run live on December 21, 2026. Their outputs are in
+`live-run-2026-12-21` (A, Azure Data Explorer),
+`live-run-2026-12-21-eventhouse` (B) and
+`live-run-2026-12-21-loganalytics` (C).
 
 There are three ways to run it:
 
@@ -140,9 +141,33 @@ The test uses one database, three tables and one materialized view.
 
 ## Option B: an Eventhouse in Fabric
 
-In the workspace, add an Eventhouse; it comes with a KQL database. The
-query URI is on the KQL database's details page. Then steps 2 and 3 of
-option A, with that URI and database. Delete the Eventhouse after the test.
+You need a Fabric capacity you're an admin of, running. A trial capacity
+works, and so does an F2 in Azure: resume it for the test and pause it
+after, since it bills while it runs.
+
+1. Make the workspace and Eventhouse, and load the sample:
+
+       az login
+       CAPACITY=<capacity name> bash testdata/kql/create-eventhouse.sh sample/sales.csv.gz
+
+   It makes the workspace `Countermark KQL Test` (set `WORKSPACE` for
+   another name) on that capacity, and the Eventhouse `CountermarkKQL`
+   (set `EVENTHOUSE`) in it, which comes with a KQL database of the same
+   name. Then it runs `create-sample.sh` on that database, as in option
+   A. Running it again uses the workspace and Eventhouse that are there.
+   It writes `out/kusto.env` and `out/eventhouse.env`.
+2. Run the test (Countermark only reads):
+
+       bash testdata/kql/live.sh
+
+3. Pause the capacity. To delete the workspace with the Eventhouse in it:
+
+       bash testdata/kql/delete-eventhouse.sh
+
+On an Eventhouse, `.show queries` returned none of the 60 history
+queries to the account that sent them, so discovery and
+`gen --from-history` read no history there. On Azure Data Explorer they
+read all of them.
 
 ## Option C: a Log Analytics workspace
 
@@ -211,8 +236,10 @@ never connects to a database.
 |---|---|---|
 | `create-sample.sh` (with `load-adx.py`) | In the database you name: tables `SalesRaw`, `Sales`, `Customers`, functions `NetSales` and `NetSalesBySegment`, materialized view `LoadedDaily`, and 60 read-only history queries. Refuses to load if `SalesRaw` already has rows. Writes `out/kusto.env` | Nothing |
 | `create-loganalytics.sh` (with `load-loganalytics.py`) | In the resource group: one Log Analytics workspace (PerGB2018, 30-day retention, daily cap 0.1 GB) with table `Sales_CL` and two saved searches, one data collection rule of kind Direct (its own ingestion endpoint, so no data collection endpoint), one Monitoring Metrics Publisher role assignment on that rule for you, and the sample rows. Writes `out/loganalytics.env` | Nothing |
+| `create-eventhouse.sh` (with `fabric-eventhouse.py`) | On the capacity you name: workspace `Countermark KQL Test` and Eventhouse `CountermarkKQL` with its KQL database, if they aren't there, then what `create-sample.sh` makes in that database. Writes `out/kusto.env` and `out/eventhouse.env` | Nothing |
 | `live.sh` | Nothing on the service: Countermark only reads. Files in `out/<kind>` | Nothing |
 | `delete-sample.sh` | Nothing | Nothing by default: it prints how to delete the free cluster, which only its owner can do, at https://dataexplorer.azure.com/freecluster (My cluster, Delete cluster). With `--drop`: the tables, functions and materialized view create-sample.sh made |
+| `delete-eventhouse.sh` | Nothing | The workspace named in `out/eventhouse.env`, with everything in it. Not the capacity |
 | `delete-loganalytics.sh` | Nothing | Exactly what `out/loganalytics.env` names: the role assignment, the rule, and the workspace with `--force`, so it isn't kept soft-deleted (its table, rows and saved searches go with it) |
 
 Tokens: the scripts get them from `az account get-access-token` and keep
@@ -223,11 +250,14 @@ line.
 
 - **Option A, the free cluster:** nothing. It needs no Azure subscription.
 - **Option B, an Eventhouse:** the workspace's Fabric capacity while it
-  runs. Check the Fabric Capacity Metrics app for what it used.
+  runs. An F2 in Azure bills by the hour it runs, about $0.42 an hour in UK
+  South in December 2026. Setup and the test took about 13 minutes.
+  Check the Fabric Capacity Metrics app for what it used.
 - **Option C, Log Analytics:** the first 5 GB of data a month are free on
   pay-as-you-go, per billing account. The sample is under 20 MB of CSV
   (`sizes.txt` in the artifact has the exact size), and the JSON
-  create-loganalytics.sh sends is a little larger. The workspace's daily
+  create-loganalytics.sh sends is about three times that: 51.6 MB on
+  December 21, 2026. The workspace's daily
   cap of 0.1 GB stops ingestion past that each day, so the test stays
   inside the free 5 GB if nothing else in the billing account uses it.
   Retention is 30 days, which is free. Queries are free. The rule and the

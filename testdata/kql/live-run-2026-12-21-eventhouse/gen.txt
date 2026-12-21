@@ -1,0 +1,9 @@
+writing tests for HTTP agent
+[ok] reading the sources: 3 measures, 3 sources
+[ok] sampling real values: United Kingdom, Completed ...
+[ok] reading query history: 0 statements read, no questions from them
+[ok] writing questions: 157 questions, 3 ways each
+[ok] getting right answers: 157 right answers
+tests=157 added=157 changed=0 removed=0 failed=0 conflicts=0 from_history=0 file=tests/countermark.tests.yaml
+note: On KQL, .show queries lists the queries your own sign-in ran, unless it's a database admin or monitor, so history covers only those.
+warning: Query history gave no questions: there were no queries in it to read.

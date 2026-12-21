@@ -10,14 +10,15 @@ Each platform's release stage is defined on [Release stages](https://countermark
 
 - Agents, generally available: Microsoft Fabric and Power BI data agents, Databricks Genie, Microsoft Foundry agents, and any HTTP or MCP agent
 - Agents in public preview: Snowflake Cortex Analyst and Snowflake Cortex Agents
-- Data and sources, generally available: dbt, SQL Server and Azure SQL, Postgres, KQL on Azure Data Explorer, and CSV, Parquet and Excel files
-- Data in public preview: BigQuery, and KQL on Fabric Eventhouse and KQL databases and on Azure Monitor Log Analytics
+- Data and sources, generally available: dbt, SQL Server and Azure SQL, Postgres, KQL on Azure Data Explorer, Fabric Eventhouse and KQL databases, and Azure Monitor Log Analytics, and CSV, Parquet and Excel files
+- Data in public preview: BigQuery
 - Semantic models, example queries, test files and tables as sources of truth
 - New in 0.5.0: KQL on Azure Data Explorer is generally available. The live test passed on a free Azure Data Explorer cluster.
 - New in 0.5.0: browser sign-in for KQL, the default, with `doctor` naming the read permission and what to ask an admin for
+- Since 0.5.0: KQL on Fabric Eventhouse and KQL databases, and on Azure Monitor Log Analytics, is generally available. The live tests passed on December 21, 2026, on an Eventhouse in a Fabric workspace and on a Log Analytics workspace.
 - Power BI report visuals as a source of truth: each visual's number, with its filters and slicers, worked out with DAX against the report's semantic model
 - Databricks AI/BI dashboards as a source of truth: each widget's number, worked out from its dataset SQL on your SQL warehouse
-- Discovery: measures found in your database from the views, routines and queries your team already wrote, on SQL Server and Azure SQL, Postgres, BigQuery, files and KQL (public preview)
+- Discovery: measures found in your database from the views, routines and queries your team already wrote, on SQL Server and Azure SQL, Postgres, BigQuery, files and KQL
 - `countermark verify`, which checks a report against the config, tests and data it was made from (public preview)
 - Each question asked several times with `--repeat`, with a flip rate and a gate on it
 - HTML, Markdown, JSON and JUnit reports, a README badge and a GitHub Action
@@ -27,14 +28,13 @@ Each platform's release stage is defined on [Release stages](https://countermark
 
 ### In public preview
 
-- KQL on Fabric Eventhouse and KQL databases, and on Azure Monitor Log Analytics: no live test yet. Each moves out of public preview when its live test passes.
 - Questions taken from query history, with `gen --from-history`: the filters, periods and groupings your team uses most
 - Phrasing checks: does the answer change when the question is reworded? With a gate, `--fail-on-phrasing`
 - Retail calendars in discovery: 4-4-5, 4-5-4 and 5-4-4 periods and 53-week years, read from your calendar table
 
 ## Next
 
-- Countermark for Fabric: a Fabric workload so teams can run Countermark inside their own Fabric workspace. Public preview for pilot partners first.
+- Countermark for Fabric: a Fabric workload that runs Countermark checks from inside a Fabric workspace, with scheduled runs, history and sign-off. In development.
 
 ## Later
 

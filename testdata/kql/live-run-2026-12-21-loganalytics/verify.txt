@@ -1,0 +1,5 @@
+  [ok] Countermark version: same. 0.5.0
+  [ok] Config: same. countermark.yaml sha256 a61dae164290
+  [ok] Tests: same. tests/countermark.tests.yaml sha256 7f3e35d05980
+  [ok] Data: same. 1 table, every measure gives the same whole-table value
+  [ok] Score: same. 91, worked out again from the recorded answers; 160 verdicts checked against the right answers

@@ -325,7 +325,7 @@ func LogAnalytics(meta func(ctx context.Context) (*Metadata, error)) Reader {
 			t.Rows = int64(num(r.Rows[0][0]))
 		}
 		if skipped > 0 {
-			b.cat.Unread = append(b.cat.Unread, fmt.Sprintf("row counts: %d tables no saved function names weren't counted, so nothing is proposed on them; name one in a measure to use it", skipped))
+			b.cat.Unread = append(b.cat.Unread, fmt.Sprintf("row counts: %d tables that no saved function names weren't counted, so nothing is proposed on them; name one in a measure to use it", skipped))
 		}
 		b.cat.Unread = append(b.cat.Unread, "query history: Log Analytics keeps no history Countermark can read, so proposals come from tables and saved functions only")
 		return b.done(), nil

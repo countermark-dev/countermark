@@ -1,0 +1,7 @@
+  -> This run asks 157 questions.
+[....] asking 157 questions. Agents that run code can take 30 seconds or more each.
+[ok] done in 48ms
+wrote ./countermark-report.html
+wrote .countermark\runs\20261221-112649.711.json
+score=88 pass=22 fail=3 unclear=0 gate=0
+run exited with 0
