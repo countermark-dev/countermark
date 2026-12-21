@@ -36,21 +36,10 @@ var notThisApp = map[string]string{
 	// or env, which bring their own app (platform/postgres.go).
 	"https://ossrdbms-aad.database.windows.net/.default": "Postgres signs in without the Countermark app",
 	// Kusto and Log Analytics: .default is for the Azure CLI, a service
-	// principal or env. Browser sign-in asks for the delegated scopes in
-	// awaitingRegistration instead (platform/kql.go).
+	// principal or env. Browser sign-in asks for the delegated scopes
+	// instead, which the app lists (kusto/client.go).
 	"https://kusto.kusto.windows.net/.default": "KQL signs in without the Countermark app",
 	"https://api.loganalytics.io/.default":     "KQL signs in without the Countermark app",
-}
-
-// awaitingRegistration are scopes browser sign-in on KQL asks for that the
-// app registration doesn't list yet (platform/kql.go). Until it does,
-// Microsoft may refuse them with AADSTS650057, and doctor then says to sign
-// in through the Azure CLI. Once Azure Data Explorer user_impersonation and
-// Log Analytics API Data.Read are added to the app, copy the registration to
-// testdata/app-registration.json and remove these entries.
-var awaitingRegistration = map[string]string{
-	"https://kusto.kusto.windows.net/user_impersonation": "Azure Data Explorer, user_impersonation",
-	"https://api.loganalytics.io/Data.Read":              "Log Analytics API, Data.Read",
 }
 
 type registration struct {
@@ -151,9 +140,6 @@ func TestScopesAreInTheAppRegistration(t *testing.T) {
 		if _, ok := notThisApp[s]; ok {
 			continue
 		}
-		if _, ok := awaitingRegistration[s]; ok {
-			continue
-		}
 		resource := strings.TrimSuffix(s[:strings.LastIndex(s, "/")], "/")
 		app, ok := owner[resource]
 		if !ok {
@@ -167,11 +153,6 @@ func TestScopesAreInTheAppRegistration(t *testing.T) {
 	for s := range notThisApp {
 		if _, ok := scopes[s]; !ok {
 			t.Errorf("%s is listed as not used with this app, but the code no longer asks for it: remove it from notThisApp", s)
-		}
-	}
-	for s := range awaitingRegistration {
-		if _, ok := scopes[s]; !ok {
-			t.Errorf("%s is listed as awaiting registration, but the code no longer asks for it: remove it from awaitingRegistration", s)
 		}
 	}
 }
