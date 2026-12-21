@@ -6,10 +6,12 @@ package dbread
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/countermark-dev/countermark/internal/discover"
+	"github.com/countermark-dev/countermark/internal/engines/sqlm"
 	"github.com/countermark-dev/countermark/internal/model"
 	"github.com/countermark-dev/countermark/internal/readonly"
 	"github.com/countermark-dev/countermark/internal/retailcal"
@@ -156,7 +158,7 @@ func TestKQLProberQueries(t *testing.T) {
 	orders := &discover.Table{Name: "Orders"}
 	cust := &discover.Table{Name: "Customer List"}
 	nn, err := p.NonNull(context.Background(), orders, []string{"Status"})
-	if err != nil || nn["Status"] != 0.5 {
+	if err != nil || nn["status"] != 0.5 {
 		t.Errorf("non-null %v %v", nn, err)
 	}
 	if _, err := p.Distinct(context.Background(), orders, "Order Status", 1000); err != nil {
@@ -225,5 +227,87 @@ func TestKQLProberCalendar(t *testing.T) {
 	}
 	if p.Queries != 3 {
 		t.Errorf("counted %d", p.Queries)
+	}
+}
+
+// fakeKQLData answers the KQL prober's queries for one table of n rows
+// where every column always has a value: every non-null count is n, a
+// dimension has 4 values, and there are no duplicate or missing keys.
+func fakeKQLData(t *testing.T, n float64, sent *[]string) func(context.Context, string) (*model.ResultTable, error) {
+	return func(_ context.Context, q string) (*model.ResultTable, error) {
+		if err := readonly.CheckKQL(q); err != nil {
+			t.Fatalf("%q: %v", q, err)
+		}
+		*sent = append(*sent, q)
+		val := func(f float64) model.Value { return model.Value{Num: &f} }
+		switch {
+		case strings.Contains(q, "countermark_n = count(), countermark_c"):
+			row := []model.Value{val(n)}
+			for i := 0; strings.Contains(q, fmt.Sprintf("countermark_c%d =", i)); i++ {
+				row = append(row, val(n))
+			}
+			return &model.ResultTable{Rows: [][]model.Value{row}}, nil
+		case strings.Contains(q, "summarize by countermark_d"):
+			return &model.ResultTable{Rows: [][]model.Value{{val(4)}}}, nil
+		}
+		return &model.ResultTable{Rows: [][]model.Value{{val(0)}}}, nil
+	}
+}
+
+// TestKQLDiscoveryMixedCaseDate: a date column with capitals, like
+// InvoiceDate, has values, so discovery proposes a measure on it. Before
+// NonNull keyed its answer by lower-case name, discovery read InvoiceDate's
+// share as 0 and declined the table.
+func TestKQLDiscoveryMixedCaseDate(t *testing.T) {
+	cat := &discover.Catalog{
+		Tables: []discover.Table{{Name: "Sales", Rows: 1000, Columns: []discover.Column{
+			{Name: "InvoiceNo", Type: "string", Kind: discover.KindText},
+			{Name: "InvoiceDate", Type: "datetime", Kind: discover.KindDate},
+			{Name: "Country", Type: "string", Kind: discover.KindText},
+			{Name: "Amount", Type: "real", Kind: discover.KindNumber},
+		}}},
+		Defs: []discover.Def{{Kind: "routine", Lang: "kql", Name: "UKRevenue",
+			SQL: `Sales | where Country == "United Kingdom" | summarize Revenue = sum(Amount) by bin(InvoiceDate, 1d)`}},
+	}
+	var sent []string
+	p := &KQLProber{Run: fakeKQLData(t, 1000, &sent)}
+	res, err := discover.Propose(context.Background(), cat, p, discover.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range res.Declined {
+		if strings.Contains(d.Why, "has no values") {
+			t.Errorf("declined %s: %s", d.What, d.Why)
+		}
+	}
+	found := false
+	for _, pr := range res.Proposals {
+		if pr.Table == "Sales" && pr.DateColumn == "InvoiceDate" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no proposal on Sales by InvoiceDate: %+v\ndeclined %+v\nqueries:\n%s", res.Proposals, res.Declined, strings.Join(sent, "\n"))
+	}
+}
+
+// TestNonNullKeys: every prober keys NonNull by lower-case name, as
+// discovery looks it up.
+func TestNonNullKeys(t *testing.T) {
+	var sent []string
+	tb := &discover.Table{Name: "Sales"}
+	kp := &KQLProber{Run: fakeKQLData(t, 10, &sent)}
+	sp := &Prober{D: Of(sqlm.TSQL), Run: func(_ context.Context, q string) (*model.ResultTable, error) {
+		a, b := 10.0, 10.0
+		return &model.ResultTable{Rows: [][]model.Value{{{Num: &a}, {Num: &b}}}}, nil
+	}}
+	for name, p := range map[string]discover.Prober{"kql": kp, "sql": sp} {
+		got, err := p.NonNull(context.Background(), tb, []string{"InvoiceDate"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got["invoicedate"] != 1 || len(got) != 1 {
+			t.Errorf("%s: %v, want invoicedate: 1", name, got)
+		}
 	}
 }

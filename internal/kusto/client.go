@@ -47,6 +47,24 @@ const LogAnalyticsScope = "https://api.loganalytics.io/.default"
 // cluster's own URI works too.
 const KustoScope = "https://kusto.kusto.windows.net/.default"
 
+// Delegated permissions a person signs in with in the browser. Both only
+// read: user_impersonation on Azure Data Explorer, and Data.Read on the Log
+// Analytics API. The service principal and Azure CLI routes keep .default.
+//
+// KustoUserScope is on the cloud-wide resource, not the cluster's own URI.
+// Microsoft's Kusto client libraries ask the cluster which resource it takes
+// (/v1/rest/auth/metadata) and fall back to this one; public cloud clusters
+// and Fabric Eventhouses take it. One consent and one saved token then serve
+// every cluster, and Countermark sends no extra call to read the metadata.
+// Such a token is good on any public cloud cluster, so Countermark asks for
+// it only for clusters on a known Kusto domain. For any other host it asks
+// for https://<host>/user_impersonation, which Entra gives only if the host
+// really is a Kusto cluster (see platform.kqlUserScope).
+const (
+	KustoUserScope        = "https://kusto.kusto.windows.net/user_impersonation"
+	LogAnalyticsUserScope = "https://api.loganalytics.io/Data.Read"
+)
+
 // AppName is sent as x-ms-app and request_app_name, so .show queries can
 // tell Countermark's own queries apart.
 const AppName = "countermark"
@@ -76,6 +94,7 @@ type Client struct {
 	Tokens    Tokens
 	HTTP      *http.Client
 	// Scope is the token scope. Empty means KustoScope or LogAnalyticsScope.
+	// Browser sign-in sets a delegated one.
 	Scope string
 }
 

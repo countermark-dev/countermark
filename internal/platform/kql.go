@@ -18,6 +18,7 @@ import (
 	"github.com/countermark-dev/countermark/internal/discover/dbread"
 	"github.com/countermark-dev/countermark/internal/engines/kql"
 	"github.com/countermark-dev/countermark/internal/engines/sqlm"
+	"github.com/countermark-dev/countermark/internal/entra"
 	"github.com/countermark-dev/countermark/internal/history"
 	"github.com/countermark-dev/countermark/internal/kusto"
 	"github.com/countermark-dev/countermark/internal/model"
@@ -35,7 +36,7 @@ import (
 //	  kql:
 //	    cluster: https://mycluster.westeurope.kusto.windows.net
 //	    database: Sales
-//	    auth: { method: azure-cli }
+//	    auth: { method: user }
 //	    measures:
 //	      - { name: revenue, expr: sum(Amount), table: Orders, date_column: OrderDate }
 //
@@ -63,6 +64,88 @@ type kqlSource struct {
 	method string
 	tokens kusto.Tokens
 	signed func() string
+	cred   *entra.Credential // nil when KQLEnv.Tokens stands in
+	// tenant and clientID are auth.tenant and the app a person signs in
+	// with, for doctor's admin consent link.
+	tenant, clientID string
+}
+
+// kustoDomains are the public cloud Kusto domains that take a token for
+// kusto.KustoUserScope: Azure Data Explorer, Fabric Eventhouses and KQL
+// databases, and Synapse Data Explorer.
+var kustoDomains = []string{".kusto.windows.net", ".kusto.fabric.microsoft.com", ".kusto.azuresynapse.net", ".kusto.data.microsoft.com"}
+
+// kqlUserScope is the delegated permission browser sign-in asks for. See
+// kusto.KustoUserScope for why a cluster on a known domain gets the
+// cloud-wide resource and any other host its own URI.
+func kqlUserScope(kind, cluster string) string {
+	if kind == kusto.KindLogAnalytics {
+		return kusto.LogAnalyticsUserScope
+	}
+	u, err := url.Parse(cluster)
+	if err != nil || u.Hostname() == "" {
+		return kusto.KustoUserScope
+	}
+	h := strings.ToLower(u.Hostname())
+	for _, d := range kustoDomains {
+		if strings.HasSuffix(h, d) {
+			return kusto.KustoUserScope
+		}
+	}
+	if h == "localhost" || h == "127.0.0.1" || h == "::1" {
+		// The Kusto emulator has no sign-in.
+		return kusto.KustoUserScope
+	}
+	return "https://" + h + "/user_impersonation"
+}
+
+// kqlPermission names, for doctor, the delegated permission browser
+// sign-in needs for a kind, the API it's on, and the role on the data
+// that's needed as well.
+func kqlPermission(kind string) (perm, api, role string) {
+	if kind == kusto.KindLogAnalytics {
+		return "Data.Read", "Log Analytics API", "Log Analytics Reader on the workspace"
+	}
+	return "user_impersonation", "Azure Data Explorer", "the viewer role on the database (Database Viewer in Azure Data Explorer, or Viewer on the KQL database in Fabric)"
+}
+
+// AdminConsentURL is the Microsoft Entra page where an admin grants
+// consent for an app to one delegated permission, for the whole directory.
+func AdminConsentURL(tenant, clientID, scope string) string {
+	if tenant == "" {
+		tenant = "<directory ID>"
+	}
+	return "https://login.microsoftonline.com/" + tenant + "/v2.0/adminconsent?client_id=" + clientID + "&scope=" + scope + "&redirect_uri=http://localhost"
+}
+
+// kqlSignInFailed explains a failed browser sign-in that needs an admin:
+// the directory doesn't let people consent to the app themselves, or the
+// app isn't set up for the permission. It reports whether it changed c.
+func kqlSignInFailed(c *Check, s *kqlSource, err error) bool {
+	perm, api, role := kqlPermission(s.client.Kind)
+	raw := err.Error()
+	if u := errors.Unwrap(err); u != nil {
+		raw += " " + u.Error()
+	}
+	switch {
+	case strings.Contains(raw, "AADSTS650057"):
+		c.Why = fmt.Sprintf("The Countermark app can't ask for %s on %s yet.", perm, api)
+		c.Fix = "Sign in through the Azure CLI for now: set auth: { method: azure-cli } under engine.kql, then run: az login"
+	case entra.AppBlocked(err):
+		app := "the Countermark app"
+		if s.clientID != entra.DefaultClientID {
+			app = "the app"
+		}
+		c.Why = fmt.Sprintf("Your directory needs an admin to consent before %s can use %s on %s for you.", app, perm, api)
+		c.Fix = fmt.Sprintf("Ask an admin for admin consent for %s (client ID %s) for the delegated permission %s on %s. "+
+			"Or sign in through the Azure CLI meanwhile: set auth: { method: azure-cli } under engine.kql, then run: az login. "+
+			"The admin grants consent here: %s",
+			app, s.clientID, perm, api, AdminConsentURL(s.tenant, s.clientID, s.client.TokenScope()))
+	default:
+		return false
+	}
+	c.Note = "Reading the data also needs " + role + "."
+	return true
 }
 
 func openKQL(ctx context.Context, cfg *config.Config) (*Conn, error) {
@@ -116,20 +199,32 @@ func openKQL(ctx context.Context, cfg *config.Config) (*Conn, error) {
 			Fix: "use kusto (Fabric Eventhouse, KQL database or Azure Data Explorer) or loganalytics (an Azure Monitor Log Analytics workspace)"}
 	}
 
-	// A person signs in through the Azure CLI: auth.method user, the
-	// default, means azure-cli here. The Countermark app isn't registered
-	// for Kusto or Log Analytics yet, so its browser sign-in would fail with
-	// AADSTS650057.
+	// auth.method user, the default, is the browser sign-in Fabric uses:
+	// the Countermark app, the same saved sign-in, auth.tenant, time limit
+	// and device code fallback. It asks only for a read permission.
 	s.method = cfg.Auth.Method
 	switch s.method {
 	case "", "user":
-		s.method = "azure-cli"
+		s.method = "user"
 	case "azure-cli", "service-principal", "env":
 	default:
 		return nil, &config.Error{What: fmt.Sprintf("engine.kql.auth.method %q doesn't work with KQL", s.method),
-			Fix: "use azure-cli (after az login), service-principal or env: KQL signs in with Microsoft Entra"}
+			Fix: "use user (browser sign-in, the default), azure-cli (after az login), service-principal or env: KQL signs in with Microsoft Entra"}
 	}
 	cfg.Auth.Method = s.method
+	if s.method == "user" && c.Scope == "" {
+		c.Scope = kqlUserScope(kind, c.Cluster)
+	}
+	var err error
+	if s.tenant, err = authSetting(cfg, "tenant", "tenant_id"); err != nil {
+		return nil, err
+	}
+	if s.clientID, err = authSetting(cfg, "client_id"); err != nil {
+		return nil, err
+	}
+	if s.clientID == "" {
+		s.clientID = entra.DefaultClientID
+	}
 	s.tokens = KQLEnv.Tokens
 	s.signed = func() string { return "auth.method " + s.method }
 	if s.tokens == nil {
@@ -138,6 +233,7 @@ func openKQL(ctx context.Context, cfg *config.Config) (*Conn, error) {
 			return nil, err
 		}
 		s.tokens = cred
+		s.cred = cred
 		s.signed = func() string { return signedInDetail(cred) }
 	}
 	c.Tokens = s.tokens
@@ -384,7 +480,7 @@ func kqlDoctor(ctx context.Context, s *kqlSource, groups []*sqlm.Group, auto boo
 	tok, err := s.tokens.Token(ctx, c.TokenScope())
 	if err != nil {
 		in.Code, in.Detail = "auth", ErrText(err)
-		if !signInProblem(&in, err) {
+		if !signInProblem(&in, err) && !(s.method == "user" && kqlSignInFailed(&in, s, err)) {
 			in.Fix = signInFix(s.method)
 		}
 		return append(out, in)
@@ -394,6 +490,20 @@ func kqlDoctor(ctx context.Context, s *kqlSource, groups []*sqlm.Group, auto boo
 		in.Detail = "no sign-in: the Kusto emulator on this machine has none"
 	}
 	out = append(out, in)
+	if s.method == "user" && tok != "" {
+		perm, api, role := kqlPermission(c.Kind)
+		out = append(out, Check{Name: "Read permission for the app", OK: true,
+			Detail: fmt.Sprintf("%s on %s, granted to client ID %s", perm, api, s.clientID),
+			Note:   "Reading the data also needs " + role + "."})
+		if s.cred != nil {
+			if saved, d := s.cred.CacheStatus(); saved {
+				out = append(out, Check{Name: "Sign-in saved", OK: true, Detail: d})
+			} else {
+				out = append(out, Check{Name: "Sign-in saved", Warn: true, OK: true, Detail: d,
+					Fix: "On a server with no keychain, use auth.method azure-cli or service-principal under engine.kql."})
+			}
+		}
+	}
 
 	name := "Connected to " + s.label
 	if _, err := s.engine.Execute(ctx, "print v = 1"); err != nil {

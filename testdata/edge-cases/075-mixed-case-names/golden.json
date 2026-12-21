@@ -1,0 +1,36 @@
+{
+  "proposals": [
+    {
+      "sentence": "Number of retail sales: the number of rows in retail_sales, by Country. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "number_of_retail_sales",
+      "table": "shop.retail_sales",
+      "expr": "COUNT(*)",
+      "date_column": "InvoiceDate",
+      "dimensions": [
+        {
+          "name": "Country",
+          "column": "Country",
+          "table": "shop.retail_sales"
+        }
+      ],
+      "grade": "C"
+    },
+    {
+      "sentence": "Amount: the sum of Amount on retail_sales, by Country. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "Amount",
+      "table": "shop.retail_sales",
+      "expr": "SUM(\"Amount\")",
+      "date_column": "InvoiceDate",
+      "dimensions": [
+        {
+          "name": "Country",
+          "column": "Country",
+          "table": "shop.retail_sales"
+        }
+      ],
+      "grade": "C"
+    }
+  ],
+  "parsed": 0,
+  "skipped": 0
+}

@@ -181,6 +181,23 @@ engine:
 	})
 
 	t.Run("discovery", func(t *testing.T) {
+		// A table with capitals in its names, like InvoiceDate in the
+		// Online Retail data: its date column has values, so it gets a
+		// proposal and isn't declined.
+		h.mgmt(".drop table RetailSales ifexists")
+		h.mgmt(".create table RetailSales (InvoiceNo:string, InvoiceDate:datetime, Country:string, Amount:real)")
+		t.Cleanup(func() {
+			h.mgmt(".drop function UKSales ifexists")
+			h.mgmt(".drop table RetailSales ifexists")
+		})
+		var rb strings.Builder
+		for i := 0; i < 120; i++ {
+			fmt.Fprintf(&rb, "INV%d,%s,%s,%.2f\n", i, time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, i).Format("2006-01-02"),
+				[]string{"United Kingdom", "France", "Germany"}[i%3], 10+float64(i%7))
+		}
+		h.mgmt(".ingest inline into table RetailSales <|\n" + rb.String())
+		h.mgmt(`.create-or-alter function UKSales() { RetailSales | where Country == "United Kingdom" | summarize sales = sum(Amount) by bin(InvoiceDate, 1d) }`)
+
 		c, err := openData(context.Background(), parseConfig(t, base), "an HTTP agent")
 		if err != nil {
 			t.Fatal(err)
@@ -213,6 +230,20 @@ engine:
 		t.Logf("parsed %d, skipped %d %v, %d probe queries, materialized view made: %v", res.Parsed, res.Skipped, res.Why, pr.(*dbread.KQLProber).Queries, mv)
 		if !found {
 			t.Fatalf("no revenue for the Web channel: %+v", res.Proposals)
+		}
+		retail := false
+		for _, p := range res.Proposals {
+			if p.Table == "RetailSales" && p.DateColumn == "InvoiceDate" {
+				retail = true
+			}
+		}
+		for _, dcl := range res.Declined {
+			if dcl.What == "RetailSales" {
+				t.Errorf("declined RetailSales: %s", dcl.Why)
+			}
+		}
+		if !retail {
+			t.Errorf("no proposal on RetailSales by InvoiceDate: %+v", res.Proposals)
 		}
 		// Discovery sent only queries the guard allows and .show commands
 		// on its list: the emulator saw nothing else from Countermark.

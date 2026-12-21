@@ -85,7 +85,7 @@ func (p *Prober) cols(cols []string) []string {
 	return out
 }
 
-// NonNull counts each column's values in one pass.
+// NonNull counts each column's values in one pass, keyed by lower-case name.
 func (p *Prober) NonNull(ctx context.Context, t *discover.Table, cols []string) (map[string]float64, error) {
 	if len(cols) == 0 {
 		return map[string]float64{}, nil
@@ -102,7 +102,7 @@ func (p *Prober) NonNull(ctx context.Context, t *discover.Table, cols []string) 
 	n := num(row[0])
 	for i, c := range cols {
 		if n > 0 {
-			out[c] = num(row[i+1]) / n
+			out[strings.ToLower(c)] = num(row[i+1]) / n
 		}
 	}
 	return out, nil

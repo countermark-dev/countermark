@@ -75,6 +75,24 @@ func planCI(cfg *config.Config) ciPlan {
 		add("DATABRICKS_HOST", "DATABRICKS_TOKEN")
 		p.Notes = append(p.Notes, "auth.method databricks-cli reads DATABRICKS_HOST and DATABRICKS_TOKEN in CI. A service principal's DATABRICKS_CLIENT_ID and DATABRICKS_CLIENT_SECRET work too.")
 	}
+	// engine: kql signs in on its own, with engine.kql.auth or the top-level
+	// auth. Browser sign-in, its default, can't work in CI.
+	if e, ok := cfg.Engine["kql"]; ok {
+		m := method
+		if a, ok := e["auth"].(map[string]any); ok && a["method"] != nil {
+			m = fmt.Sprint(a["method"])
+		}
+		switch m {
+		case "", "user":
+			p.AzureOIDC = true
+			p.Problems = append(p.Problems, "engine.kql signs in as a person (auth.method user, the default): a CI job can't. "+
+				"Set auth: { method: azure-cli } under engine.kql and add a federated credential for the CI. See "+ciDocsGitHub)
+		case "azure-cli":
+			p.AzureOIDC = true
+		case "env":
+			add("AZURE_TENANT_ID", "AZURE_CLIENT_ID", "AZURE_CLIENT_SECRET")
+		}
+	}
 	if kind == config.KindFabric && method != "user" {
 		p.Notes = append(p.Notes, "A Fabric data agent over a semantic model doesn't answer a service principal yet. "+
 			"Over a lakehouse it does. Our run: "+ciDocsFabricSP+". Microsoft's page: "+ciFabricSPPage+". "+

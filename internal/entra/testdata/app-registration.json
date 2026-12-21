@@ -1,5 +1,5 @@
 {
-  "about": "Copy of the Countermark Entra app's requiredResourceAccess and public client redirect URIs (az ad app show --id 442b8782-aad0-464a-85e5-f3ec62769dd1), checked 2026-12-11. Update it in the same pull request that changes the app registration. resources maps each resource app to the identifier URIs Countermark's scopes use, from its service principal.",
+  "about": "Copy of the Countermark Entra app's requiredResourceAccess and public client redirect URIs (az ad app show --id 442b8782-aad0-464a-85e5-f3ec62769dd1), checked 2026-12-11; Azure Data Explorer user_impersonation and Log Analytics API Data.Read added 2026-12-21. Update it in the same pull request that changes the app registration. resources maps each resource app to the identifier URIs Countermark's scopes use, from its service principal.",
   "appId": "442b8782-aad0-464a-85e5-f3ec62769dd1",
   "publicClient": { "redirectUris": ["http://localhost"] },
   "requiredResourceAccess": [
@@ -24,6 +24,18 @@
       "resourceAccess": [
         { "id": "1a7925b5-f871-417a-9b8b-303f9f29fa10", "type": "Scope" }
       ]
+    },
+    {
+      "resourceAppId": "2746ea77-4702-4b45-80ca-3c97e680e8b7",
+      "resourceAccess": [
+        { "id": "00d678f0-da44-4b12-a6d6-c98bcfd1c5fe", "type": "Scope" }
+      ]
+    },
+    {
+      "resourceAppId": "ca7f3f0b-7d91-482c-8e09-c5d840d0eac5",
+      "resourceAccess": [
+        { "id": "e8dac03d-d467-4a7e-9293-9cca7df08b31", "type": "Scope" }
+      ]
     }
   ],
   "resources": {
@@ -47,6 +59,16 @@
       "name": "Azure Machine Learning Services (Microsoft Foundry)",
       "uris": ["https://ai.azure.com", "https://ml.azure.com"],
       "scopes": { "1a7925b5-f871-417a-9b8b-303f9f29fa10": "user_impersonation" }
+    },
+    "2746ea77-4702-4b45-80ca-3c97e680e8b7": {
+      "name": "Azure Data Explorer",
+      "uris": ["https://kusto.kusto.windows.net"],
+      "scopes": { "00d678f0-da44-4b12-a6d6-c98bcfd1c5fe": "user_impersonation" }
+    },
+    "ca7f3f0b-7d91-482c-8e09-c5d840d0eac5": {
+      "name": "Log Analytics API",
+      "uris": ["https://api.loganalytics.io"],
+      "scopes": { "e8dac03d-d467-4a7e-9293-9cca7df08b31": "Data.Read" }
     }
   }
 }
