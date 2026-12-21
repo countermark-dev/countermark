@@ -14,6 +14,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - Browser sign-in for KQL. `auth: { method: user }`, the default, now signs in to Azure Data Explorer, Fabric Eventhouses and KQL databases, and Log Analytics workspaces in the browser, as Fabric does: the same saved sign-in, `auth.tenant`, time limit, device code when there's no browser, and `countermark auth signout`. It asks only for read permission: `user_impersonation` on Azure Data Explorer, or `Data.Read` on the Log Analytics API. `doctor` names the permission, the role on the data that's also needed, and, when your directory needs an admin to consent, what to ask for and the admin consent link. `init --engine kql` uses it unless you pass `--auth`. `azure-cli`, `service-principal` and `env` still work.
 
+### Fixed
+
+- Discovery declined tables whose date column has capitals in its name, like `InvoiceDate`, saying the column had no values, on KQL and on SQL Server, Postgres, BigQuery and DuckDB. Column names now match without case there too. Edge case 075 covers it.
+
 ## [0.4.0] - 2026-12-20
 
 ### Added

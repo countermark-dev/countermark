@@ -1118,7 +1118,7 @@ func (d *discoverer) dimensions(t *Table) ([]Dim, []Join, error) {
 		if si != sj {
 			return si
 		}
-		if fi, fj := filled[fks[i].Cols[0]], filled[fks[j].Cols[0]]; fi != fj {
+		if fi, fj := filled[strings.ToLower(fks[i].Cols[0])], filled[strings.ToLower(fks[j].Cols[0])]; fi != fj {
 			return fi > fj
 		}
 		// The same on every database, whatever order it lists keys in.

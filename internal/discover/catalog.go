@@ -141,7 +141,9 @@ func (c *Catalog) Sort() {
 // Prober answers the questions the rules ask of the data. Every answer is
 // one aggregate query, so no step reads a whole table into memory.
 type Prober interface {
-	// NonNull gives the share of rows where each column has a value.
+	// NonNull gives the share of rows where each column has a value,
+	// keyed by the column's name in lower case, since names match without
+	// case everywhere in discovery.
 	NonNull(ctx context.Context, t *Table, cols []string) (map[string]float64, error)
 	// Distinct counts a column's distinct non-null values, stopping at
 	// limit+1, so a large table costs no more than a small one.

@@ -1,0 +1,35 @@
+# Edge case 75. Docs: https://countermark.sh/docs/edge-cases
+id: 75
+slug: mixed-case-names
+title: Column names with capitals
+description: A sales table names its columns InvoiceNo, InvoiceDate, Country and Amount, as exports from many tools do.
+trap: Names match without case in discovery, so a lookup that keeps the capitals reads InvoiceDate as having no values and declines the table.
+must: Read InvoiceDate's values, propose Amount with InvoiceDate as its date, and offer Country as a dimension.
+kind: discovery
+tables:
+- name: shop.retail_sales
+  pk:
+  - InvoiceNo
+  columns:
+  - name: InvoiceNo
+    type: int
+  - name: InvoiceDate
+    type: date
+  - name: Country
+    type: text
+  - name: Amount
+    type: decimal
+  generate:
+    count: 120
+    values:
+      InvoiceNo: seq
+      InvoiceDate: days 2024-01-01 5
+      Country: cycle United Kingdom|France|Germany
+      Amount: cycle 10|20.5|30|45.25
+expect:
+  main:
+  - name: Amount
+    table: shop.retail_sales
+    date_column: InvoiceDate
+  dimensions:
+  - Country
