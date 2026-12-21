@@ -3,9 +3,10 @@
 This folder sets up a live test of Countermark's KQL support, on a real
 service, run by hand from your own machine. Countermark only reads. The
 setup scripts are the only things here that write, and only to the
-database or workspace they make or that you name. Nothing here has been
-run against a real service yet. Live results, once there are some, are in
-the docs.
+database or workspace they make or that you name. Option A, the free
+Azure Data Explorer cluster, was run live on December 21, 2026, and its
+results are in the docs. Options B and C, Eventhouse and Log Analytics,
+haven't been run live yet.
 
 There are three ways to run it:
 

@@ -1,0 +1,27 @@
+[....] Asking the agent a test question. Agents that run code can take 30 seconds.
+
+  Checking HTTP agent
+
+  [ok] Agent answers                           asked "What data can you answer questions about?", got "I have no tests file yet, so I can't answer questions."
+  [ok] Right answers from                      engine: kql
+  [ok] Signed in to Microsoft Entra            auth.method user, signed in as <your account>
+  [ok] Read permission for the app             user_impersonation on Azure Data Explorer, granted to client ID 442b8782-aad0-464a-85e5-f3ec62769dd1
+  [ok] Sign-in saved                           saved, encrypted with a key in the OS keychain
+  [ok] Connected to Kusto                      <cluster>, database <database>, with Microsoft Entra (user)
+  [ok] Read-only                               every query is checked by Countermark's KQL guard and sent with request_readonly, request_readonly_hardline and x-ms-readonly
+  [ok] Database schema readable                .show database schema
+  [ok] Definitions and history readable        .show functions, .show materialized-views, .show queries
+  [ok] Measure cancelled_lines                 Sales, dates 2009-12-01 to 2011-12-09
+  [ok] Measure customers                       Sales, dates 2009-12-01 to 2011-12-09
+  [ok] Measure invoices                        Sales, dates 2009-12-01 to 2011-12-09
+  [ok] Measure net_sales                       Sales, dates 2009-12-01 to 2011-12-09
+  [ok] Measure units                           Sales, dates 2009-12-01 to 2011-12-09
+  [ok] Measure Sales_Price                     Sales, dates 2009-12-01 to 2011-12-09
+  [ok] Measure count                           SalesRaw, dates 2009-12-01 to 2011-12-09
+  [ok] Measure SalesRaw_Price                  SalesRaw, dates 2009-12-01 to 2011-12-09
+  [ok] Measure Quantity                        SalesRaw, dates 2009-12-01 to 2011-12-09
+  [ok] What discovery can read                 4 tables, 1 view, 2 routines, 68 queries from history
+
+  19 ready
+  Reading the data also needs the viewer role on the database (Database Viewer in Azure Data Explorer, or Viewer on the KQL database in Fabric).
+

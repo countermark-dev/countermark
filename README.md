@@ -105,7 +105,7 @@ Then open `countermark-report.html`. Start with the top cause under "Why it fail
 | SQL Server and Azure SQL | Measures you list in countermark.yaml, or tables | Generally available | You list the measures by hand. Without them, table mode (grade C). Checked on Azure SQL with Microsoft Entra sign-in, and on SQL Server 2022 with a SQL login. Read-only. |
 | Postgres | Measures you list in countermark.yaml, or tables | Generally available | You list the measures by hand. Without them, table mode (grade C). Checked on Azure Database for PostgreSQL 17 with Microsoft Entra sign-in, and on PostgreSQL 17 with a password. Read-only. |
 | BigQuery | Measures you list in countermark.yaml, or tables | Public preview | You list the measures by hand. Without them, table mode (grade C). Signs in with Google Application Default Credentials. |
-| KQL: Fabric Eventhouse and KQL databases, Azure Data Explorer, Azure Monitor Log Analytics | Measures you list in countermark.yaml, found by discovery, or tables | Public preview | Signs in with Microsoft Entra in the browser (the default), through the Azure CLI, a service principal or env. Every query passes a KQL read-only guard and is sent with Kusto's read-only request properties. Checked against the Kusto emulator and a fake Log Analytics server in CI, not yet against a real cluster or workspace. Read-only. |
+| KQL: Fabric Eventhouse and KQL databases, Azure Data Explorer, Azure Monitor Log Analytics | Measures you list in countermark.yaml, found by discovery, or tables | Generally available | Azure Data Explorer is generally available: the live test passed on a free cluster on December 21, 2026. Fabric Eventhouse and KQL databases, and Azure Monitor Log Analytics, are Public preview: no live test yet. Signs in with Microsoft Entra in the browser (the default), through the Azure CLI, a service principal or env. Every query passes a KQL read-only guard and is sent with Kusto's read-only request properties. Read-only. |
 | CSV, Parquet and Excel files | Measures you list in countermark.yaml, or tables | Generally available | Needs the DuckDB command line, version 1.2 or later, and its excel extension for Excel files. You list the measures by hand. Without them, table mode (grade C). Checked with DuckDB 2.0.1 on CSV, Parquet and Excel files, on Windows and Linux. Read-only. |
 
 What each release stage means: [Release stages](https://countermark.sh/docs/release-stages).
@@ -193,7 +193,7 @@ If you use Countermark in research or a report, please cite it. GitHub's "Cite t
 <!-- cite:start (written by tools/citation from CITATION.cff) -->
 APA:
 
-> Izuafa, A. (2026). *Countermark* (Version 0.4.0) [Computer software]. Izusoft Technologies. https://github.com/countermark-dev/countermark
+> Izuafa, A. (2026). *Countermark* (Version 0.5.0) [Computer software]. Izusoft Technologies. https://github.com/countermark-dev/countermark
 
 BibTeX:
 
@@ -201,7 +201,7 @@ BibTeX:
 @software{izuafa_countermark_2026,
   author    = {Izuafa, Abdulrafiu},
   title     = {Countermark},
-  version   = {0.4.0},
+  version   = {0.5.0},
   year      = {2026},
   publisher = {Izusoft Technologies},
   url       = {https://github.com/countermark-dev/countermark},
