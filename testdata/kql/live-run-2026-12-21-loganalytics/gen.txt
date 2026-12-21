@@ -1,0 +1,6 @@
+writing tests for HTTP agent
+[ok] reading the sources: 1 measures, 2 sources
+[ok] sampling real values: United Kingdom, Completed ...
+[ok] writing questions: 175 questions, 3 ways each
+[ok] getting right answers: 175 right answers
+tests=175 added=175 changed=0 removed=0 failed=0 conflicts=0 file=tests/countermark.tests.yaml

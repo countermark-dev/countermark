@@ -6,6 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- `testdata/kql/create-eventhouse.sh` and `delete-eventhouse.sh`, with `fabric-eventhouse.py`: make a workspace and an Eventhouse on a Fabric capacity you're an admin of, load the Online Retail II sample into its KQL database with `create-sample.sh`, and delete the workspace afterwards, so the Eventhouse live test can be repeated.
+
+### Changed
+
+- KQL on Fabric Eventhouse and KQL databases, and on Azure Monitor Log Analytics, is generally available. The live tests passed on December 21, 2026 with Countermark 0.5.0 and browser sign-in. On an Eventhouse on an F2 capacity, with the full sample of 1,067,371 rows: `doctor` 17 ready, 157 tests, score 88, and `verify` found the version, config, tests, data and score all the same. On a Log Analytics workspace, with three months of the sample (195,679 rows): `doctor` 14 ready, 175 tests, score 91, and `verify` the same. The outputs are in `testdata/kql/live-run-2026-12-21-eventhouse` and `testdata/kql/live-run-2026-12-21-loganalytics`.
+
+### Fixed
+
+- Discovery on a Log Analytics workspace with more than 50 tables said "tables no saved function names weren't counted". It now says "tables that no saved function names".
+
 ## [0.5.0] - 2026-12-21
 
 ### Breaking

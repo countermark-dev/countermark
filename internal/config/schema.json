@@ -116,7 +116,7 @@
         },
         "kql": {
           "type": "object",
-          "description": "KQL, in public preview: a Fabric Eventhouse or KQL database, Azure Data Explorer (kind kusto: cluster, database), or an Azure Monitor Log Analytics workspace (kind loganalytics: workspace). Signs in with Microsoft Entra. Each query passes Countermark's KQL guard and is sent with Kusto's read-only request properties.",
+          "description": "KQL: a Fabric Eventhouse or KQL database, Azure Data Explorer (kind kusto: cluster, database), or an Azure Monitor Log Analytics workspace (kind loganalytics: workspace). Signs in with Microsoft Entra. Each query passes Countermark's KQL guard and is sent with Kusto's read-only request properties.",
           "properties": {
             "kind": {"type": "string", "enum": ["kusto", "loganalytics"], "default": "kusto", "description": "kusto for a Fabric Eventhouse, a KQL database or Azure Data Explorer; loganalytics for a Log Analytics workspace."},
             "cluster": {"type": "string", "description": "kusto: the query URI, like https://mycluster.westeurope.kusto.windows.net, or an Eventhouse's query URI from Fabric."},
