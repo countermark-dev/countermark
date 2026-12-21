@@ -279,6 +279,15 @@ func KQLHistoryPatterns(t *model.ResultTable, database string) (patterns []disco
 // counted; past it, only the tables saved functions name are.
 const laCountAll = 50
 
+// laSystemColumn reports whether Log Analytics adds the column to every
+// table itself: TenantId, Type, and the columns whose names start with an
+// underscore, like _BilledSize, _IsBillable, _ResourceId and
+// _SubscriptionId. They describe the record, not the business, so
+// discovery neither proposes measures on them nor groups by them.
+func laSystemColumn(name string) bool {
+	return strings.HasPrefix(name, "_") || name == "TenantId" || name == "Type"
+}
+
 // LogAnalytics reads one Log Analytics workspace from its metadata: tables,
 // columns and saved functions, and counts the rows of the tables discovery
 // may propose on: every table in a small workspace, or the tables saved
@@ -295,6 +304,9 @@ func LogAnalytics(meta func(ctx context.Context) (*Metadata, error)) Reader {
 			b.add(t.Name, false, 0)
 			tb := b.table(t.Name)
 			for _, c := range t.Columns {
+				if laSystemColumn(c.Name) {
+					continue
+				}
 				tb.Columns = append(tb.Columns, kqlColumn(c.Name, c.Type))
 			}
 		}

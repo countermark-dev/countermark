@@ -145,6 +145,42 @@ func TestLogAnalyticsReader(t *testing.T) {
 	}
 }
 
+func TestLogAnalyticsSkipsSystemColumns(t *testing.T) {
+	meta := func(context.Context) (*Metadata, error) {
+		return &Metadata{Tables: []MetaTable{{Name: "Sales_CL", Columns: []MetaColumn{
+			{Name: "TenantId", Type: "string"}, {Name: "TimeGenerated", Type: "datetime"},
+			{Name: "Amount", Type: "real"}, {Name: "Country", Type: "string"},
+			{Name: "_BilledSize", Type: "real"}, {Name: "_IsBillable", Type: "string"},
+			{Name: "_ResourceId", Type: "string"}, {Name: "_SubscriptionId", Type: "string"},
+			{Name: "_TimeReceived", Type: "datetime"}, {Name: "Type", Type: "string"}}}}}, nil
+	}
+	run := func(_ context.Context, q string) (*model.ResultTable, error) {
+		n := 3.0
+		return &model.ResultTable{Rows: [][]model.Value{{{Num: &n}}}}, nil
+	}
+	cat, err := LogAnalytics(meta)(context.Background(), run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, c := range cat.Table("Sales_CL").Columns {
+		got = append(got, c.Name)
+	}
+	if strings.Join(got, ",") != "TimeGenerated,Amount,Country" {
+		t.Errorf("columns %v, want TimeGenerated, Amount and Country only", got)
+	}
+	for _, name := range []string{"_BilledSize", "_IsBillable", "_ResourceId", "_SubscriptionId", "_Anything", "TenantId", "Type"} {
+		if !laSystemColumn(name) {
+			t.Errorf("%s should be a system column", name)
+		}
+	}
+	for _, name := range []string{"TimeGenerated", "Amount", "TypeCode", "Tenant"} {
+		if laSystemColumn(name) {
+			t.Errorf("%s isn't a system column", name)
+		}
+	}
+}
+
 func TestKQLProberQueries(t *testing.T) {
 	var sent []string
 	p := &KQLProber{Run: func(_ context.Context, q string) (*model.ResultTable, error) {
