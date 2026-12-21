@@ -197,9 +197,9 @@ def load(k, path):
     for n in (3, 4, 5, 6, 7):
         text = b[n]
         if n == 6:
-            # backfill works only when the view is new, so create it only
-            # when it isn't there yet.
-            text = text.replace(".create-or-alter materialized-view", ".create ifnotexists materialized-view", 1)
+            # backfill works only when the view is new, and a free cluster
+            # asks for async with it, so create it once, in the background.
+            text = text.replace(".create-or-alter materialized-view", ".create async ifnotexists materialized-view", 1)
             print("setup.kql block 6 (materialized view LoadedDaily)...")
             try:
                 k.mgmt(text)
