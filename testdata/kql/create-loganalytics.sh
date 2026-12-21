@@ -85,6 +85,13 @@ cat > out/la-table.json <<JSON
 JSON
 az rest --method put --uri "https://management.azure.com${WS_RID}/tables/Sales_CL?api-version=2022-10-01" \
   --body @out/la-table.json --output none
+# The table is made in the background; the rule needs it in place.
+for _ in $(seq 1 30); do
+  st="$(az rest --method get --uri "https://management.azure.com${WS_RID}/tables/Sales_CL?api-version=2022-10-01" --query properties.provisioningState -o tsv 2>/dev/null || true)"
+  [ "$st" = Succeeded ] && break
+  sleep 10
+done
+[ "$st" = Succeeded ] || { echo "Table Sales_CL isn't ready after 5 minutes (state: ${st:-unknown})."; exit 1; }
 
 echo "3/6 Data collection rule $DCR_NAME (kind Direct)..."
 cat > out/la-dcr.json <<JSON

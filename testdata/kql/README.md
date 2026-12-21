@@ -3,8 +3,9 @@
 This folder sets up a live test of Countermark's KQL support, on a real
 service, run by hand from your own machine. Countermark only reads. The
 setup scripts are the only things here that write, and only to the
-database or workspace they make or that you name. Live results are in the
-docs.
+database or workspace they make or that you name. Nothing here has been
+run against a real service yet. Live results, once there are some, are in
+the docs.
 
 There are three ways to run it:
 
