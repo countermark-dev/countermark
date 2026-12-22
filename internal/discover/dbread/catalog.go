@@ -257,23 +257,15 @@ ORDER BY TABLE_SCHEMA, TABLE_NAME, ORDINAL_POSITION`)
 		for _, r := range cs {
 			b.column(text(r[0])+"."+text(r[1]), text(r[2]), text(r[3]))
 		}
-		ks, err := rows(ctx, run, `SELECT 'p', s.name, t.name,
-  STUFF((SELECT ',' + c.name FROM sys.index_columns ic JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
-    WHERE ic.object_id = i.object_id AND ic.index_id = i.index_id ORDER BY ic.key_ordinal FOR XML PATH('')), 1, 1, ''),
-  '', '', ''
-FROM sys.indexes i JOIN sys.objects t ON t.object_id = i.object_id JOIN sys.schemas s ON s.schema_id = t.schema_id
-WHERE i.is_primary_key = 1 AND t.is_ms_shipped = 0
-UNION ALL
-SELECT 'f', s.name, t.name,
-  STUFF((SELECT ',' + c.name FROM sys.foreign_key_columns k JOIN sys.columns c ON c.object_id = k.parent_object_id AND c.column_id = k.parent_column_id
-    WHERE k.constraint_object_id = fk.object_id ORDER BY k.constraint_column_id FOR XML PATH('')), 1, 1, ''),
-  rs.name, rt.name,
-  STUFF((SELECT ',' + c.name FROM sys.foreign_key_columns k JOIN sys.columns c ON c.object_id = k.referenced_object_id AND c.column_id = k.referenced_column_id
-    WHERE k.constraint_object_id = fk.object_id ORDER BY k.constraint_column_id FOR XML PATH('')), 1, 1, '')
-FROM sys.foreign_keys fk JOIN sys.objects t ON t.object_id = fk.parent_object_id JOIN sys.schemas s ON s.schema_id = t.schema_id
-JOIN sys.objects rt ON rt.object_id = fk.referenced_object_id JOIN sys.schemas rs ON rs.schema_id = rt.schema_id`)
+		ks, err := rows(ctx, run, sqlServerKeys)
 		if err != nil {
-			return nil, err
+			// Fabric SQL endpoints and warehouses have no FOR XML; they
+			// have STRING_AGG, as Azure SQL and SQL Server 2017 on do.
+			ks, err = rows(ctx, run, sqlServerKeysAgg)
+		}
+		if err != nil {
+			ks = nil
+			b.cat.Unread = append(b.cat.Unread, "keys: the primary and foreign keys couldn't be read, so joins are guessed from column names")
 		}
 		b.keys(ks, false)
 		countMissing(ctx, run, d, b)
@@ -487,3 +479,39 @@ func truthy(v model.Value) bool {
 	}
 	return false
 }
+
+// sqlServerKeys reads primary and foreign keys, one row per key, with its
+// columns joined by commas.
+const sqlServerKeys = `SELECT 'p', s.name, t.name,
+  STUFF((SELECT ',' + c.name FROM sys.index_columns ic JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
+    WHERE ic.object_id = i.object_id AND ic.index_id = i.index_id ORDER BY ic.key_ordinal FOR XML PATH('')), 1, 1, ''),
+  '', '', ''
+FROM sys.indexes i JOIN sys.objects t ON t.object_id = i.object_id JOIN sys.schemas s ON s.schema_id = t.schema_id
+WHERE i.is_primary_key = 1 AND t.is_ms_shipped = 0
+UNION ALL
+SELECT 'f', s.name, t.name,
+  STUFF((SELECT ',' + c.name FROM sys.foreign_key_columns k JOIN sys.columns c ON c.object_id = k.parent_object_id AND c.column_id = k.parent_column_id
+    WHERE k.constraint_object_id = fk.object_id ORDER BY k.constraint_column_id FOR XML PATH('')), 1, 1, ''),
+  rs.name, rt.name,
+  STUFF((SELECT ',' + c.name FROM sys.foreign_key_columns k JOIN sys.columns c ON c.object_id = k.referenced_object_id AND c.column_id = k.referenced_column_id
+    WHERE k.constraint_object_id = fk.object_id ORDER BY k.constraint_column_id FOR XML PATH('')), 1, 1, '')
+FROM sys.foreign_keys fk JOIN sys.objects t ON t.object_id = fk.parent_object_id JOIN sys.schemas s ON s.schema_id = t.schema_id
+JOIN sys.objects rt ON rt.object_id = fk.referenced_object_id JOIN sys.schemas rs ON rs.schema_id = rt.schema_id`
+
+// sqlServerKeysAgg is sqlServerKeys with STRING_AGG in place of FOR XML,
+// for Fabric SQL endpoints and warehouses.
+const sqlServerKeysAgg = `SELECT 'p', s.name, t.name,
+  (SELECT STRING_AGG(c.name, ',') WITHIN GROUP (ORDER BY ic.key_ordinal) FROM sys.index_columns ic JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
+    WHERE ic.object_id = i.object_id AND ic.index_id = i.index_id),
+  '', '', ''
+FROM sys.indexes i JOIN sys.objects t ON t.object_id = i.object_id JOIN sys.schemas s ON s.schema_id = t.schema_id
+WHERE i.is_primary_key = 1 AND t.is_ms_shipped = 0
+UNION ALL
+SELECT 'f', s.name, t.name,
+  (SELECT STRING_AGG(c.name, ',') WITHIN GROUP (ORDER BY k.constraint_column_id) FROM sys.foreign_key_columns k JOIN sys.columns c ON c.object_id = k.parent_object_id AND c.column_id = k.parent_column_id
+    WHERE k.constraint_object_id = fk.object_id),
+  rs.name, rt.name,
+  (SELECT STRING_AGG(c.name, ',') WITHIN GROUP (ORDER BY k.constraint_column_id) FROM sys.foreign_key_columns k JOIN sys.columns c ON c.object_id = k.referenced_object_id AND c.column_id = k.referenced_column_id
+    WHERE k.constraint_object_id = fk.object_id)
+FROM sys.foreign_keys fk JOIN sys.objects t ON t.object_id = fk.parent_object_id JOIN sys.schemas s ON s.schema_id = t.schema_id
+JOIN sys.objects rt ON rt.object_id = fk.referenced_object_id JOIN sys.schemas rs ON rs.schema_id = rt.schema_id`
