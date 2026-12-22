@@ -182,3 +182,40 @@ func TestFixtureTypesAreKnown(t *testing.T) {
 		}
 	}
 }
+
+// TestSQLServerKeysWithoutForXML covers Fabric SQL endpoints and
+// warehouses, which have no FOR XML: keys come from STRING_AGG, and when
+// neither reads, discovery goes on with a note.
+func TestSQLServerKeysWithoutForXML(t *testing.T) {
+	ctx := context.Background()
+	r := &recorder{fail: map[string]bool{"FOR XML": true}}
+	cat, err := SQLServer(Of(sqlm.TSQL))(ctx, r.run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agg := false
+	for _, q := range r.sent {
+		agg = agg || strings.Contains(q, "STRING_AGG")
+	}
+	if !agg {
+		t.Error("no STRING_AGG query after FOR XML failed")
+	}
+	for _, u := range cat.Unread {
+		if strings.HasPrefix(u, "keys:") {
+			t.Errorf("keys noted as unread though STRING_AGG read them: %v", cat.Unread)
+		}
+	}
+
+	r = &recorder{fail: map[string]bool{"FOR XML": true, "STRING_AGG": true}}
+	cat, err = SQLServer(Of(sqlm.TSQL))(ctx, r.run)
+	if err != nil {
+		t.Fatalf("discovery stopped when keys couldn't be read: %v", err)
+	}
+	found := false
+	for _, u := range cat.Unread {
+		found = found || strings.HasPrefix(u, "keys:")
+	}
+	if !found {
+		t.Errorf("no keys note: %v", cat.Unread)
+	}
+}

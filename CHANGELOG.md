@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- Discovery on a Fabric lakehouse SQL endpoint or warehouse stopped with "'FOR' clause is not supported in this version of Synapse SQL", because the query for primary and foreign keys used FOR XML. Countermark now reads keys with STRING_AGG when FOR XML fails. If neither works, discovery goes on and notes that joins are guessed from column names.
+
 ## [0.5.1] - 2026-12-21
 
 ### Fixed
