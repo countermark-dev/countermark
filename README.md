@@ -199,7 +199,7 @@ If you use Countermark in research or a report, please cite it. GitHub's "Cite t
 <!-- cite:start (written by tools/citation from CITATION.cff) -->
 APA:
 
-> Izuafa, A. (2026). *Countermark* (Version 0.5.2) [Computer software]. Izusoft Technologies. https://github.com/countermark-dev/countermark
+> Izuafa, A. (2026). *Countermark* (Version 0.6.0) [Computer software]. Izusoft Technologies. https://github.com/countermark-dev/countermark
 
 BibTeX:
 
@@ -207,7 +207,7 @@ BibTeX:
 @software{izuafa_countermark_2026,
   author    = {Izuafa, Abdulrafiu},
   title     = {Countermark},
-  version   = {0.5.2},
+  version   = {0.6.0},
   year      = {2026},
   publisher = {Izusoft Technologies},
   url       = {https://github.com/countermark-dev/countermark},
