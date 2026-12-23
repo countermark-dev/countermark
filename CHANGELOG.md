@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- Discovery on a Log Analytics workspace with more than 50 tables listed the tables it didn't count under Left out as "It has no rows, so there's nothing to check answers against." It now says each one wasn't counted, why, and how to use it: name it in a measure, or add the source `tables: <name>`. Custom tables, whose names end in `_CL`, are now always counted (#135).
+- On a Fabric Eventhouse or KQL database, when `.show queries` comes back empty, `doctor` now has a Query history check that says so, and discovery and `gen --from-history` say history came back empty there and that everything else works (#135).
+
 ## [0.5.2] - 2026-12-22
 
 ### Fixed
