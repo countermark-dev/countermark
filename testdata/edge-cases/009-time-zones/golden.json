@@ -14,6 +14,7 @@
         }
       ],
       "grade": "C",
+      "explain": "Number of orders = count of rows in orders, dated by ordered_at",
       "notes": [
         "ordered_at has a time zone. Periods are compared in the database session's time zone."
       ]
@@ -32,6 +33,7 @@
         }
       ],
       "grade": "C",
+      "explain": "Amount = sum of amount, dated by ordered_at",
       "notes": [
         "ordered_at has a time zone. Periods are compared in the database session's time zone."
       ]

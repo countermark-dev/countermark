@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -70,7 +71,7 @@ type discoverRead struct {
 
 func (a *App) discoverCmd() *cobra.Command {
 	var yes bool
-	var drop string
+	var drop, examples string
 	cmd := &cobra.Command{
 		Use:   "discover",
 		Short: "Finds measures in your database, for countermark.yaml",
@@ -89,6 +90,14 @@ func (a *App) discoverCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			var shown []discover.Def
+			if examples != "" {
+				if shown, err = readExamples(examples); err != nil {
+					return &ExitError{Code: ExitConfig, ErrCode: "usage", Err: err, Problem: &ui.Problem{
+						What: "Can't read the agent's examples in " + examples, Why: []string{sentence(err.Error())},
+						Fixes: []ui.Fix{{Label: "Fix", Text: "write them as a data agent's fewshots.json, or a list of {question, query}"}}}}
+				}
+			}
 			conn, err := a.connect(ctx, cfg)
 			if err != nil {
 				return err
@@ -100,19 +109,39 @@ func (a *App) discoverCmd() *cobra.Command {
 					Why:   []string{"It works with SQL Server, Azure SQL, Postgres, BigQuery, KQL and files, named under engine: in " + cfg.Path() + "."},
 					Fixes: []ui.Fix{{Label: "Fix", Text: "for example:", Command: "countermark init --agent http --workspace http://localhost:8000/ask --engine postgres"}}}}
 			}
-			f, err := a.discover(ctx, conn.Discovery)
+			d := *conn.Discovery
+			if len(shown) > 0 {
+				read, lang := d.Read, ""
+				if strings.EqualFold(d.Engine, "kql") {
+					lang = "kql"
+				}
+				d.Read = func(ctx context.Context, run dbread.Exec) (*discover.Catalog, error) {
+					cat, err := read(ctx, run)
+					if err != nil {
+						return nil, err
+					}
+					for _, e := range shown {
+						e.Lang = lang
+						cat.Defs = append(cat.Defs, e)
+					}
+					return cat, nil
+				}
+			}
+			f, err := a.discover(ctx, &d)
 			if err != nil {
 				return err
 			}
-			return a.offer(ctx, cfg.Path(), conn.Discovery, f, yes, drops, true)
+			return a.offer(ctx, cfg.Path(), &d, f, yes, drops, true)
 		},
 	}
 	fl := cmd.Flags()
 	fl.BoolVar(&yes, "yes", false, "add every proposal without asking, for scripts and CI")
 	fl.StringVar(&drop, "drop", "", "proposals to leave out, by number: 2,4")
+	fl.StringVar(&examples, "examples", "", "the agent's example queries, as a data agent's fewshots.json: where one computes a measure, it's the definition")
 	document(fl,
 		flagDoc{Name: "yes", When: "in CI or a script, where nobody can answer", Example: "countermark discover --yes"},
 		flagDoc{Name: "drop", When: "with --yes, to leave out proposals you've already looked at", Example: "countermark discover --yes --drop 2,4"},
+		flagDoc{Name: "examples", When: "your agent has example queries its builders wrote, like a Fabric data agent's", Example: "countermark discover --examples fewshots.json"},
 	)
 	return withExamples(cmd,
 		Example{"See what Countermark finds, and choose what to keep", "countermark discover"},
@@ -497,4 +526,36 @@ func (a *App) withDiscovered(ctx context.Context, cfg *config.Config, conn *plat
 	}
 	next2, err := a.connect(ctx, &next)
 	return next2, f.Catalog, err
+}
+
+// readExamples reads an agent's example queries: a Fabric data agent's
+// fewshots.json ({"fewShots": [{"question": ..., "query": ...}]}), or a
+// plain list of {question, query}. Each becomes an example definition,
+// named by its question.
+func readExamples(path string) ([]discover.Def, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	type shot struct {
+		Question string `json:"question"`
+		Query    string `json:"query"`
+	}
+	var wrapped struct {
+		FewShots []shot `json:"fewShots"`
+	}
+	var list []shot
+	if err := json.Unmarshal(b, &wrapped); err == nil && wrapped.FewShots != nil {
+		list = wrapped.FewShots
+	} else if err := json.Unmarshal(b, &list); err != nil {
+		return nil, fmt.Errorf("it isn't a fewshots.json or a list of {question, query}: %w", err)
+	}
+	var out []discover.Def
+	for _, s := range list {
+		if strings.TrimSpace(s.Query) == "" {
+			continue
+		}
+		out = append(out, discover.Def{Kind: "example", Name: strings.TrimSpace(s.Question), SQL: s.Query})
+	}
+	return out, nil
 }

@@ -24,6 +24,7 @@
         }
       ],
       "grade": "C",
+      "explain": "Number of Sales = count of rows in Sales, dated by OrderDate",
       "alternatives": [
         {
           "label": "by ShippedOn",
@@ -62,6 +63,7 @@
         }
       ],
       "grade": "B",
+      "explain": "Sales = sum of Amount, dated by OrderDate",
       "alternatives": [
         {
           "label": "by ShippedOn",

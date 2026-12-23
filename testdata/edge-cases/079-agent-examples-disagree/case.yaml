@@ -1,0 +1,40 @@
+# Edge case 79. Docs: https://countermark.sh/docs/edge-cases
+id: 79
+slug: agent-examples-disagree
+title: Two of the agent's examples disagree
+description: The data agent has two example queries for sales. One sums amount over every order; the other leaves out orders that weren't shipped.
+trap: Picking either example would grade the agent against one reading of sales when its own builders wrote two.
+must: Show both definitions, leave the measure unscored (grade C), and say why, so someone picks the one the team means.
+kind: discovery
+tables:
+- name: shop.orders
+  columns:
+  - name: order_id
+    type: int
+  - name: order_date
+    type: date
+  - name: status
+    type: text
+  - name: amount
+    type: decimal
+  pk:
+  - order_id
+  generate:
+    count: 60
+    values:
+      order_id: seq
+      order_date: days 2024-01-01 6
+      status: cycle shipped|returned|shipped
+      amount: cycle 30|20|10
+examples:
+- name: What were sales last month?
+  sql: SELECT SUM(amount) AS sales FROM shop.orders
+- name: What were shipped sales this year?
+  sql: SELECT SUM(amount) AS sales FROM shop.orders WHERE status = 'shipped'
+expect:
+  main:
+  - name: sales
+    table: shop.orders
+    grade: C
+  notes:
+  - isn't scored until you pick the one your team means

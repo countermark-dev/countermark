@@ -45,7 +45,8 @@
           "inferred": true
         }
       ],
-      "grade": "C"
+      "grade": "C",
+      "explain": "Number of orders = count of rows in orders, dated by order_date"
     },
     {
       "sentence": "Amount: the sum of amount on orders, by region, channel, status, customer segment or customer country. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
@@ -92,7 +93,8 @@
           "inferred": true
         }
       ],
-      "grade": "C"
+      "grade": "C",
+      "explain": "Amount = sum of amount, dated by order_date"
     }
   ],
   "parsed": 0,

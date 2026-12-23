@@ -13,7 +13,8 @@
           "table": "shop.retail_sales"
         }
       ],
-      "grade": "C"
+      "grade": "C",
+      "explain": "Number of retail sales = count of rows in retail_sales, dated by InvoiceDate"
     },
     {
       "sentence": "Amount: the sum of Amount on retail_sales, by Country. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
@@ -28,7 +29,8 @@
           "table": "shop.retail_sales"
         }
       ],
-      "grade": "C"
+      "grade": "C",
+      "explain": "Amount = sum of Amount, dated by InvoiceDate"
     }
   ],
   "parsed": 0,

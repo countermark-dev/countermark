@@ -1,0 +1,37 @@
+# Edge case 77. Docs: https://countermark.sh/docs/edge-cases
+id: 77
+slug: event-date-over-modified-date
+title: The order date, not the date the row was changed
+description: An orders table has OrderDate and ModifiedDate, both always filled in, and no view or query says which one periods count by.
+trap: Picking a date column by its name's order, or by which has more values, can pick ModifiedDate, so "sales in 2024" counts rows changed in 2024.
+must: Date the measures by OrderDate, offer ModifiedDate as another reading, and say which date each measure counts by.
+kind: discovery
+tables:
+- name: shop.orders
+  columns:
+  - name: OrderID
+    type: int
+  - name: ModifiedDate
+    type: date
+  - name: OrderDate
+    type: date
+  - name: Amount
+    type: decimal
+  generate:
+    count: 90
+    values:
+      OrderID: seq
+      ModifiedDate: days 2024-06-01 1
+      OrderDate: days 2024-01-01 2
+      Amount: cycle 15|25|35
+expect:
+  main:
+  - name: Amount
+    table: shop.orders
+    date_column: OrderDate
+  not_main:
+  - name: Amount
+    date_column: ModifiedDate
+  alternatives:
+  - table: shop.orders
+    date_column: ModifiedDate

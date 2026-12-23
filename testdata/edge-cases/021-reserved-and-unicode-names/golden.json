@@ -13,7 +13,8 @@
           "table": "shop.order"
         }
       ],
-      "grade": "C"
+      "grade": "C",
+      "explain": "Number of order = count of rows in order, dated by date"
     },
     {
       "sentence": "Größe: the sum of Größe on order, by Région. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
@@ -28,7 +29,8 @@
           "table": "shop.order"
         }
       ],
-      "grade": "C"
+      "grade": "C",
+      "explain": "Größe = sum of Größe, dated by date"
     },
     {
       "sentence": "Select: the sum of select on order, by Région. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
@@ -43,7 +45,8 @@
           "table": "shop.order"
         }
       ],
-      "grade": "C"
+      "grade": "C",
+      "explain": "Select = sum of select, dated by date"
     }
   ],
   "parsed": 0,

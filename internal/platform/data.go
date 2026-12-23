@@ -5,11 +5,13 @@ package platform
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
 
 	"github.com/countermark-dev/countermark/internal/config"
+	mdefs "github.com/countermark-dev/countermark/internal/definitions"
 	"github.com/countermark-dev/countermark/internal/model"
 	"github.com/countermark-dev/countermark/internal/sources/file"
 )
@@ -41,6 +43,10 @@ var engineKinds = map[string]string{
 	"bigquery":   kindBigQuery,
 	"kql":        kindKQL,
 }
+
+// definedKinds are the engines whose measures definitions.yaml can define:
+// the databases Countermark reads directly.
+var definedKinds = map[string]bool{kindSQLServer: true, kindFiles: true, kindPostgres: true, kindBigQuery: true, kindKQL: true}
 
 // engineOpeners open the engine: platforms that have no agent to test.
 var engineOpeners = map[string]Opener{}
@@ -94,6 +100,24 @@ func openData(ctx context.Context, cfg *config.Config, what string) (*Conn, erro
 				sub.Agent.Settings[k] = v
 			}
 		}
+		var defCounts *mdefs.Counts
+		defsFile := false
+		if definedKinds[kind] {
+			f, err := mdefs.Load(mdefs.PathFor(cfg.Path()))
+			if err != nil {
+				var de *mdefs.Error
+				if errors.As(err, &de) {
+					return nil, &config.Error{What: de.Path + ": " + de.What, Fix: de.Fix}
+				}
+				return nil, err
+			}
+			n := mdefs.Count(sub.Agent.Settings["measures"], f)
+			defCounts = &n
+			defsFile = len(f.Definitions) > 0
+			if defsFile {
+				sub.Agent.Settings["measures"] = mdefs.Merge(sub.Agent.Settings["measures"], f.Definitions)
+			}
+		}
 		open := engineOpeners[kind]
 		if open == nil {
 			e, ok := registry[kind]
@@ -114,7 +138,13 @@ func openData(ctx context.Context, cfg *config.Config, what string) (*Conn, erro
 			c.Doctor = demoDataDoctor
 		} else if doc := c.Doctor; doc != nil {
 			from := Check{Name: "Right answers from", OK: true, Detail: "engine: " + name}
-			c.Doctor = func(ctx context.Context) []Check { return append([]Check{from}, doc(ctx)...) }
+			var defs []Check
+			if defCounts != nil && (defsFile || defCounts.Suggested+defCounts.Unconfirmed > 0) {
+				defs = append(defs, definitionsCheck(*defCounts))
+			}
+			// The definitions line goes next to where right answers come from,
+			// before the per-table and per-measure checks.
+			c.Doctor = func(ctx context.Context) []Check { return append(append([]Check{from}, defs...), doc(ctx)...) }
 		}
 		return c, nil
 	}
@@ -170,4 +200,17 @@ func plural(n int, noun string) string {
 		return "1 " + noun
 	}
 	return fmt.Sprintf("%d %ss", n, noun)
+}
+
+// definitionsCheck says how many measures have a definition someone
+// confirmed: only those give High confidence answers.
+func definitionsCheck(n mdefs.Counts) Check {
+	c := Check{Name: "Measure definitions", OK: true,
+		Detail: fmt.Sprintf("%d confirmed, %d suggested, %d unconfirmed", n.Confirmed, n.Suggested, n.Unconfirmed)}
+	if n.Suggested+n.Unconfirmed > 0 {
+		c.Warn = true
+		c.Why = "Answers on suggested and unconfirmed definitions count only when one query answers the question, at Medium confidence."
+		c.Fix = "Read them, then confirm the right ones: countermark definitions list"
+	}
+	return c
 }

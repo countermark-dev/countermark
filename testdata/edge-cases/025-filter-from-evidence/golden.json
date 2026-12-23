@@ -23,7 +23,8 @@
           "table": "shop.orders"
         }
       ],
-      "grade": "C"
+      "grade": "C",
+      "explain": "Number of orders = count of rows in orders, dated by order_date"
     },
     {
       "sentence": "Amount: the sum of amount on orders, by region, channel or status. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
@@ -48,7 +49,8 @@
           "table": "shop.orders"
         }
       ],
-      "grade": "C"
+      "grade": "C",
+      "explain": "Amount = sum of amount, dated by order_date"
     },
     {
       "sentence": "Revenue: the sum of net_amount on orders, leaving out orders where status is cancelled, by region, channel or status. Found in 3 views and 412 of your team's queries.",
@@ -93,6 +95,7 @@
         }
       ],
       "grade": "B",
+      "explain": "Revenue = sum of net_amount, leaving out orders where status is cancelled, dated by order_date",
       "alternatives": [
         {
           "label": "with no filter",

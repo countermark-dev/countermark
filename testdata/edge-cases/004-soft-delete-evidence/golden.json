@@ -24,6 +24,7 @@
         }
       ],
       "grade": "C",
+      "explain": "Number of orders = count of rows in orders, dated by order_date",
       "notes": [
         "orders has deleted_at and no view or query says whether deleted rows count, so both answers are worked out."
       ],
@@ -75,6 +76,7 @@
         }
       ],
       "grade": "B",
+      "explain": "Revenue = sum of amount, leaving out orders where deleted_at has a value, dated by order_date",
       "alternatives": [
         {
           "label": "with no filter",

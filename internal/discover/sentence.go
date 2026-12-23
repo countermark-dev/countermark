@@ -50,6 +50,35 @@ func Sentence(p Proposal) string {
 	return Title(p.Name) + ": " + what + ". " + EvidenceText(p.Evidence) + "."
 }
 
+// Explain says how a proposal is worked out, in a few words, naming the
+// date column its periods count by:
+//
+//	Sales = sum of SalesAmount, dated by OrderDate
+func Explain(p Proposal) string {
+	short := p.Table
+	if i := strings.LastIndex(short, "."); i >= 0 {
+		short = short[i+1:]
+	}
+	var what string
+	switch {
+	case p.agg == "COUNT" && p.argPlain == "rows":
+		what = "count of rows in " + short
+	case p.agg == "COUNT" && p.distinct:
+		what = "count of different " + p.argPlain
+	case p.agg == "COUNT":
+		what = "count of " + p.argPlain
+	case p.agg == "AVG":
+		what = "average of " + p.argPlain
+	default:
+		what = "sum of " + p.argPlain
+	}
+	s := Title(p.Name) + " = " + what
+	if f := filterPlain(p.filterSQL, &Table{Name: p.Table}); f != "" {
+		s += ", " + f
+	}
+	return s + ", dated by " + p.DateColumn
+}
+
 // dimsPlain lists dimensions as people say them: "status, region or
 // customer segment".
 func dimsPlain(ds []Dim) string {
@@ -81,8 +110,11 @@ func EvidenceText(ev []Evidence) string {
 	var views, routines []string
 	var runs int64
 	hist := false
+	examples := 0
 	for _, e := range ev {
 		switch e.Kind {
+		case "example":
+			examples++
 		case "view":
 			views = append(views, e.Name)
 		case "routine":
@@ -93,6 +125,12 @@ func EvidenceText(ev []Evidence) string {
 		}
 	}
 	var parts []string
+	switch {
+	case examples == 1:
+		parts = append(parts, "your agent's examples (1 example query)")
+	case examples > 1:
+		parts = append(parts, fmt.Sprintf("your agent's examples (%d example queries)", examples))
+	}
 	if len(views) == 1 {
 		parts = append(parts, "the view "+views[0])
 	} else if len(views) > 1 {
@@ -116,7 +154,7 @@ func EvidenceText(ev []Evidence) string {
 	case 2:
 		return "Found in " + parts[0] + " and " + parts[1]
 	}
-	return "Found in " + parts[0] + ", " + parts[1] + " and " + parts[2]
+	return "Found in " + strings.Join(parts[:len(parts)-1], ", ") + " and " + parts[len(parts)-1]
 }
 
 func commas(n int64) string {

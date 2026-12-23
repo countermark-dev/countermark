@@ -1,0 +1,41 @@
+{
+  "proposals": [
+    {
+      "sentence": "Number of orders: the number of rows in orders. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "number_of_orders",
+      "table": "shop.orders",
+      "expr": "COUNT(*)",
+      "date_column": "OrderDate",
+      "grade": "C",
+      "explain": "Number of orders = count of rows in orders, dated by OrderDate",
+      "notes": [
+        "orders has no primary key, so repeated rows would be counted more than once."
+      ],
+      "alternatives": [
+        {
+          "label": "by ModifiedDate",
+          "expr": "COUNT(*)",
+          "date_column": "ModifiedDate"
+        }
+      ]
+    },
+    {
+      "sentence": "Amount: the sum of Amount on orders. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "Amount",
+      "table": "shop.orders",
+      "expr": "SUM(\"Amount\")",
+      "date_column": "OrderDate",
+      "grade": "C",
+      "explain": "Amount = sum of Amount, dated by OrderDate",
+      "alternatives": [
+        {
+          "label": "by ModifiedDate",
+          "expr": "SUM(\"Amount\")",
+          "date_column": "ModifiedDate"
+        }
+      ]
+    }
+  ],
+  "parsed": 0,
+  "skipped": 0
+}

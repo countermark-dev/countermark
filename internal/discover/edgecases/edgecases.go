@@ -47,6 +47,9 @@ type Case struct {
 	Views    []DefSQL   `yaml:"views" json:"-"`
 	Routines []DefSQL   `yaml:"routines" json:"-"`
 	History  []DefSQL   `yaml:"history" json:"-"`
+	// Examples are the agent's own example queries, each named by its
+	// question, as discover --examples reads them.
+	Examples []DefSQL `yaml:"examples" json:"-"`
 	// Unread and Denied are what a sign-in with less permission sees.
 	Unread  []string `yaml:"unread" json:"-"`
 	Denied  []string `yaml:"denied" json:"-"`
@@ -347,6 +350,9 @@ func (c *Case) Build() (*discover.Catalog, *memdb.DB, error) {
 			runs = 1
 		}
 		cat.Defs = append(cat.Defs, discover.Def{Kind: "history", SQL: h.SQL, Runs: runs, Lang: c.Dialect})
+	}
+	for _, e := range c.Examples {
+		cat.Defs = append(cat.Defs, discover.Def{Kind: "example", Name: e.Name, SQL: e.SQL, Lang: c.Dialect})
 	}
 	return cat, db, nil
 }

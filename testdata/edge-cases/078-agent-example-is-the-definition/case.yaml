@@ -1,0 +1,40 @@
+# Edge case 78. Docs: https://countermark.sh/docs/edge-cases
+id: 78
+slug: agent-example-is-the-definition
+title: The agent's own example query is the definition
+description: A warehouse has gross_amount and net_amount on its sales table, and no view or query says which one sales means. The data agent's builders wrote an example query, "What were total sales?", that sums net_amount and leaves out cancelled orders.
+trap: From the columns alone, sales could be either sum, with or without cancelled orders, so nothing could be scored.
+must: Take the example's expression and filter as the definition of total_sales, at High confidence (grade A), and say it came from the agent's examples.
+kind: discovery
+tables:
+- name: shop.sales
+  columns:
+  - name: sale_id
+    type: int
+  - name: order_date
+    type: date
+  - name: status
+    type: text
+  - name: gross_amount
+    type: decimal
+  - name: net_amount
+    type: decimal
+  pk:
+  - sale_id
+  generate:
+    count: 60
+    values:
+      sale_id: seq
+      order_date: days 2024-01-01 6
+      status: cycle shipped|shipped|cancelled
+      gross_amount: cycle 120|80|45
+      net_amount: cycle 100|70|40
+examples:
+- name: What were total sales?
+  sql: SELECT SUM(net_amount) AS total_sales FROM shop.sales WHERE status <> 'cancelled'
+expect:
+  main:
+  - name: total_sales
+    table: shop.sales
+    date_column: order_date
+    grade: A

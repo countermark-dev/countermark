@@ -31,6 +31,7 @@
         }
       ],
       "grade": "B",
+      "explain": "Returned orders = count of rows in Sales, only Sales where Status is Returned, dated by OrderDate",
       "alternatives": [
         {
           "label": "with no filter",
@@ -75,6 +76,7 @@
         }
       ],
       "grade": "B",
+      "explain": "Kept sales = sum of Amount, leaving out Sales where Status is Returned, dated by OrderDate",
       "alternatives": [
         {
           "label": "with no filter",

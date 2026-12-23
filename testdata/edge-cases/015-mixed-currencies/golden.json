@@ -29,6 +29,7 @@
         }
       ],
       "grade": "C",
+      "explain": "Number of orders = count of rows in orders, dated by order_date",
       "notes": [
         "Counts rows in every currency in currency."
       ]

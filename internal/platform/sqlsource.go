@@ -165,6 +165,16 @@ func definitions(g *sqlm.Group) func([]model.Test) []model.Test {
 				continue
 			}
 			t.Evidence = m.Evidence
+			if m.Grade == model.GradeC {
+				if why := unsettled(*t, m, g); why != "" {
+					t.Notes = joinNote(t.Notes, "Not scored: "+why)
+				} else {
+					// One sensible query answers it: as sure as a
+					// definition found in a view.
+					t.Grade = model.GradeB
+					t.Readings = len(m.Alts) > 0
+				}
+			}
 			if t.Unit == model.UnitList || len(m.Alts) == 0 {
 				continue
 			}
@@ -178,6 +188,60 @@ func definitions(g *sqlm.Group) func([]model.Test) []model.Test {
 		}
 		return ts
 	}
+}
+
+// simpleAgg is one aggregation over one column, or a row count, in SQL or
+// KQL: SUM(amount), COUNT(DISTINCT id), avg(Price), count().
+var simpleAgg = regexp.MustCompile(`(?i)^\s*(sum|count|avg|min|max|dcount)\s*\(\s*(distinct\s+)?[^(),]*\)\s*$`)
+
+// unsettled says why a question on a measure found from the table's columns
+// alone has more than one sensible query, or "" when it has exactly one:
+// one table (its own date parts count as the same table), one aggregation
+// over one column, and only the filters the question names.
+func unsettled(t model.Test, m sqlm.Measure, g *sqlm.Group) string {
+	switch t.Kind {
+	case "single", "filtered", "top":
+	case "change":
+		return "it compares two periods, so it's two queries, not one"
+	case "fiscal":
+		return "the fiscal year's start month is a guess until someone confirms it"
+	default:
+		return "it isn't a plain total for a period"
+	}
+	if !simpleAgg.MatchString(m.Expr) {
+		return "the measure isn't one sum, count or average of one column"
+	}
+	if m.Filter != "" {
+		return "the measure leaves rows out that the question doesn't name"
+	}
+	if t.Query == nil {
+		return "it has no query"
+	}
+	refs := t.Query.FilterKeys()
+	if t.Query.Top != nil {
+		refs = append(refs, t.Query.Top.By)
+	}
+	for _, ref := range refs {
+		_, col, ok := model.ParseRef(ref)
+		if !ok {
+			col = ref
+		}
+		low := strings.ToLower(col)
+		if strings.Contains(low, "fiscal") {
+			return "the fiscal year's start month is a guess until someone confirms it"
+		}
+		if i := strings.Index(col, "."); i > 0 && !strings.EqualFold(col[:i], g.Date) {
+			return "it needs another table, " + col[:i] + ", so more than one query could answer it"
+		}
+	}
+	return ""
+}
+
+func joinNote(notes, add string) string {
+	if notes == "" {
+		return add
+	}
+	return notes + " " + add
 }
 
 // groupLabel names a group of measures by its table, and its date column
