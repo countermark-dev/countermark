@@ -83,7 +83,7 @@
             "database": {"type": "string"},
             "encrypt": {"enum": ["true", "strict", "false", true, false], "default": "true"},
             "trust_server_certificate": {"type": "boolean", "default": false, "description": "For a local server with its own certificate."},
-            "auth": {"type": "object", "description": "method password (user and password: ${ENV}), azure-cli, user, service-principal or env."},
+            "auth": {"type": "object", "description": "method password (user and password: ${ENV}), azure-cli, user, service-principal, env or token (token_env names the variable)."},
             "measures": {"$ref": "#/properties/engine/$defs/measures"}
           },
           "required": ["server", "database"]
@@ -123,7 +123,7 @@
             "database": {"type": "string", "description": "kusto: the KQL database to read, like Sales."},
             "workspace": {"type": "string", "description": "loganalytics: the workspace ID, a GUID from the workspace's Overview page in the Azure portal."},
             "scope": {"type": "string", "description": "kusto: the token scope, when it isn't the default https://kusto.kusto.windows.net/.default. Rarely needed."},
-            "auth": {"type": "object", "description": "method user (the default): browser sign-in with Microsoft Entra, as for Fabric, asking only for read permission. Or azure-cli (after az login), service-principal or env."},
+            "auth": {"type": "object", "description": "method user (the default): browser sign-in with Microsoft Entra, as for Fabric, asking only for read permission. Or azure-cli (after az login), service-principal, env or token (token_env names the variable)."},
             "measures": {"$ref": "#/properties/engine/$defs/measures"}
           }
         },
@@ -196,6 +196,9 @@
         "private_key_passphrase": {"type": "string", "description": "Passphrase of an encrypted private key. Use ${ENV}."},
         "token": {"type": "string", "description": "A Databricks personal access token, or a Snowflake programmatic access or OAuth token. Use ${ENV}."},
         "profile": {"type": "string", "description": "databricks-cli: the profile to use."},
+        "token_env": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$", "description": "method token on Microsoft Entra (Fabric, Power BI, SQL Server, KQL): the name of the environment variable that holds an access token, never the token. Used for Fabric and Power BI, and for any resource the other two don't cover."},
+        "sql_token_env": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$", "description": "method token: the name of the environment variable that holds a token for https://database.windows.net. Optional: token_env is used when it isn't set."},
+        "kusto_token_env": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$", "description": "method token: the name of the environment variable that holds a token for Kusto, Fabric Eventhouses and Log Analytics. Optional: token_env is used when it isn't set."},
         "password": {"type": "string", "pattern": "^\\$\\{[A-Za-z_][A-Za-z0-9_]*\\}$","description": "method password (SQL Server, Postgres): the password, only as ${ENV}."}
       }
     },

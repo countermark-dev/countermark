@@ -40,7 +40,7 @@ import (
 //	    model_workspace: Models       # optional: where its semantic model is
 //	  - file: tests/questions.xlsx
 //	auth:
-//	  method: user                    # user | service-principal | env | azure-cli
+//	  method: user                    # user | service-principal | env | azure-cli | token
 //	  tenant: contoso.onmicrosoft.com
 //	  client_id: ${FABRIC_CLIENT_ID}
 //	  client_secret: ${FABRIC_CLIENT_SECRET}   # or certificate: path/to/cert.pem
@@ -93,6 +93,15 @@ func fabricCredential(cfg *config.Config) (*entra.Credential, error) {
 		return nil, err
 	}
 	if o.CertPassword, err = authSetting(cfg, "certificate_password"); err != nil {
+		return nil, err
+	}
+	if o.TokenEnv, err = authSetting(cfg, "token_env"); err != nil {
+		return nil, err
+	}
+	if o.SQLTokenEnv, err = authSetting(cfg, "sql_token_env"); err != nil {
+		return nil, err
+	}
+	if o.KustoTokenEnv, err = authSetting(cfg, "kusto_token_env"); err != nil {
 		return nil, err
 	}
 	if dir, err := os.UserCacheDir(); err == nil {
@@ -577,6 +586,8 @@ func signInFix(method string) string {
 		return "Set AZURE_TENANT_ID, AZURE_CLIENT_ID and AZURE_CLIENT_SECRET."
 	case "azure-cli":
 		return "Sign in first: az login"
+	case "token":
+		return "Put a current access token in the environment variable auth.token_env names, then run the command again."
 	}
 	return "Run the command again and finish signing in. On a machine with no browser, add --device-code. To sign in as someone else, run: " + entra.SignOutCommand
 }
@@ -586,6 +597,9 @@ func signedInDetail(cred *entra.Credential) string {
 	d := "auth.method " + cred.Method()
 	if a := cred.Account(); a != "" {
 		d += ", signed in as " + a
+	}
+	if t := cred.TokenDetail(); t != "" {
+		d += ", " + t
 	}
 	return d
 }
