@@ -110,8 +110,11 @@ func EvidenceText(ev []Evidence) string {
 	var views, routines []string
 	var runs int64
 	hist := false
+	examples := 0
 	for _, e := range ev {
 		switch e.Kind {
+		case "example":
+			examples++
 		case "view":
 			views = append(views, e.Name)
 		case "routine":
@@ -122,6 +125,12 @@ func EvidenceText(ev []Evidence) string {
 		}
 	}
 	var parts []string
+	switch {
+	case examples == 1:
+		parts = append(parts, "your agent's examples (1 example query)")
+	case examples > 1:
+		parts = append(parts, fmt.Sprintf("your agent's examples (%d example queries)", examples))
+	}
 	if len(views) == 1 {
 		parts = append(parts, "the view "+views[0])
 	} else if len(views) > 1 {
@@ -145,7 +154,7 @@ func EvidenceText(ev []Evidence) string {
 	case 2:
 		return "Found in " + parts[0] + " and " + parts[1]
 	}
-	return "Found in " + parts[0] + ", " + parts[1] + " and " + parts[2]
+	return "Found in " + strings.Join(parts[:len(parts)-1], ", ") + " and " + parts[len(parts)-1]
 }
 
 func commas(n int64) string {

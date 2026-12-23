@@ -18,8 +18,8 @@ import (
 
 // Evidence is where a definition was found.
 type Evidence struct {
-	Kind string `json:"kind"`           // "view", "routine" or "history"
-	Name string `json:"name,omitempty"` // the view or routine
+	Kind string `json:"kind"`           // "view", "routine", "history" or "example"
+	Name string `json:"name,omitempty"` // the view or routine, or the example's question
 	Runs int64  `json:"runs,omitempty"` // for history
 }
 
@@ -67,7 +67,11 @@ type Proposal struct {
 	Grade    string          `json:"grade"` // "B" with evidence, "C" from the schema only
 	// Explain says how it's worked out in a few words: "Sales = sum of
 	// SalesAmount, dated by OrderDate".
-	Explain      string   `json:"explain,omitempty"`
+	Explain string `json:"explain,omitempty"`
+	// Conflict is set when the agent's own examples work the measure out
+	// differently from each other or from a view: both are shown, and it
+	// isn't scored until someone picks one.
+	Conflict     bool     `json:"conflict,omitempty"`
 	Notes        []string `json:"notes,omitempty"`
 	Alternatives []Alt    `json:"alternatives,omitempty"`
 
@@ -996,15 +1000,54 @@ func (d *discoverer) proposal(t *Table, base usage, uses []usage, mainDate strin
 		}
 		return filterKey(a.filters) < filterKey(b.filters)
 	})
+	// The agent's own example queries come first: the people who built
+	// the agent wrote them. One that disagrees with another example, or
+	// with a view or routine, is a conflict to settle, not a pick to make.
+	var examples []*candidate
+	defs := false
+	for _, c := range list {
+		ex, def := false, false
+		for _, e := range c.ev {
+			switch e.Kind {
+			case "example":
+				ex = true
+			case "view", "routine":
+				def = true
+			}
+		}
+		if ex {
+			examples = append(examples, c)
+		} else if def {
+			defs = true
+		}
+	}
+	if len(examples) > 0 && examples[0] != list[0] {
+		for i, c := range list {
+			if c == examples[0] {
+				rest := append(append([]*candidate{}, list[:i]...), list[i+1:]...)
+				list = append([]*candidate{c}, rest...)
+				break
+			}
+		}
+	}
 	main := list[0]
 	expr := renderAgg(base, q)
 	p := Proposal{Table: t.Name, Expr: expr, DateColumn: mainDate, agg: base.agg, distinct: base.distinct,
 		argPlain: plainArg(base.arg), filterSQL: main.filters}
 	p.Filter = renderFilters(main.filters, q)
 	p.Evidence = mergeEvidence(main.ev, main.runs)
-	if len(p.Evidence) > 0 {
+	switch {
+	case len(examples) > 1:
+		p.Grade, p.Conflict = "C", true
+		p.Notes = append(p.Notes, fmt.Sprintf("Your agent's examples work this out %d different ways, so it isn't scored until you pick the one your team means.", len(examples)))
+	case len(examples) == 1 && defs:
+		p.Grade, p.Conflict = "C", true
+		p.Notes = append(p.Notes, "Your agent's example works this out differently from a view or routine, so it isn't scored until you pick the one your team means.")
+	case len(examples) == 1:
+		p.Grade = "A"
+	case len(p.Evidence) > 0:
 		p.Grade = "B"
-	} else {
+	default:
 		p.Grade = "C"
 	}
 	// Name: the alias people use most, else one from the expression.
@@ -1482,6 +1525,34 @@ func (d *discoverer) name() {
 			ps[i].Name = defaultName(&ps[i])
 		}
 		ps[i].Name = cleanName(ps[i].Name)
+	}
+	// Two of the agent's examples that give one name to two different
+	// expressions: neither is picked.
+	fromExample := map[string][]int{}
+	var order []string
+	for i := range ps {
+		if ps[i].Grade == "A" {
+			k := strings.ToLower(ps[i].Name)
+			if _, ok := fromExample[k]; !ok {
+				order = append(order, k)
+			}
+			fromExample[k] = append(fromExample[k], i)
+		}
+	}
+	for _, k := range order {
+		idx := fromExample[k]
+		if len(idx) < 2 {
+			continue
+		}
+		var exprs []string
+		for _, i := range idx {
+			exprs = append(exprs, ps[i].Expr)
+		}
+		for _, i := range idx {
+			ps[i].Grade, ps[i].Conflict = "C", true
+			ps[i].Notes = append(ps[i].Notes, "Your agent's examples work out "+ps[i].Name+" as "+strings.Join(exprs, " and as ")+
+				", so it isn't scored until you pick the one your team means.")
+		}
 	}
 	count := map[string]int{}
 	for _, p := range ps {

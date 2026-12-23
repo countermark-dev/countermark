@@ -254,6 +254,9 @@ func fromCase(cat *discover.Catalog, c *edgecases.Case, injected map[string][]di
 		}
 		defs = append(defs, discover.Def{Kind: "history", SQL: h.SQL, Runs: runs})
 	}
+	for _, e := range c.Examples {
+		defs = append(defs, discover.Def{Kind: "example", Name: e.Name, SQL: e.SQL})
+	}
 	cat.Defs, cat.Unread, cat.Denied = defs, c.Unread, c.Denied
 }
 

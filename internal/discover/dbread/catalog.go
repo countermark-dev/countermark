@@ -305,6 +305,22 @@ GROUP BY qt.query_sql_text ORDER BY runs DESC`, HistoryCap))
 			q := tsqlParams.ReplaceAllString(text(r[0]), "")
 			b.cat.Defs = append(b.cat.Defs, discover.Def{Kind: "history", SQL: q, Runs: int64(num(r[1]))})
 		}
+		if len(hs) == 0 {
+			// Fabric warehouses and lakehouse SQL endpoints keep 30 days of
+			// queries in query insights instead.
+			qi, qerr := rows(ctx, run, fmt.Sprintf(`SELECT TOP (%d) last_run_command, number_of_runs
+FROM queryinsights.frequently_run_queries WHERE number_of_successful_runs > 0 ORDER BY number_of_runs DESC`, HistoryCap))
+			if qerr == nil {
+				if err != nil && len(b.cat.Unread) > 0 && strings.HasPrefix(b.cat.Unread[len(b.cat.Unread)-1], "Query Store:") {
+					b.cat.Unread = b.cat.Unread[:len(b.cat.Unread)-1]
+				}
+				for _, r := range qi {
+					b.cat.Defs = append(b.cat.Defs, discover.Def{Kind: "history", SQL: text(r[0]), Runs: int64(num(r[1]))})
+				}
+			} else if insightsDenied(qerr) {
+				b.cat.Unread = append(b.cat.Unread, "query insights: Contributor on the workspace would add the queries people ran in the last 30 days as evidence")
+			}
+		}
 		return b.done(), nil
 	}
 }
@@ -515,3 +531,13 @@ SELECT 'f', s.name, t.name,
     WHERE k.constraint_object_id = fk.object_id)
 FROM sys.foreign_keys fk JOIN sys.objects t ON t.object_id = fk.parent_object_id JOIN sys.schemas s ON s.schema_id = t.schema_id
 JOIN sys.objects rt ON rt.object_id = fk.referenced_object_id JOIN sys.schemas rs ON rs.schema_id = rt.schema_id`
+
+// insightsDenied reports whether query insights exists but the sign-in may
+// not read it. On a database that has none, there's nothing to say.
+func insightsDenied(err error) bool {
+	low := strings.ToLower(err.Error())
+	if strings.Contains(low, "invalid object name") || strings.Contains(low, "invalid schema") {
+		return false
+	}
+	return strings.Contains(low, "permission") || strings.Contains(low, "denied")
+}
