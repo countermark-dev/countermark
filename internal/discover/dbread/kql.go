@@ -290,9 +290,10 @@ func laSystemColumn(name string) bool {
 
 // LogAnalytics reads one Log Analytics workspace from its metadata: tables,
 // columns and saved functions, and counts the rows of the tables discovery
-// may propose on: every table in a small workspace, or the tables saved
-// functions name in a large one. A workspace keeps no query history
-// Countermark can read.
+// may propose on: every table in a small workspace, or in a large one the
+// tables saved functions name and every custom table (_CL). A table that
+// isn't counted says why, so it isn't taken for an empty one. A workspace
+// keeps no query history Countermark can read.
 func LogAnalytics(meta func(ctx context.Context) (*Metadata, error)) Reader {
 	return func(ctx context.Context, run Exec) (*discover.Catalog, error) {
 		m, err := meta(ctx)
@@ -324,8 +325,9 @@ func LogAnalytics(meta func(ctx context.Context) (*Metadata, error)) Reader {
 		skipped := 0
 		for i := range b.cat.Tables {
 			t := &b.cat.Tables[i]
-			if len(b.cat.Tables) > laCountAll && !namedIn(t.Name, b.cat.Defs) {
+			if len(b.cat.Tables) > laCountAll && !namedIn(t.Name, b.cat.Defs) && !laCustomTable(t.Name) {
 				skipped++
+				t.Uncounted = fmt.Sprintf("the workspace has more than %d tables, and no saved function names it. To use it, name it in a measure, or add the source tables: %s", laCountAll, t.Name)
 				continue
 			}
 			r, err := run(ctx, kql.Table(t.Name)+" | count | project countermark_n = Count")
@@ -337,12 +339,16 @@ func LogAnalytics(meta func(ctx context.Context) (*Metadata, error)) Reader {
 			t.Rows = int64(num(r.Rows[0][0]))
 		}
 		if skipped > 0 {
-			b.cat.Unread = append(b.cat.Unread, fmt.Sprintf("row counts: %d tables that no saved function names weren't counted, so nothing is proposed on them; name one in a measure to use it", skipped))
+			b.cat.Unread = append(b.cat.Unread, fmt.Sprintf("row counts: %d tables that no saved function names weren't counted, so nothing is proposed on them; name one in a measure to use it. Custom tables (_CL) are always counted", skipped))
 		}
 		b.cat.Unread = append(b.cat.Unread, "query history: Log Analytics keeps no history Countermark can read, so proposals come from tables and saved functions only")
 		return b.done(), nil
 	}
 }
+
+// laCustomTable reports whether a Log Analytics table is a custom one, which
+// ends in _CL. A workspace has few, and they're the likely data.
+func laCustomTable(name string) bool { return strings.HasSuffix(strings.ToUpper(name), "_CL") }
 
 // namedIn reports whether a definition names the table, as a whole word.
 func namedIn(table string, defs []discover.Def) bool {

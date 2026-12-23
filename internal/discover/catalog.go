@@ -56,6 +56,9 @@ type Table struct {
 	PK      []string `json:"pk,omitempty"`
 	FKs     []FK     `json:"fks,omitempty"`
 	View    bool     `json:"view,omitempty"`
+	// Uncounted says why the rows weren't counted, when they weren't. Rows
+	// is 0 then, which doesn't mean the table is empty.
+	Uncounted string `json:"uncounted,omitempty"`
 }
 
 // Col finds a column by name, ignoring case.

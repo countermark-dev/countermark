@@ -347,3 +347,59 @@ func TestNonNullKeys(t *testing.T) {
 		}
 	}
 }
+
+// TestLogAnalyticsUncounted: in a workspace with more than laCountAll
+// tables, a table no saved function names isn't counted, and says so, so
+// discovery doesn't call it empty. Custom tables (_CL) are always counted.
+func TestLogAnalyticsUncounted(t *testing.T) {
+	cols := []MetaColumn{{Name: "TimeGenerated", Type: "datetime"}, {Name: "DurationMs", Type: "real"}}
+	m := &Metadata{Functions: []MetaFunction{{Name: "Slow", Body: "AppRequests | where DurationMs > 1000 | summarize count()"}}}
+	m.Tables = append(m.Tables, MetaTable{Name: "AppRequests", Columns: cols}, MetaTable{Name: "Sales_CL", Columns: cols})
+	for i := 0; len(m.Tables) <= laCountAll; i++ {
+		m.Tables = append(m.Tables, MetaTable{Name: fmt.Sprintf("Builtin%02d", i), Columns: cols})
+	}
+	var counted []string
+	run := func(_ context.Context, q string) (*model.ResultTable, error) {
+		counted = append(counted, strings.Fields(q)[0])
+		n := 9.0
+		return &model.ResultTable{Rows: [][]model.Value{{{Num: &n}}}}, nil
+	}
+	cat, err := LogAnalytics(func(context.Context) (*Metadata, error) { return m, nil })(context.Background(), run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(counted, ",") != "AppRequests,Sales_CL" {
+		t.Errorf("counted %v, want AppRequests and Sales_CL", counted)
+	}
+	for _, name := range []string{"AppRequests", "Sales_CL"} {
+		if tb := cat.Table(name); tb == nil || tb.Rows != 9 || tb.Uncounted != "" {
+			t.Errorf("%s: %+v", name, tb)
+		}
+	}
+	b := cat.Table("Builtin00")
+	if b == nil || b.Rows != 0 || !strings.Contains(b.Uncounted, "more than 50 tables") || !strings.Contains(b.Uncounted, "tables: Builtin00") {
+		t.Fatalf("Builtin00: %+v", b)
+	}
+	if u := strings.Join(cat.Unread, "\n"); !strings.Contains(u, fmt.Sprintf("%d tables that no saved function names weren't counted", len(m.Tables)-2)) || !strings.Contains(u, "_CL") {
+		t.Errorf("unread %q", u)
+	}
+
+	// Discovery says it wasn't counted, not that it has no rows.
+	var sent []string
+	res, err := discover.Propose(context.Background(), cat, &KQLProber{Run: fakeKQLData(t, 9, &sent)}, discover.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, d := range res.Declined {
+		if strings.Contains(d.Why, "no rows") {
+			t.Errorf("declined %s: %s", d.What, d.Why)
+		}
+		if d.What == "Builtin00" {
+			found = strings.HasPrefix(d.Why, "It wasn't counted, so nothing is proposed on it: the workspace has more than 50 tables")
+		}
+	}
+	if !found {
+		t.Errorf("Builtin00 isn't declined as not counted: %+v", res.Declined)
+	}
+}
