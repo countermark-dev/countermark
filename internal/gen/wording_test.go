@@ -4,6 +4,7 @@
 package gen
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/countermark-dev/countermark/internal/model"
@@ -150,6 +151,91 @@ func TestSingleWording(t *testing.T) {
 	} {
 		if got := (candidate{kind: KindSingle, measure: c.m, period: p}).phrasings()[0]; got != c.want {
 			t.Errorf("%s: got %q, want %q", c.m.Name, got, c.want)
+		}
+	}
+}
+
+// TestCountWording: a count measure is asked about by what it counts. One
+// named Count, Row count or Number of rows counts its table's rows, a name
+// like number_of_Sales is said in words, and a quantity is a total (#133).
+func TestCountWording(t *testing.T) {
+	spain := &filterPhrase{value: "Spain", long: "in Spain"}
+	p := period{long: "in 2010", short: "2010", bare: "in 2010"}
+	march := period{long: "in March 2025", short: "March 2025", bare: "in March 2025"}
+	for _, c := range []struct {
+		m      model.Measure
+		f      *filterPhrase
+		p      period
+		single string
+		change string
+	}{
+		{model.Measure{Name: "Count", Table: "Sales", Unit: model.UnitCount}, spain, p,
+			"How many sales did we have in 2010?", "the number of sales"},
+		{model.Measure{Name: "Count", Spoken: "Count", Table: "SalesLines", Unit: model.UnitCount}, spain, p,
+			"How many sales lines did we have in 2010?", "the number of sales lines"},
+		{model.Measure{Name: "Row count", Table: "dbo.fact_orders", Unit: model.UnitCount}, spain, p,
+			"How many orders did we have in 2010?", "the number of orders"},
+		{model.Measure{Name: "Number of rows", Table: "Orders", Unit: model.UnitCount}, spain, p,
+			"How many orders did we have in 2010?", "the number of orders"},
+		{model.Measure{Name: "Count", Table: "_Measures", Unit: model.UnitCount}, spain, p,
+			"What was the count in 2010?", "the count"},
+		{model.Measure{Name: "Count", Unit: model.UnitCount}, spain, p,
+			"What was the count in 2010?", "the count"},
+		{model.Measure{Name: "customer_count", Unit: model.UnitCount}, spain, p,
+			"How many customers did we have in 2010?", "the number of customers"},
+		{model.Measure{Name: "Quantity", Spoken: "Quantity", Table: "Sales", Unit: model.UnitCount}, spain, p,
+			"What was the total quantity in 2010?", "the total quantity"},
+		{model.Measure{Name: "Qty", Table: "Sales"}, spain, p,
+			"What was the total quantity in 2010?", "the total quantity"},
+		{model.Measure{Name: "number_of_Sales", Spoken: "number of Sales", Table: "Sales"}, spain, march,
+			"How many sales did we have in March 2025?", "the number of sales"},
+		{model.Measure{Name: "number_of_Sales", Table: "Sales", Unit: model.UnitCount}, spain, march,
+			"How many sales did we have in March 2025?", "the number of sales"},
+		{model.Measure{Name: "number_of_Sales_CL", Spoken: "number of Sales CL", Table: "Sales_CL", Unit: model.UnitCount}, spain, march,
+			"How many sales did we have in March 2025?", "the number of sales"},
+	} {
+		if got := (candidate{kind: KindSingle, measure: c.m, period: c.p}).phrasings()[0]; got != c.single {
+			t.Errorf("%s single: got %q, want %q", c.m.Name, got, c.single)
+		}
+		if got := changeSubject(wordsFor(c.m)); got != c.change {
+			t.Errorf("%s change: got %q, want %q", c.m.Name, got, c.change)
+		}
+	}
+	for _, c := range []struct {
+		m    model.Measure
+		p    period
+		want string
+	}{
+		{model.Measure{Name: "Count", Table: "Sales", Unit: model.UnitCount}, p, "How many sales were there in Spain in 2010?"},
+		{model.Measure{Name: "Count", Unit: model.UnitCount}, p, "What was the count in Spain in 2010?"},
+		{model.Measure{Name: "Quantity", Spoken: "Quantity", Table: "Sales", Unit: model.UnitCount}, p, "What was the total quantity in Spain in 2010?"},
+		{model.Measure{Name: "number_of_Sales", Spoken: "number of Sales", Table: "Sales"}, march, "How many sales were there in Spain in March 2025?"},
+	} {
+		ph := candidate{kind: KindFiltered, measure: c.m, period: c.p, filter: spain}.phrasings()
+		if ph[0] != c.want {
+			t.Errorf("%s filtered: got %q, want %q", c.m.Name, ph[0], c.want)
+		}
+		for _, q := range ph {
+			if strings.Contains(q, "many count") || strings.Contains(strings.ToLower(q), "many quantity") || strings.Contains(q, "were number of") || strings.Contains(q, "Sales") {
+				t.Errorf("%s: %q", c.m.Name, q)
+			}
+		}
+	}
+}
+
+func TestCountWordingElsewhere(t *testing.T) {
+	for _, c := range []struct{ got, want string }{
+		{DashboardNumber("Count", true, nil), "What was the count?"},
+		{DashboardNumber("Quantity", true, nil), "What was the total quantity?"},
+		{DashboardNumber("number_of_Sales", false, nil), "How many sales were there?"},
+		{DashboardNumber("Order count", true, nil), "How many orders were there?"},
+		{MeasureQuestion(model.Measure{Name: "Count", Table: "Sales", Unit: model.UnitCount}, []string{"in 2010"})[0], "How many sales were there in 2010?"},
+		{MeasureQuestion(model.Measure{Name: "Count", Unit: model.UnitCount}, []string{"in 2010"})[0], "What was the count in 2010?"},
+		{MeasureQuestion(model.Measure{Name: "Quantity", Unit: model.UnitCount}, []string{"in 2010"})[0], "What was the total quantity in 2010?"},
+		{MeasureQuestion(model.Measure{Name: "number_of_Sales", Spoken: "number of Sales"}, []string{"in 2010"})[0], "How many sales were there in 2010?"},
+	} {
+		if c.got != c.want {
+			t.Errorf("got  %q\nwant %q", c.got, c.want)
 		}
 	}
 }

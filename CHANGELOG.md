@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- Questions for some measures didn't read as English: "How many count were there in Spain in 2010?", "How many Quantity did we have in 2010?" and "What were number of Sales for Cancelled in 2011?". A count measure named Count, Row count or Number of rows is now asked about by what it counts, its table's rows: "How many sales were there in Spain in 2010?". When the table doesn't say, the question is "What was the count in Spain in 2010?". A name like `number_of_Sales` is said in words, "How many sales were there in March 2025?", and `customer_count` is "How many customers". A measure named Quantity is "What was the total quantity in 2010?". The same goes for dashboard and report questions. Right answers and scores don't change (#133).
+
 ## [0.5.2] - 2026-12-22
 
 ### Fixed
