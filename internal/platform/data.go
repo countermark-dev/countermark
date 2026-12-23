@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"github.com/countermark-dev/countermark/internal/config"
-	"github.com/countermark-dev/countermark/internal/definitions"
+	mdefs "github.com/countermark-dev/countermark/internal/definitions"
 	"github.com/countermark-dev/countermark/internal/model"
 	"github.com/countermark-dev/countermark/internal/sources/file"
 )
@@ -100,20 +100,20 @@ func openData(ctx context.Context, cfg *config.Config, what string) (*Conn, erro
 				sub.Agent.Settings[k] = v
 			}
 		}
-		var defCounts *definitions.Counts
+		var defCounts *mdefs.Counts
 		if definedKinds[kind] {
-			f, err := definitions.Load(definitions.PathFor(cfg.Path()))
+			f, err := mdefs.Load(mdefs.PathFor(cfg.Path()))
 			if err != nil {
-				var de *definitions.Error
+				var de *mdefs.Error
 				if errors.As(err, &de) {
 					return nil, &config.Error{What: de.Path + ": " + de.What, Fix: de.Fix}
 				}
 				return nil, err
 			}
-			n := definitions.Count(sub.Agent.Settings["measures"], f)
+			n := mdefs.Count(sub.Agent.Settings["measures"], f)
 			defCounts = &n
 			if len(f.Definitions) > 0 {
-				sub.Agent.Settings["measures"] = definitions.Merge(sub.Agent.Settings["measures"], f.Definitions)
+				sub.Agent.Settings["measures"] = mdefs.Merge(sub.Agent.Settings["measures"], f.Definitions)
 			}
 		}
 		open := engineOpeners[kind]
@@ -200,7 +200,7 @@ func plural(n int, noun string) string {
 
 // definitionsCheck says how many measures have a definition someone
 // confirmed: only those give High confidence answers.
-func definitionsCheck(n definitions.Counts) Check {
+func definitionsCheck(n mdefs.Counts) Check {
 	c := Check{Name: "Measure definitions", OK: true,
 		Detail: fmt.Sprintf("%d confirmed, %d suggested, %d unconfirmed", n.Confirmed, n.Suggested, n.Unconfirmed)}
 	if n.Suggested+n.Unconfirmed > 0 {
