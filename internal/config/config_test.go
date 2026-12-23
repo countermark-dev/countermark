@@ -144,6 +144,10 @@ func TestErrors(t *testing.T) {
 		// Built at runtime so secret scanners don't flag the fake token.
 		"agent: {kind: http, token: '" + "da" + "pi" + strings.Repeat("0a1b", 8) + "'}\n": "looks like a secret",
 		"agent: {kind: http, headers: {Authorization: 'Bearer ${AGENT_TOKEN}'}}\n":        "",
+		// auth.method token takes a variable's name, never the token.
+		"agent: {kind: fabric}\nauth: {method: token, token_env: CM_TOKEN, kusto_token_env: CM_KUSTO_TOKEN}\n":         "",
+		"agent: {kind: fabric}\nauth: {method: token, token_env: '" + "ey" + "JhbGciOiJub25lIn0.eyJleHAiOjF9.fake'}\n": "auth.token_env holds a token",
+		"agent: {kind: http}\nengine: {kql: {auth: {method: token, kusto_token_env: '" + "ey" + "Jh.eyJl.fake'}}}\n":   "engine.kql.auth.kusto_token_env holds a token",
 	}
 	for in, want := range cases {
 		_, err := Parse([]byte(in))

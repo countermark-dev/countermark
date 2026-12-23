@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- `auth.method: token` for Microsoft Entra: Fabric data agents, Power BI, SQL Server and Azure SQL with Microsoft Entra, the Fabric SQL endpoints, and KQL. It takes an access token the caller already has, from an environment variable. `token_env` names the variable, never the token. It's used for Fabric and Power BI, and for any resource the other two don't cover. `sql_token_env` names one for `https://database.windows.net`, and `kusto_token_env` one for Azure Data Explorer, Fabric Eventhouses and Log Analytics. The variable is read each time a token is needed, so a caller can put a new token in it during a run. If it's empty or the token has expired, the error says so and names the variable. A token written where the name goes is refused. `doctor` says which variables it read and when each token expires. The token is never written to a file, a log, `--debug` output, an error or a report. `init --auth token` names `CM_TOKEN`, and `ci init` lists the variables as secrets (#137).
+
 ### Fixed
 
 - Questions for some measures didn't read as English: "How many count were there in Spain in 2010?", "How many Quantity did we have in 2010?" and "What were number of Sales for Cancelled in 2011?". A count measure named Count, Row count or Number of rows is now asked about by what it counts, its table's rows: "How many sales were there in Spain in 2010?". When the table doesn't say, the question is "What was the count in Spain in 2010?". A name like `number_of_Sales` is said in words, "How many sales were there in March 2025?", and `customer_count` is "How many customers". A measure named Quantity is "What was the total quantity in 2010?". The same goes for dashboard and report questions. Right answers and scores don't change (#133).

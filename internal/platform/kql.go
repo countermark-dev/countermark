@@ -206,10 +206,10 @@ func openKQL(ctx context.Context, cfg *config.Config) (*Conn, error) {
 	switch s.method {
 	case "", "user":
 		s.method = "user"
-	case "azure-cli", "service-principal", "env":
+	case "azure-cli", "service-principal", "env", "token":
 	default:
 		return nil, &config.Error{What: fmt.Sprintf("engine.kql.auth.method %q doesn't work with KQL", s.method),
-			Fix: "use user (browser sign-in, the default), azure-cli (after az login), service-principal or env: KQL signs in with Microsoft Entra"}
+			Fix: "use user (browser sign-in, the default), azure-cli (after az login), service-principal, env or token: KQL signs in with Microsoft Entra"}
 	}
 	cfg.Auth.Method = s.method
 	if s.method == "user" && c.Scope == "" {

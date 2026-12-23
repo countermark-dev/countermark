@@ -113,6 +113,11 @@ func (a *App) initCmd() *cobra.Command {
 					Fixes: []ui.Fix{{Label: "Fix", Text: "for example:", Command: "countermark init --yes --agent fabric:SalesAgent --workspace \"Northwind Sales\""}}}}
 			}
 			cfg := &config.Config{Agent: config.Agent{Kind: kind, Name: name, Workspace: location}, Auth: config.Auth{Method: auth}}
+			// auth.method token on Microsoft Entra reads the token from an
+			// environment variable, named in the file.
+			if auth == "token" && (kind == config.KindFabric || kind == config.KindFoundry || engine == "sqlserver" || engine == "powerbi" || engine == "fabric") {
+				cfg.Auth.Settings = map[string]any{"token_env": tokenEnvDefault}
+			}
 			var engineWorkspace string
 			if endpoint != "" {
 				if kind != config.KindFoundry {
@@ -165,10 +170,13 @@ func (a *App) initCmd() *cobra.Command {
 					if engine == "kql" && !kqlAuth[auth] {
 						return &ExitError{Code: ExitConfig, ErrCode: "usage", Problem: &ui.Problem{What: "--auth " + auth + " doesn't work with --engine kql",
 							Why:   []string{"KQL signs in with Microsoft Entra."},
-							Fixes: []ui.Fix{{Label: "Fix", Text: "leave out --auth for browser sign-in, or use --auth azure-cli (after az login), service-principal or env"}}}}
+							Fixes: []ui.Fix{{Label: "Fix", Text: "leave out --auth for browser sign-in, or use --auth azure-cli (after az login), service-principal, env or token"}}}}
 					}
 					if engine == "kql" && auth != "" && auth != "user" {
 						settings["auth"] = map[string]any{"method": auth}
+						if auth == "token" {
+							settings["auth"] = map[string]any{"method": auth, "token_env": tokenEnvDefault}
+						}
 						cfg.Auth.Method = "user"
 					}
 					if len(cfg.Sources) == 0 && len(sources) == 0 {
@@ -736,7 +744,11 @@ func dataSettings(engine, data string) (map[string]any, error) {
 
 // kqlAuth are the sign-ins --auth may name with --engine kql. user, the
 // default, is browser sign-in.
-var kqlAuth = map[string]bool{"user": true, "azure-cli": true, "service-principal": true, "env": true}
+var kqlAuth = map[string]bool{"user": true, "azure-cli": true, "service-principal": true, "env": true, "token": true}
+
+// tokenEnvDefault is the environment variable init names for auth.method
+// token on Microsoft Entra.
+const tokenEnvDefault = "CM_TOKEN"
 
 // kqlData reads --data for --engine kql: a query URI with the database as
 // its path, https://<cluster>/<database>, or loganalytics:<workspace ID>.
