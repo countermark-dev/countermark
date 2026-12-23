@@ -94,7 +94,7 @@ Then open `countermark-report.html`. Start with the top cause under "Why it fail
 
 | Agent being tested | Where the right answers come from | Release stage | Limitations |
 | --- | --- | --- | --- |
-| Microsoft Fabric and Power BI data agents | Power BI and Fabric semantic models, Power BI report visuals, the agent's example queries, lakehouse and warehouse tables | Generally available | In CI with a service principal, data agents answer only on lakehouse sources, not semantic model sources. Warehouse sources are untested. |
+| Microsoft Fabric and Power BI data agents | Power BI and Fabric semantic models, Power BI report visuals, the agent's example queries, lakehouse and warehouse tables, KQL database tables | Generally available | In CI with a service principal, data agents answer only on lakehouse sources, not semantic model sources. Warehouse and KQL database sources are untested live. |
 | Databricks Genie | Metric views, AI/BI dashboards, Genie example SQL and benchmarks, tables | Generally available | |
 | Microsoft Foundry (prompt and hosted agents) | Any of the sources above, named under `engine:`, plus test files | Generally available | Agent applications are Public preview. |
 | Snowflake Cortex Analyst | Semantic views, verified queries, tables | Public preview | |

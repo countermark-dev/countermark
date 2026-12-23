@@ -409,7 +409,7 @@ func (c *Config) Defaults() {
 // authKeys are every setting Countermark reads under auth:.
 var authKeys = []string{"tenant", "tenant_id", "client_id", "client_secret", "certificate", "certificate_password",
 	"token", "user", "username", "account", "private_key", "private_key_file", "private_key_path",
-	"private_key_passphrase", "passphrase", "profile", "password", "token_env", "sql_token_env", "kusto_token_env"}
+	"private_key_passphrase", "passphrase", "profile", "password", "token_env", "sql_token_env", "kusto_token_env", "token_env_by_source"}
 
 // agentKeys are the settings read under agent:, for some kind of agent.
 var agentKeys = []string{"kind", "name", "workspace", "endpoint", "application", "version", "protocol", "body", "answer",
@@ -559,19 +559,29 @@ func (c *Config) Validate() error {
 // tokenEnvValues refuses a token written where auth.method token wants the
 // name of the environment variable that holds it.
 func tokenEnvValues(c *Config) error {
+	isToken := func(v string) bool {
+		v = strings.TrimSpace(v)
+		if len(v) > 7 && strings.EqualFold(v[:7], "bearer ") {
+			v = strings.TrimSpace(v[7:])
+		}
+		return strings.HasPrefix(v, "eyJ") && strings.Count(v, ".") == 2
+	}
+	refuse := func(setting string) error {
+		return lineErr(0, setting+" holds a token, not the name of an environment variable",
+			"put the token in an environment variable and write the variable's name, like token_env: CM_TOKEN")
+	}
 	check := func(path string, m map[string]any) error {
 		for _, k := range []string{"token_env", "sql_token_env", "kusto_token_env"} {
-			v, ok := m[k].(string)
-			if !ok {
-				continue
+			if v, ok := m[k].(string); ok && isToken(v) {
+				return refuse(path + k)
 			}
-			v = strings.TrimSpace(v)
-			if len(v) > 7 && strings.EqualFold(v[:7], "bearer ") {
-				v = strings.TrimSpace(v[7:])
-			}
-			if strings.HasPrefix(v, "eyJ") && strings.Count(v, ".") == 2 {
-				return lineErr(0, path+k+" holds a token, not the name of an environment variable",
-					"put the token in an environment variable and write the variable's name, like token_env: CM_TOKEN")
+		}
+		// token_env_by_source maps a source's name to a variable's name.
+		if by, ok := m["token_env_by_source"].(map[string]any); ok {
+			for src, v := range by {
+				if s, ok := v.(string); ok && isToken(s) {
+					return refuse(path + "token_env_by_source." + src)
+				}
 			}
 		}
 		return nil

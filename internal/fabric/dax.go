@@ -218,6 +218,9 @@ type DAXEngine struct {
 	Impersonate string
 	// Text lists Table[Column] refs that hold text.
 	Text map[string]bool
+	// Tokens, when set, sign the model's queries instead of the client's
+	// own: auth.token_env_by_source.
+	Tokens entra.Tokens
 }
 
 // Dialect is "dax".
@@ -230,7 +233,7 @@ func (e *DAXEngine) Compile(q model.Query) (string, error) {
 
 // Execute runs one query.
 func (e *DAXEngine) Execute(ctx context.Context, text string) (*model.ResultTable, error) {
-	t, err := e.Client.ExecuteQueries(ctx, e.Workspace, e.Dataset, text, e.Impersonate)
+	t, err := e.Client.ExecuteQueries(withTokens(ctx, e.Tokens), e.Workspace, e.Dataset, text, e.Impersonate)
 	if err != nil {
 		return nil, err
 	}

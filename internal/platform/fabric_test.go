@@ -87,7 +87,7 @@ func TestFabricEndToEnd(t *testing.T) {
 	for _, s := range srcs {
 		names = append(names, s.(interface{ Name() string }).Name())
 	}
-	if strings.Join(names, ",") != "example-queries:Sales Agent,semantic-model:Sales Model,table:SalesLH" {
+	if strings.Join(names, ",") != "example-queries:Sales Agent,semantic-model:Sales Model,table:SalesLH,table:Logs" {
 		t.Fatalf("sources %v", names)
 	}
 	now := time.Date(2027, 2, 3, 0, 0, 0, 0, time.UTC)

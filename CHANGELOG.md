@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- A Microsoft Fabric data agent's KQL database sources are now read. Before, a source of type `kusto` in the agent's definition was left out without a word, so an agent over a semantic model and a KQL database got questions only about the model's measures. Countermark finds the database's query URI with Fabric's Items - Get KQL Database API and reads it with the same KQL engine as `engine: kql`, in table mode (grade C): every query passes the KQL read-only guard and is sent with Kusto's read-only request properties. Its questions start with a `// on: <database>` line, so each query goes to the right source. `doctor` lists each KQL database with its own sign-in line and its tables.
+- `auth.token_env_by_source`, for `auth.method: token`: a source's name, as the data agent names it, to the environment variable that holds the token for that source's queries, like `token_env_by_source: { Logs: CM_LOGS_TOKEN }`. It wins over `token_env`, `sql_token_env` and `kusto_token_env` for that source's queries (DAX on a semantic model, T-SQL on a lakehouse or warehouse, KQL on a KQL database). Finding items and reading definitions in Fabric still use `token_env`. The values are names of variables, checked like the other token settings: a token written there is refused, and `ci init` lists the variables as secrets.
+
+### Changed
+
+- With `auth.method: token`, a request to SQL (`https://database.windows.net`) or to Kusto or Log Analytics with no variable named for it is now an error that names the setting to add, like "no environment variable is named for a token for Kusto. Set auth.kusto_token_env". Before, the token in `token_env` was sent instead, and the service turned it away with a 401 that didn't say why. `token_env` is still the variable for Fabric and Power BI. `init --auth token` now names `CM_SQL_TOKEN` in `sql_token_env` for `--engine sqlserver`, and `CM_KUSTO_TOKEN` in `kusto_token_env` for `--engine kql`.
+
 ## [0.6.0] - 2026-12-23
 
 ### Added

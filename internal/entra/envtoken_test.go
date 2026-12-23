@@ -113,6 +113,10 @@ func TestTokenEnvSettings(t *testing.T) {
 		{Options{TokenEnv: "Bearer " + jwt}, "auth.token_env holds a token"},
 		{Options{TokenEnv: "CM_TOKEN", KustoTokenEnv: jwt}, "auth.kusto_token_env holds a token"},
 		{Options{SQLTokenEnv: "CM SQL"}, "auth.sql_token_env isn't the name"},
+		{Options{TokenEnv: "CM_TOKEN", TokenEnvBySource: map[string]string{"Logs": jwt}}, "auth.token_env_by_source.Logs holds a token"},
+		{Options{TokenEnv: "CM_TOKEN", TokenEnvBySource: map[string]string{"Logs": "Bearer " + jwt}}, "auth.token_env_by_source.Logs holds a token"},
+		{Options{TokenEnv: "CM_TOKEN", TokenEnvBySource: map[string]string{"Logs": "CM LOGS"}}, "auth.token_env_by_source.Logs isn't the name"},
+		{Options{TokenEnv: "CM_TOKEN", TokenEnvBySource: map[string]string{"Logs": ""}}, "auth.token_env_by_source.Logs is empty"},
 	} {
 		tc.o.Method = "token"
 		_, err := New(tc.o)
@@ -141,9 +145,23 @@ func TestTokenEnvAudience(t *testing.T) {
 			t.Errorf("%s: got %q, err %v", scope, got, err)
 		}
 	}
-	// Without the others, token_env covers every resource.
+	// Without the others, the token for Fabric isn't sent to SQL or Kusto:
+	// the error names the setting to add.
 	c = tokenCred(t, env, Options{TokenEnv: "CM_TOKEN"})
-	for _, scope := range []string{"https://database.windows.net//.default", "https://api.loganalytics.io/.default"} {
+	for scope, want := range map[string]string{
+		"https://database.windows.net//.default":           "no environment variable is named for a token for SQL (https://database.windows.net). Set auth.sql_token_env",
+		"https://kusto.kusto.windows.net/.default":         "no environment variable is named for a token for Kusto. Set auth.kusto_token_env",
+		"https://x.z0.kusto.fabric.microsoft.com/.default": "for a token for Kusto. Set auth.kusto_token_env",
+		"https://api.loganalytics.io/.default":             "for a token for Log Analytics. Set auth.kusto_token_env",
+	} {
+		got, err := c.Token(context.Background(), scope)
+		var te *TokenEnvError
+		if got != "" || !errors.As(err, &te) || te.Missing == "" || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "fabric-fake") {
+			t.Errorf("%s: got %q, err %v", scope, got, err)
+		}
+	}
+	// token_env still covers Fabric, Power BI and anything else.
+	for _, scope := range []string{ScopeFabric, ScopePowerBI, ScopeFoundry} {
 		if got, err := c.Token(context.Background(), scope); err != nil || got != "fabric-fake" {
 			t.Errorf("%s: got %q, err %v", scope, got, err)
 		}
@@ -151,6 +169,51 @@ func TestTokenEnvAudience(t *testing.T) {
 	// With only kusto_token_env, Fabric has no variable.
 	c = tokenCred(t, env, Options{KustoTokenEnv: "CM_KUSTO_TOKEN"})
 	if _, err := c.Token(context.Background(), ScopeFabric); err == nil || !strings.Contains(err.Error(), "Set auth.token_env") {
+		t.Errorf("err %v", err)
+	}
+}
+
+// token_env_by_source gives one source its own variable, for every resource
+// its queries go to. The other sources keep the variable for their audience.
+func TestTokenEnvBySource(t *testing.T) {
+	env := map[string]string{"CM_TOKEN": "fabric-fake", "CM_KUSTO_TOKEN": "kusto-fake", "CM_LOGS_TOKEN": "logs-fake", "CM_EMPTY": ""}
+	c := tokenCred(t, env, Options{TokenEnv: "CM_TOKEN", KustoTokenEnv: "CM_KUSTO_TOKEN",
+		TokenEnvBySource: map[string]string{"Logs": "CM_LOGS_TOKEN", "Audit": "CM_EMPTY"}})
+	ctx := context.Background()
+	kustoScope := "https://kusto.kusto.windows.net/.default"
+	for _, tc := range []struct{ source, scope, want string }{
+		{"Logs", kustoScope, "logs-fake"},
+		{"logs", kustoScope, "logs-fake"},
+		{"Logs", ScopePowerBI, "logs-fake"},
+		{"Telemetry", kustoScope, "kusto-fake"},
+		{"Sales Model", ScopePowerBI, "fabric-fake"},
+	} {
+		got, err := c.ForSource(tc.source).Token(ctx, tc.scope)
+		if err != nil || got != tc.want {
+			t.Errorf("%s %s: got %q, err %v", tc.source, tc.scope, got, err)
+		}
+	}
+	// The credential itself never reads a source's variable.
+	if got, _ := c.Token(ctx, kustoScope); got != "kusto-fake" {
+		t.Errorf("got %q", got)
+	}
+	if got := c.TokenSetting(kustoScope, "Logs"); got != "CM_LOGS_TOKEN (auth.token_env_by_source.Logs)" {
+		t.Errorf("setting %q", got)
+	}
+	if got := c.TokenSetting(kustoScope, "Telemetry"); got != "CM_KUSTO_TOKEN (auth.kusto_token_env)" {
+		t.Errorf("setting %q", got)
+	}
+	_, err := c.ForSource("Audit").Token(ctx, kustoScope)
+	var te *TokenEnvError
+	if !errors.As(err, &te) || !strings.Contains(err.Error(), "CM_EMPTY is empty. auth.token_env_by_source.Audit names it") {
+		t.Errorf("err %v", err)
+	}
+	if d := c.TokenDetail(); !strings.Contains(d, "CM_EMPTY is empty for Audit") || !strings.Contains(d, "for Logs") || strings.Contains(d, "logs-fake") {
+		t.Errorf("detail %q", d)
+	}
+	// Only auth.method token reads variables.
+	if _, err := New(Options{Method: "azure-cli", TokenEnvBySource: map[string]string{"Logs": "CM_LOGS_TOKEN"}}); err == nil ||
+		!strings.Contains(err.Error(), "works only with auth.method token") {
 		t.Errorf("err %v", err)
 	}
 }

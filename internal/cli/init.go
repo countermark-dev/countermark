@@ -115,8 +115,15 @@ func (a *App) initCmd() *cobra.Command {
 			cfg := &config.Config{Agent: config.Agent{Kind: kind, Name: name, Workspace: location}, Auth: config.Auth{Method: auth}}
 			// auth.method token on Microsoft Entra reads the token from an
 			// environment variable, named in the file.
-			if auth == "token" && (kind == config.KindFabric || kind == config.KindFoundry || engine == "sqlserver" || engine == "powerbi" || engine == "fabric") {
+			// SQL takes its own token: a Fabric one is never sent there.
+			if auth == "token" && (kind == config.KindFabric || kind == config.KindFoundry || engine == "powerbi" || engine == "fabric") {
 				cfg.Auth.Settings = map[string]any{"token_env": tokenEnvDefault}
+			}
+			if auth == "token" && engine == "sqlserver" {
+				if cfg.Auth.Settings == nil {
+					cfg.Auth.Settings = map[string]any{}
+				}
+				cfg.Auth.Settings["sql_token_env"] = sqlTokenEnvDefault
 			}
 			var engineWorkspace string
 			if endpoint != "" {
@@ -175,7 +182,7 @@ func (a *App) initCmd() *cobra.Command {
 					if engine == "kql" && auth != "" && auth != "user" {
 						settings["auth"] = map[string]any{"method": auth}
 						if auth == "token" {
-							settings["auth"] = map[string]any{"method": auth, "token_env": tokenEnvDefault}
+							settings["auth"] = map[string]any{"method": auth, "kusto_token_env": kustoTokenEnvDefault}
 						}
 						cfg.Auth.Method = "user"
 					}
@@ -749,6 +756,13 @@ var kqlAuth = map[string]bool{"user": true, "azure-cli": true, "service-principa
 // tokenEnvDefault is the environment variable init names for auth.method
 // token on Microsoft Entra.
 const tokenEnvDefault = "CM_TOKEN"
+
+// sqlTokenEnvDefault and kustoTokenEnvDefault are the variables init names
+// for a token for SQL (https://database.windows.net) and for Kusto.
+const (
+	sqlTokenEnvDefault   = "CM_SQL_TOKEN"   // #nosec G101 -- the name of a variable, not a token
+	kustoTokenEnvDefault = "CM_KUSTO_TOKEN" // #nosec G101 -- the name of a variable, not a token
+)
 
 // kqlData reads --data for --engine kql: a query URI with the database as
 // its path, https://<cluster>/<database>, or loganalytics:<workspace ID>.

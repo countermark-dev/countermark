@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -25,7 +26,16 @@ import (
 //	  method: token
 //	  token_env: CM_TOKEN              # Fabric and Power BI, and any other resource
 //	  sql_token_env: CM_SQL_TOKEN      # optional: https://database.windows.net
-//	  kusto_token_env: CM_KUSTO_TOKEN  # optional: Kusto, Eventhouses and Log Analytics
+//	  kusto_token_env: CM_KUSTO_TOKEN  # Kusto, Eventhouses and Log Analytics
+//	  token_env_by_source:             # optional: one source's own token
+//	    Logs: CM_LOGS_TOKEN
+//
+// token_env is for Fabric, Power BI and any resource without a setting of
+// its own. A request to SQL (https://database.windows.net) or to Kusto or
+// Log Analytics needs sql_token_env or kusto_token_env: a token for Fabric
+// is never sent there instead. token_env_by_source names a variable by the
+// name of one of the agent's sources; that source's queries then take their
+// token from it, whatever the resource.
 //
 // A variable is read each time a token is needed, so the caller can put a
 // new token in it while Countermark runs. A token is sent as it is and never
@@ -33,6 +43,10 @@ import (
 
 // TokenEnvKeys are the auth settings that name a token's environment variable.
 var TokenEnvKeys = []string{"token_env", "sql_token_env", "kusto_token_env"}
+
+// TokenEnvBySourceKey is the auth setting that maps a source's name to the
+// environment variable that holds its token.
+const TokenEnvBySourceKey = "token_env_by_source" // #nosec G101 -- the name of a setting, not a credential
 
 // TokenEnvFix says how to write a token_env setting.
 const TokenEnvFix = "put the token in an environment variable and write the variable's name, like token_env: CM_TOKEN. Write the name itself, not ${CM_TOKEN}"
@@ -53,7 +67,8 @@ func LooksLikeJWT(s string) bool {
 // the token in it has expired. It names the variable, never the token.
 type TokenEnvError struct {
 	Var string
-	// Setting is the auth setting that names Var, like token_env.
+	// Setting is the auth setting that names Var, like token_env. With
+	// Missing, it's the setting to add.
 	Setting string
 	// Expired is when the token expired, if it has.
 	Expired time.Time
@@ -64,7 +79,11 @@ type TokenEnvError struct {
 func (e *TokenEnvError) Error() string {
 	switch {
 	case e.Missing != "":
-		return fmt.Sprintf("no environment variable is named for a token for %s. Set auth.token_env", e.Missing)
+		setting := e.Setting
+		if setting == "" {
+			setting = "token_env"
+		}
+		return fmt.Sprintf("no environment variable is named for a token for %s. Set auth.%s", e.Missing, setting)
 	case !e.Expired.IsZero():
 		return fmt.Sprintf("the token in %s expired at %s. Put a new token in %s, then run the command again", e.Var, formatTime(e.Expired), e.Var)
 	}
@@ -73,13 +92,15 @@ func (e *TokenEnvError) Error() string {
 
 // envToken reads tokens from environment variables.
 type envToken struct {
-	vars   map[string]string // setting to variable name, for the set ones
-	getenv func(string) string
-	now    func() time.Time
+	vars map[string]string // setting to variable name, for the set ones
+	// bySource is token_env_by_source: a source's name to a variable name.
+	bySource map[string]string
+	getenv   func(string) string
+	now      func() time.Time
 }
 
 func newEnvToken(o Options) (*envToken, error) {
-	e := &envToken{vars: map[string]string{}, getenv: o.Getenv, now: o.Now}
+	e := &envToken{vars: map[string]string{}, bySource: map[string]string{}, getenv: o.Getenv, now: o.Now}
 	if e.getenv == nil {
 		e.getenv = os.Getenv
 	}
@@ -91,45 +112,102 @@ func newEnvToken(o Options) (*envToken, error) {
 		if v == "" {
 			continue
 		}
-		if LooksLikeJWT(v) {
-			return nil, &SettingError{What: "auth." + k + " holds a token, not the name of an environment variable", Fix: TokenEnvFix}
-		}
-		if !envName.MatchString(v) {
-			return nil, &SettingError{What: "auth." + k + " isn't the name of an environment variable", Fix: "use letters, digits and underscores, like CM_TOKEN"}
+		if err := CheckTokenEnvName("auth."+k, v); err != nil {
+			return nil, err
 		}
 		e.vars[k] = v
 	}
-	if len(e.vars) == 0 {
+	for src, v := range o.TokenEnvBySource {
+		src, v = strings.TrimSpace(src), strings.TrimSpace(v)
+		setting := "auth." + TokenEnvBySourceKey + "." + src
+		if src == "" {
+			return nil, &SettingError{What: "auth." + TokenEnvBySourceKey + " has a source with no name",
+				Fix: "write each source as the agent names it, then the variable: token_env_by_source: { Logs: CM_LOGS_TOKEN }"}
+		}
+		if v == "" {
+			return nil, &SettingError{What: setting + " is empty", Fix: "write the name of the environment variable that holds the token for " + src + ", like CM_LOGS_TOKEN"}
+		}
+		if err := CheckTokenEnvName(setting, v); err != nil {
+			return nil, err
+		}
+		e.bySource[src] = v
+	}
+	if len(e.vars) == 0 && len(e.bySource) == 0 {
 		return nil, &SettingError{What: "auth.method token needs auth.token_env", Fix: "name the environment variable that holds the access token: token_env: CM_TOKEN"}
 	}
 	return e, nil
 }
 
-// settingFor is the setting whose variable holds tokens for scope.
-func (e *envToken) settingFor(scope string) string {
+// CheckTokenEnvName refuses a value that isn't the name of an environment
+// variable: a token pasted in, or a name with other characters. setting is
+// how the message names it, like auth.token_env. The value is never shown.
+func CheckTokenEnvName(setting, v string) error {
+	v = strings.TrimSpace(v)
+	if LooksLikeJWT(v) {
+		return &SettingError{What: setting + " holds a token, not the name of an environment variable", Fix: TokenEnvFix}
+	}
+	if !envName.MatchString(v) {
+		return &SettingError{What: setting + " isn't the name of an environment variable", Fix: "use letters, digits and underscores, like CM_TOKEN"}
+	}
+	return nil
+}
+
+// audience is the setting whose variable holds tokens for scope, and the
+// resource's name for a message.
+func audience(scope string) (setting, resource string) {
 	host := scope
 	if u, err := url.Parse(scope); err == nil && u.Host != "" {
 		host = u.Hostname()
 	}
 	host = strings.ToLower(host)
-	k := "token_env"
 	switch {
 	case host == "database.windows.net":
-		k = "sql_token_env"
-	case strings.Contains(host, "kusto") || host == "api.loganalytics.io" || strings.HasSuffix(host, ".loganalytics.io") ||
+		return "sql_token_env", "SQL (https://database.windows.net)"
+	case host == "api.loganalytics.io" || strings.HasSuffix(host, ".loganalytics.io") ||
 		host == "api.loganalytics.azure.com" || strings.HasSuffix(host, ".loganalytics.azure.com"):
-		k = "kusto_token_env"
+		return "kusto_token_env", "Log Analytics"
+	case strings.Contains(host, "kusto"):
+		return "kusto_token_env", "Kusto"
 	}
-	if _, ok := e.vars[k]; !ok {
-		k = "token_env"
-	}
-	return k
+	return "token_env", resourceOf(scope)
 }
 
-// read gets the token in a setting's variable. It doesn't check expiry.
+// sourceVar is the variable token_env_by_source names for a source: its
+// name as written, or else the one name that matches it ignoring case.
+func (e *envToken) sourceVar(source string) (string, bool) {
+	if source == "" {
+		return "", false
+	}
+	if v, ok := e.bySource[source]; ok {
+		return v, true
+	}
+	for k, v := range e.bySource {
+		if strings.EqualFold(k, source) {
+			return v, true
+		}
+	}
+	return "", false
+}
+
+// pick says which variable to read for a scope and a source ("" for none),
+// and the setting that names it. ok is false when none is named; then
+// setting is the one to add and resource names what the token is for.
+func (e *envToken) pick(scope, source string) (setting, name, resource string, ok bool) {
+	if v, found := e.sourceVar(source); found {
+		return TokenEnvBySourceKey + "." + source, v, "", true
+	}
+	k, res := audience(scope)
+	v, found := e.vars[k]
+	return k, v, res, found
+}
+
+// read gets the token in a variable. It doesn't check expiry.
 func (e *envToken) read(setting string) (name, tok string, c claims) {
-	name = e.vars[setting]
-	tok = strings.TrimSpace(e.getenv(name))
+	return e.readVar(e.vars[setting])
+}
+
+func (e *envToken) readVar(name string) (string, string, claims) {
+	tok := strings.TrimSpace(e.getenv(name))
 	if len(tok) > 7 && strings.EqualFold(tok[:7], "bearer ") {
 		tok = strings.TrimSpace(tok[7:])
 	}
@@ -142,11 +220,17 @@ func (e *envToken) GetToken(_ context.Context, opts policy.TokenRequestOptions) 
 	if len(opts.Scopes) > 0 {
 		scope = opts.Scopes[0]
 	}
-	k := e.settingFor(scope)
-	if _, ok := e.vars[k]; !ok {
-		return azcore.AccessToken{}, &TokenEnvError{Missing: resourceOf(scope)}
+	return e.token(scope, "")
+}
+
+// token reads the variable for a scope, or for a source when
+// token_env_by_source names one for it.
+func (e *envToken) token(scope, source string) (azcore.AccessToken, error) {
+	k, name, res, ok := e.pick(scope, source)
+	if !ok {
+		return azcore.AccessToken{}, &TokenEnvError{Missing: res, Setting: k}
 	}
-	name, tok, c := e.read(k)
+	name, tok, c := e.readVar(name)
 	if tok == "" {
 		return azcore.AccessToken{}, &TokenEnvError{Var: name, Setting: k}
 	}
@@ -171,18 +255,31 @@ func (e *envToken) detail() string {
 			continue
 		}
 		name, tok, c := e.read(k)
-		switch {
-		case tok == "":
-			parts = append(parts, name+" is empty")
-		case c.Exp == 0:
-			parts = append(parts, name+", with no expiry Countermark can read")
-		case !e.now().Before(time.Unix(c.Exp, 0)):
-			parts = append(parts, fmt.Sprintf("%s, which expired at %s", name, formatTime(time.Unix(c.Exp, 0))))
-		default:
-			parts = append(parts, fmt.Sprintf("%s, which expires at %s", name, formatTime(time.Unix(c.Exp, 0))))
-		}
+		parts = append(parts, e.describe(name, tok, c))
+	}
+	srcs := make([]string, 0, len(e.bySource))
+	for s := range e.bySource {
+		srcs = append(srcs, s)
+	}
+	sort.Strings(srcs)
+	for _, s := range srcs {
+		name, tok, c := e.readVar(e.bySource[s])
+		parts = append(parts, e.describe(name, tok, c)+" for "+s)
 	}
 	return "read " + strings.Join(parts, "; ")
+}
+
+// describe says whether a variable holds a token and when it expires.
+func (e *envToken) describe(name, tok string, c claims) string {
+	switch {
+	case tok == "":
+		return name + " is empty"
+	case c.Exp == 0:
+		return name + ", with no expiry Countermark can read"
+	case !e.now().Before(time.Unix(c.Exp, 0)):
+		return fmt.Sprintf("%s, which expired at %s", name, formatTime(time.Unix(c.Exp, 0)))
+	}
+	return fmt.Sprintf("%s, which expires at %s", name, formatTime(time.Unix(c.Exp, 0)))
 }
 
 // main is the claims of the token in the first variable named.

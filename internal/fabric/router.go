@@ -13,9 +13,11 @@ import (
 )
 
 // Router is the one engine a Fabric connection gives gen: it sends DAX to the
-// right semantic model and T-SQL to the right lakehouse or warehouse. When
-// there is more than one of a kind, the query starts with a comment line
-// naming its target, "-- on: Sales Model", which both DAX and T-SQL ignore.
+// right semantic model, T-SQL to the right lakehouse or warehouse and KQL to
+// the right KQL database. When there is more than one of a kind, the query
+// starts with a comment line naming its target, "-- on: Sales Model", which
+// both DAX and T-SQL ignore. A KQL query always starts with one, in KQL's
+// own comment, "// on: Logs", which also says it's KQL.
 type Router struct{ s *Session }
 
 func (s *Session) newRouter() *Router { return &Router{s: s} }
@@ -24,10 +26,16 @@ const onPrefix = "-- on: "
 
 // Dialect is the main dialect: DAX when there's a semantic model.
 func (r *Router) Dialect() string {
-	if len(r.daxEngines()) > 0 || len(r.sqlEngines()) == 0 {
+	if len(r.daxEngines()) > 0 {
 		return "dax"
 	}
-	return "tsql"
+	if len(r.sqlEngines()) > 0 {
+		return "tsql"
+	}
+	if len(r.kqlEngines()) > 0 {
+		return "kql"
+	}
+	return "dax"
 }
 
 type named[T any] struct {
@@ -75,17 +83,25 @@ func (r *Router) sqlEngines() []named[*SQLEngine] {
 
 func (r *Router) sqlFor(table string) (named[*SQLEngine], bool, int) {
 	all := r.sqlEngines()
-	for _, e := range all {
-		for _, t := range e.eng.tables {
-			if strings.EqualFold(t.Name, table) {
-				return e, true, len(all)
-			}
-		}
+	if e, ok := sqlHas(all, table); ok {
+		return e, true, len(all)
 	}
 	if len(all) == 1 {
 		return all[0], true, 1
 	}
 	return named[*SQLEngine]{}, false, len(all)
+}
+
+// sqlHas finds the lakehouse or warehouse that has a table.
+func sqlHas(all []named[*SQLEngine], table string) (named[*SQLEngine], bool) {
+	for _, e := range all {
+		for _, t := range e.eng.tables {
+			if strings.EqualFold(t.Name, table) {
+				return e, true
+			}
+		}
+	}
+	return named[*SQLEngine]{}, false
 }
 
 func (r *Router) daxFor(measure, table string) (named[*DAXEngine], bool, int) {
@@ -120,10 +136,19 @@ func withTarget(text, name string, count int) string {
 	return text
 }
 
-// Compile sends table questions to the lakehouse that has the table and
-// measure questions to the model that has the measure.
+// Compile sends table questions to the lakehouse or KQL database that has
+// the table and measure questions to the model that has the measure.
 func (r *Router) Compile(q model.Query) (string, error) {
 	if q.Table != "" {
+		all := r.sqlEngines()
+		if e, ok := sqlHas(all, q.Table); ok {
+			text, err := e.eng.Compile(q)
+			return withTarget(text, e.name, len(all)), err
+		}
+		if e, ok := r.kqlFor(q.Table); ok {
+			text, err := e.eng.Compile(q)
+			return kqlOn + e.name + "\n" + text, err
+		}
 		if e, ok, n := r.sqlFor(q.Table); ok {
 			text, err := e.eng.Compile(q)
 			return withTarget(text, e.name, n), err
@@ -140,9 +165,14 @@ func (r *Router) Compile(q model.Query) (string, error) {
 	return withTarget(text, e.name, n), err
 }
 
-// target reads the "-- on:" line, or guesses the dialect from the first word.
+// target reads the "-- on:" or "// on:" line, or guesses the dialect from
+// the first word.
 func target(text string) (name, dialect string) {
 	t := strings.TrimSpace(text)
+	if strings.HasPrefix(t, kqlOn) {
+		line, _, _ := strings.Cut(t, "\n")
+		return strings.TrimSpace(strings.TrimPrefix(line, kqlOn)), "kql"
+	}
 	if strings.HasPrefix(t, onPrefix) {
 		line, _, _ := strings.Cut(t, "\n")
 		name = strings.TrimSpace(strings.TrimPrefix(line, onPrefix))
@@ -162,8 +192,13 @@ func target(text string) (name, dialect string) {
 	return name, "tsql"
 }
 
-func (r *Router) pick(text string) (model.QueryEngine, *DAXEngine, error) {
+func (r *Router) pick(ctx context.Context, text string) (model.QueryEngine, *DAXEngine, error) {
 	name, dia := target(text)
+	if dia == "kql" || dia == "tsql" && name == "" && len(r.sqlEngines()) == 0 && len(r.kqlEngines()) > 0 {
+		// A query with no target line, and only KQL to run it on, is KQL.
+		e, err := r.pickKQL(ctx, name)
+		return e, nil, err
+	}
 	if dia == "dax" {
 		all := r.daxEngines()
 		u := unnamed(all)
@@ -194,7 +229,7 @@ func (r *Router) pick(text string) (model.QueryEngine, *DAXEngine, error) {
 
 // Execute runs one query on its target.
 func (r *Router) Execute(ctx context.Context, text string) (*model.ResultTable, error) {
-	e, _, err := r.pick(text)
+	e, _, err := r.pick(ctx, text)
 	if err != nil {
 		return nil, err
 	}
@@ -208,7 +243,7 @@ func (r *Router) ExecuteBatch(ctx context.Context, texts []string) ([]*model.Res
 	groups := map[*DAXEngine][]int{}
 	var order []*DAXEngine
 	for i, t := range texts {
-		e, d, err := r.pick(t)
+		e, d, err := r.pick(ctx, t)
 		switch {
 		case err != nil:
 			errs[i] = err

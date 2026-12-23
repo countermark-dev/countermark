@@ -135,3 +135,19 @@ func TestCIPlanKQL(t *testing.T) {
 		}
 	}
 }
+
+// TestCIPlanTokenEnv: with auth.method token, the job needs every variable
+// the token settings name, token_env_by_source included.
+func TestCIPlanTokenEnv(t *testing.T) {
+	cfg, err := config.Parse([]byte("version: 1\nagent: { kind: fabric, workspace: W, name: A }\n" +
+		"auth:\n  method: token\n  token_env: CM_TOKEN\n  kusto_token_env: CM_KUSTO_TOKEN\n  token_env_by_source:\n    Logs: CM_LOGS_TOKEN\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(planCI(cfg).Secrets, ",")
+	for _, want := range []string{"CM_TOKEN", "CM_KUSTO_TOKEN", "CM_LOGS_TOKEN"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("secrets %s lack %s", got, want)
+		}
+	}
+}
