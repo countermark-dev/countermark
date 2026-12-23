@@ -1,7 +1,8 @@
 # Temporary: rewrites golden files on this branch and uploads them for review.
 name: golden update
 on:
-  workflow_dispatch:
+  push:
+    branches: [sql-definitions]
 permissions:
   contents: read
 jobs:
