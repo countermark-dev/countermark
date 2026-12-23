@@ -26,12 +26,12 @@ tables:
       Amount: cycle 15|25|35
 expect:
   main:
-  - table: dbo.orders
-    expr: SUM(Amount)
+  - name: Amount
+    table: dbo.orders
     date_column: OrderDate
   not_main:
-  - expr: SUM(Amount)
+  - name: Amount
     date_column: ModifiedDate
   alternatives:
-  - expr: SUM(Amount)
+  - table: dbo.orders
     date_column: ModifiedDate

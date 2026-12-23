@@ -41,19 +41,19 @@ tables:
       Quantity: cycle 1|2|3|4
 expect:
   main:
-  - table: dbo.sales
-    expr: SUM(SalesAmount)
+  - name: SalesAmount
+    table: dbo.sales
     date_column: OrderDate
-  - table: dbo.sales
-    expr: SUM(Quantity)
-  - table: dbo.sales
-    expr: AVG(UnitPrice)
+  - name: Quantity
+    table: dbo.sales
+  - name: average_UnitPrice
+    table: dbo.sales
   not_main:
-  - expr: SUM(SalesKey)
-  - expr: SUM(CustomerKey)
-  - expr: SUM(ProductID)
-  - expr: SUM(OrderNumber)
-  - expr: SUM(TicketRef)
-  - expr: SUM(UnitPrice)
+  - name: SalesKey
+  - name: CustomerKey
+  - name: ProductID
+  - name: OrderNumber
+  - name: TicketRef
+  - name: UnitPrice
   declined:
   - TicketRef
