@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 const definitionsConfig = `version: 1
@@ -85,9 +87,20 @@ func TestDefinitionsFilesIntegration(t *testing.T) {
 	os.WriteFile("orders.csv", []byte("order_id,order_date,status,amount\n1,2025-01-03,shipped,120.50\n2,2025-02-09,cancelled,80.00\n3,2025-03-02,shipped,45.25\n"), 0o600)
 	os.WriteFile("countermark.yaml", []byte(strings.Replace(definitionsConfig, "DUCK", filepath.ToSlash(duck), 1)), 0o644)
 
+	// Before anyone confirms it, revenue is a guess from the columns: a
+	// question one query answers is Medium (B), and none is High.
+	before := revenueGrades(t)
+	if before["B"] == 0 || before["A"] != 0 {
+		t.Fatalf("revenue grades before confirming: %v", before)
+	}
+
 	r := cm(t, "definitions", "confirm", "revenue", "--by", "Ada Lovelace")
 	if r.code != 0 || !strings.Contains(r.out, "revenue returns 245.75") {
 		t.Fatalf("confirm revenue: %d\n%s%s", r.code, r.out, r.err)
+	}
+	// Confirmed, the same questions are High (A).
+	if after := revenueGrades(t); after["A"] == 0 || after["A"] < before["B"] || after["C"] != 0 {
+		t.Fatalf("revenue grades after confirming: %v (before %v)", after, before)
 	}
 	b, _ := os.ReadFile("definitions.yaml")
 	for _, want := range []string{"name: revenue", "source: confirmed", "confirmed_by: Ada Lovelace", "confirmed_at: "} {
@@ -116,4 +129,34 @@ func TestDefinitionsFilesIntegration(t *testing.T) {
 	if d.Confirmed != 2 || d.Unconfirmed != 0 {
 		t.Errorf("after confirming: %+v", d)
 	}
+}
+
+// revenueGrades runs gen and counts the revenue tests by grade.
+func revenueGrades(t *testing.T) map[string]int {
+	t.Helper()
+	if r := cm(t, "gen"); r.code != 0 {
+		t.Fatalf("gen: %d\n%s%s", r.code, r.out, r.err)
+	}
+	b, err := os.ReadFile("tests/countermark.tests.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f struct {
+		Tests []struct {
+			Grade string `yaml:"grade"`
+			Query *struct {
+				Measure string `yaml:"measure"`
+			} `yaml:"query"`
+		} `yaml:"tests"`
+	}
+	if err := yaml.Unmarshal(b, &f); err != nil {
+		t.Fatal(err)
+	}
+	n := map[string]int{}
+	for _, x := range f.Tests {
+		if x.Query != nil && x.Query.Measure == "revenue" {
+			n[x.Grade]++
+		}
+	}
+	return n
 }

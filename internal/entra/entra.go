@@ -5,7 +5,8 @@
 // Fabric SQL endpoints.
 //
 // Service principals, environment credentials and the Azure CLI go through
-// azidentity. People sign in through MSAL, the library azidentity is built
+// azidentity. auth.method token takes tokens the caller already has, from
+// environment variables (see envtoken.go). People sign in through MSAL, the library azidentity is built
 // on, so the token cache can live in the OS keychain on every platform
 // Countermark ships for (see tokencache.go). The browser sign-in is the
 // default; a device code is used with DeviceCode or when there's no browser
@@ -138,17 +139,26 @@ func (c *Credential) ClientID() string {
 }
 
 // Methods are the values of auth.method this package understands.
-var Methods = []string{"user", "service-principal", "env", "azure-cli"}
+var Methods = []string{"user", "service-principal", "env", "azure-cli", "token"}
 
 // Options say how to sign in.
 type Options struct {
-	Method       string // user | service-principal | env | azure-cli
+	Method       string // user | service-principal | env | azure-cli | token
 	TenantID     string
 	ClientID     string
 	ClientSecret string
 	// CertPath is a PEM or PKCS#12 file for a service principal.
 	CertPath     string
 	CertPassword string
+	// TokenEnv, SQLTokenEnv and KustoTokenEnv name the environment
+	// variables that hold tokens, for auth.method token. SQLTokenEnv is for
+	// https://database.windows.net, KustoTokenEnv for Kusto and Log
+	// Analytics, and TokenEnv for everything else.
+	TokenEnv, SQLTokenEnv, KustoTokenEnv string
+	// Getenv reads environment variables. Nil means os.Getenv.
+	Getenv func(string) string
+	// Now is the time tokens are checked against. Nil means time.Now.
+	Now func() time.Time
 	// Prompt shows sign-in messages: the browser link or the device code.
 	// It must not block.
 	Prompt func(msg string)
@@ -183,6 +193,7 @@ type Credential struct {
 	cred   azcore.TokenCredential
 	method string
 	user   *userCred
+	env    *envToken
 }
 
 // Token gets a token for one scope.
@@ -226,8 +237,20 @@ func (c *Credential) IsServicePrincipal() bool {
 		return true
 	case "env":
 		return os.Getenv("AZURE_USERNAME") == ""
+	case "token":
+		return c.env != nil && c.env.main().IDType == "app"
 	}
 	return false
+}
+
+// TokenDetail says, for auth.method token, which environment variables are
+// named and when the token in each expires. It never holds a token. Empty
+// for other methods.
+func (c *Credential) TokenDetail() string {
+	if c.env == nil {
+		return ""
+	}
+	return c.env.detail()
 }
 
 // CacheStatus says where user tokens are kept, for doctor. Empty for other methods.
@@ -247,6 +270,10 @@ type AuthError struct {
 }
 
 func (e *AuthError) Error() string {
+	var te *TokenEnvError
+	if errors.As(e.Err, &te) {
+		return fmt.Sprintf("sign-in with auth.method %s failed: %s", e.Method, te.Error())
+	}
 	if PersonalAccount(e) {
 		return fmt.Sprintf("sign-in with auth.method %s failed: Microsoft takes only work or school accounts unless you name your directory, and this is a personal Microsoft account. Run: %s. %s",
 			e.Method, TenantFix, TenantWhere)
@@ -445,6 +472,12 @@ func New(o Options) (*Credential, error) {
 			return nil, &SettingError{What: "environment credentials aren't set: " + firstLine(err.Error()), Fix: "set AZURE_TENANT_ID, AZURE_CLIENT_ID and AZURE_CLIENT_SECRET"}
 		}
 		return &Credential{cred: c, method: o.Method}, nil
+	case "token":
+		e, err := newEnvToken(o)
+		if err != nil {
+			return nil, err
+		}
+		return &Credential{cred: e, method: o.Method, env: e}, nil
 	case "azure-cli":
 		c, err := azidentity.NewAzureCLICredential(&azidentity.AzureCLICredentialOptions{TenantID: o.TenantID})
 		if err != nil {
@@ -625,6 +658,9 @@ func (u *userCred) use(name, note string) {
 // Account is who a person signed in as, once a token has been got. Empty
 // for other methods.
 func (c *Credential) Account() string {
+	if c.env != nil {
+		return c.env.main().account()
+	}
 	if c.user == nil {
 		return ""
 	}

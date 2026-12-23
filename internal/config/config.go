@@ -409,7 +409,7 @@ func (c *Config) Defaults() {
 // authKeys are every setting Countermark reads under auth:.
 var authKeys = []string{"tenant", "tenant_id", "client_id", "client_secret", "certificate", "certificate_password",
 	"token", "user", "username", "account", "private_key", "private_key_file", "private_key_path",
-	"private_key_passphrase", "passphrase", "profile", "password"}
+	"private_key_passphrase", "passphrase", "profile", "password", "token_env", "sql_token_env", "kusto_token_env"}
 
 // agentKeys are the settings read under agent:, for some kind of agent.
 var agentKeys = []string{"kind", "name", "workspace", "endpoint", "application", "version", "protocol", "body", "answer",
@@ -542,6 +542,9 @@ func (c *Config) Validate() error {
 	default:
 		return lineErr(0, fmt.Sprintf("auth.method %q isn't known", c.Auth.Method), "use user, service-principal, keypair, token, oauth, env, azure-cli, databricks-cli, password or google")
 	}
+	if err := tokenEnvValues(c); err != nil {
+		return err
+	}
 	for _, s := range c.Sources {
 		if s.Kind == "file" && s.File() == "" {
 			return lineErr(s.line, "a file source needs a path", "write it like `- file: tests/questions.xlsx`")
@@ -549,6 +552,39 @@ func (c *Config) Validate() error {
 	}
 	if err := noSecrets(c); err != nil {
 		return err
+	}
+	return nil
+}
+
+// tokenEnvValues refuses a token written where auth.method token wants the
+// name of the environment variable that holds it.
+func tokenEnvValues(c *Config) error {
+	check := func(path string, m map[string]any) error {
+		for _, k := range []string{"token_env", "sql_token_env", "kusto_token_env"} {
+			v, ok := m[k].(string)
+			if !ok {
+				continue
+			}
+			v = strings.TrimSpace(v)
+			if len(v) > 7 && strings.EqualFold(v[:7], "bearer ") {
+				v = strings.TrimSpace(v[7:])
+			}
+			if strings.HasPrefix(v, "eyJ") && strings.Count(v, ".") == 2 {
+				return lineErr(0, path+k+" holds a token, not the name of an environment variable",
+					"put the token in an environment variable and write the variable's name, like token_env: CM_TOKEN")
+			}
+		}
+		return nil
+	}
+	if err := check("auth.", c.Auth.Settings); err != nil {
+		return err
+	}
+	for name, m := range c.Engine {
+		if a, ok := m["auth"].(map[string]any); ok {
+			if err := check("engine."+name+".auth.", a); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }

@@ -677,7 +677,11 @@ func (d *discoverer) facts() error {
 			continue
 		}
 		if t.Rows == 0 {
-			d.res.Declined = append(d.res.Declined, Decline{What: t.Name, Why: "It has no rows, so there's nothing to check answers against."})
+			why := "It has no rows, so there's nothing to check answers against."
+			if t.Uncounted != "" {
+				why = "It wasn't counted, so nothing is proposed on it: " + t.Uncounted
+			}
+			d.res.Declined = append(d.res.Declined, Decline{What: t.Name, Why: why})
 			continue
 		}
 		if err := d.fact(t, dateCols, nums); err != nil {

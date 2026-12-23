@@ -30,14 +30,17 @@ func FilterWords(d model.Dimension, v string) string {
 // phrasing is the short form: "Net sales in Lagos in 2025?". With no
 // filters the question asks for the overall value.
 func MeasureQuestion(m model.Measure, filters []string) []string {
-	s := Spoken(m)
+	w := wordsFor(m)
+	s := w.name
 	f := strings.TrimSpace(strings.Join(filters, " "))
 	if f == "" {
 		f = "overall"
 	}
-	if m.Unit == model.UnitCount {
-		n := countedThing(s)
-		return []string{fmt.Sprintf("How many %s were there %s?", n, f), fmt.Sprintf("%s %s?", capFirst(s), f)}
+	if w.count && w.thing == "" {
+		return []string{fmt.Sprintf("What was the count %s?", f), fmt.Sprintf("Count %s?", f)}
+	}
+	if w.count {
+		return []string{fmt.Sprintf("How many %s were there %s?", w.thing, f), fmt.Sprintf("%s %s?", capFirst(s), f)}
 	}
 	if isPluralMeasure(s) {
 		return []string{fmt.Sprintf("What were %s %s?", s, f), fmt.Sprintf("%s %s?", capFirst(s), f)}

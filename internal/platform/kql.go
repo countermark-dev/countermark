@@ -206,10 +206,10 @@ func openKQL(ctx context.Context, cfg *config.Config) (*Conn, error) {
 	switch s.method {
 	case "", "user":
 		s.method = "user"
-	case "azure-cli", "service-principal", "env":
+	case "azure-cli", "service-principal", "env", "token":
 	default:
 		return nil, &config.Error{What: fmt.Sprintf("engine.kql.auth.method %q doesn't work with KQL", s.method),
-			Fix: "use user (browser sign-in, the default), azure-cli (after az login), service-principal or env: KQL signs in with Microsoft Entra"}
+			Fix: "use user (browser sign-in, the default), azure-cli (after az login), service-principal, env or token: KQL signs in with Microsoft Entra"}
 	}
 	cfg.Auth.Method = s.method
 	if s.method == "user" && c.Scope == "" {
@@ -346,6 +346,9 @@ func openKQLSource(cfg *config.Config, s *kqlSource) (*Conn, error) {
 	} else {
 		read = dbread.Kusto(c.Database, c.Show)
 		note = history.NoteFor(kindKQL)
+		if eventhouse(c.Cluster) {
+			read = eventhouseHistory(read)
+		}
 	}
 	// gen --from-history reads the history discovery reads: .show queries,
 	// sent only as readonly.CheckKQLShow allows, and parsed as KQL. Log
@@ -583,6 +586,42 @@ func kqlCalendarCheck(ctx context.Context, s *kqlSource, g *sqlm.Group) Check {
 	return Check{Name: name, OK: true, Detail: retailcal.Describe(*g.Calendar, rc)}
 }
 
+// EventhouseHistoryNote is what doctor and discovery say when .show queries
+// comes back empty on a Fabric Eventhouse or KQL database. In our live test
+// on December 21, 2026 it returned none of the 60 queries the same sign-in
+// had sent, while Azure Data Explorer returned all of them (#135).
+const EventhouseHistoryNote = "On a Fabric Eventhouse or KQL database, .show queries comes back empty, even for queries your own sign-in ran, " +
+	"so discovery and gen --from-history propose nothing from history there. Everything else works."
+
+// eventhouse reports whether a query URI is a Fabric Eventhouse or KQL database.
+func eventhouse(cluster string) bool {
+	u, err := url.Parse(cluster)
+	return err == nil && strings.HasSuffix(strings.ToLower(u.Hostname()), ".kusto.fabric.microsoft.com")
+}
+
+// eventhouseHistory adds a note to the catalog when an Eventhouse's
+// .show queries could be sent but gave no history.
+func eventhouseHistory(read dbread.Reader) dbread.Reader {
+	return func(ctx context.Context, run dbread.Exec) (*discover.Catalog, error) {
+		cat, err := read(ctx, run)
+		if err != nil || cat == nil {
+			return cat, err
+		}
+		for _, d := range cat.Defs {
+			if d.Kind == "history" {
+				return cat, nil
+			}
+		}
+		for _, u := range cat.Unread {
+			if strings.Contains(u, ".show queries") {
+				return cat, nil
+			}
+		}
+		cat.Unread = append(cat.Unread, "query history: .show queries came back empty. "+EventhouseHistoryNote)
+		return cat, nil
+	}
+}
+
 // kqlShowChecks says which of discovery's .show commands the sign-in may
 // send. Only the schema is needed; the rest add evidence.
 func kqlShowChecks(ctx context.Context, c *kusto.Client) []Check {
@@ -596,9 +635,13 @@ func kqlShowChecks(ctx context.Context, c *kusto.Client) []Check {
 	}
 	out = append(out, Check{Name: "Database schema readable", OK: true, Detail: ".show database schema"})
 	var missing []string
+	emptyHistory := false
 	for _, cmd := range []string{".show functions", ".show materialized-views", ".show queries"} {
-		if _, err := c.Show(ctx, cmd); err != nil {
+		t, err := c.Show(ctx, cmd)
+		if err != nil {
 			missing = append(missing, cmd)
+		} else if cmd == ".show queries" && (t == nil || len(t.Rows) == 0) {
+			emptyHistory = true
 		}
 	}
 	if len(missing) > 0 {
@@ -607,6 +650,10 @@ func kqlShowChecks(ctx context.Context, c *kusto.Client) []Check {
 			Fix: "Give the sign-in the viewer role on the database. .show queries shows each user their own queries."})
 	} else {
 		out = append(out, Check{Name: "Definitions and history readable", OK: true, Detail: ".show functions, .show materialized-views, .show queries"})
+	}
+	if emptyHistory && eventhouse(c.Cluster) {
+		out = append(out, Check{Name: "Query history", OK: true, Detail: "came back empty: .show queries returned no queries",
+			Note: EventhouseHistoryNote})
 	}
 	return out
 }

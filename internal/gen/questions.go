@@ -559,21 +559,132 @@ func capFirst(s string) string {
 	return string(r)
 }
 
-// countedThing is what a count measure counts: "number of orders" and
-// "count of orders" count orders, so the question says "How many orders".
-func countedThing(m string) string {
+// countPrefix cuts "number of" and the like from a measure's name, so
+// "number of orders" counts orders. ok says whether there was one.
+func countPrefix(m string) (rest string, ok bool) {
 	for _, p := range []string{"total number of ", "number of ", "count of ", "no. of ", "num of "} {
-		if rest, ok := strings.CutPrefix(strings.ToLower(m), p); ok && rest != "" {
-			return m[len(p):]
+		if r, ok := strings.CutPrefix(strings.ToLower(m), p); ok && r != "" {
+			return m[len(p):], true
 		}
 	}
-	return m
+	return m, false
+}
+
+// measureWords is how questions say a measure.
+type measureWords struct {
+	// name is the measure as said: "number of sales", "total quantity".
+	name string
+	// count asks with "How many".
+	count bool
+	// thing is what a count counts: "sales". Empty when neither the
+	// measure nor its table says, and the question asks "What was the count".
+	thing string
+}
+
+// rowWords name rows, not things: a count of them counts the table's rows.
+var rowWords = map[string]bool{"count": true, "row": true, "rows": true, "record": true, "records": true, "total": true}
+
+// quantityNames are measures that add up a quantity column. They aren't
+// things to count: "What was the total quantity", not "How many quantity".
+var quantityNames = map[string]bool{"quantity": true, "quantities": true, "qty": true, "total quantity": true, "sum of quantity": true, "quantity total": true}
+
+// wordsFor says how questions name a measure. A count named Count, Row
+// count or Number of rows is asked about by what it counts, the table's
+// rows, and number_of_sales by sales.
+func wordsFor(m model.Measure) measureWords {
+	s := Spoken(m)
+	// number_of_sales, as a column name, is said as words.
+	sp := strings.ReplaceAll(s, "_", " ")
+	if quantityNames[strings.ToLower(sp)] {
+		return measureWords{name: "total quantity"}
+	}
+	w := measureWords{name: s}
+	rest, prefixed := countPrefix(sp)
+	if prefixed {
+		w.name = strings.ToLower(sp[:len(sp)-len(rest)]) + plainWords(rest)
+	}
+	if m.Unit != model.UnitCount && !prefixed {
+		return w
+	}
+	w.count = true
+	thing := lowerWords(s)
+	if prefixed {
+		thing = plainWords(rest)
+	} else if x, ok := strings.CutSuffix(strings.ToLower(sp), " count"); ok && x != "" {
+		// "Customer count" counts customers.
+		thing = pluralNoun(plainWords(sp[:len(x)]))
+	}
+	if rowWords[strings.ToLower(thing)] {
+		thing = tableThings(m.Table)
+	}
+	w.thing = thing
+	return w
+}
+
+// lowerWords puts words in lower case, except acronyms: a name like
+// "Orders" is said "orders".
+func lowerWords(s string) string {
+	words := strings.Fields(s)
+	for i, w := range words {
+		if !isAcronym(w) {
+			words[i] = strings.ToLower(w)
+		}
+	}
+	return strings.Join(words, " ")
+}
+
+// plainWords says a name in words: underscores become spaces, and words in
+// capitals only at the start lose them, so "Sales_CL" is "sales" and
+// "Online Sales" is "online sales". Acronyms stay as they are.
+func plainWords(s string) string {
+	words := strings.Fields(strings.NewReplacer("_", " ").Replace(s))
+	// A Log Analytics custom table ends in _CL: it isn't part of the name.
+	if len(words) > 1 && words[len(words)-1] == "CL" {
+		words = words[:len(words)-1]
+	}
+	for i, w := range words {
+		if !isAcronym(w) {
+			words[i] = strings.ToLower(w)
+		}
+	}
+	return strings.Join(words, " ")
+}
+
+// tableThings names a table's rows in the plural, by its plain name:
+// "Sales" is "sales" and "fact_order_lines" is "order lines". Empty when the
+// name doesn't say: a table that only holds measures, say.
+func tableThings(table string) string {
+	t := strings.Trim(strings.TrimSpace(table), "'\"[]`")
+	if i := strings.LastIndex(t, "."); i >= 0 {
+		t = strings.Trim(t[i+1:], "'\"[]`")
+	}
+	if t == "" || strings.HasPrefix(t, "_") || strings.Contains(strings.ToLower(t), "measure") {
+		return ""
+	}
+	var b strings.Builder
+	r := []rune(t)
+	for i, c := range r {
+		if i > 0 && unicode.IsUpper(c) && unicode.IsLower(r[i-1]) {
+			b.WriteRune(' ')
+		}
+		b.WriteRune(c)
+	}
+	words := strings.Fields(strings.ToLower(plainWords(strings.NewReplacer("-", " ").Replace(b.String()))))
+	for len(words) > 1 && (words[0] == "fact" || words[0] == "dim" || words[0] == "tbl" || words[0] == "vw") {
+		words = words[1:]
+	}
+	if len(words) == 0 || (len(words) == 1 && (words[0] == "dbt" || rowWords[words[0]])) {
+		return ""
+	}
+	words[len(words)-1] = pluralNoun(words[len(words)-1])
+	return strings.Join(words, " ")
 }
 
 // templates per kind: formal, short, casual. %[1]s measure, %[2]s period, %[3]s filter, %[4]s short period, %[5]s filter value.
 func (c candidate) phrasings() []string {
-	m := Spoken(c.measure)
-	isCount := c.measure.Unit == model.UnitCount
+	w := wordsFor(c.measure)
+	m := w.name
+	isCount := w.count
 	p, ps, pb := c.period.long, c.period.short, c.period.bare
 	if pb == "" {
 		pb = p
@@ -588,7 +699,14 @@ func (c candidate) phrasings() []string {
 					fmt.Sprintf("how many %s %s", m, pb),
 				}
 			}
-			n := countedThing(m)
+			n := w.thing
+			if n == "" {
+				return []string{
+					fmt.Sprintf("What was the count %s?", p),
+					fmt.Sprintf("Count %s?", ps),
+					fmt.Sprintf("what's the count %s", pb),
+				}
+			}
 			return []string{
 				fmt.Sprintf("How many %s did we have %s?", n, p),
 				fmt.Sprintf("%s %s?", capFirst(m), ps),
@@ -617,7 +735,14 @@ func (c candidate) phrasings() []string {
 					fmt.Sprintf("number of %s %s %s", m, f, pb),
 				}
 			}
-			n := countedThing(m)
+			n := w.thing
+			if n == "" {
+				return []string{
+					fmt.Sprintf("What was the count %s %s?", f, p),
+					fmt.Sprintf("%s %s count?", ps, v),
+					fmt.Sprintf("what's the count %s %s", f, pb),
+				}
+			}
 			return []string{
 				fmt.Sprintf("How many %s were there %s %s?", n, f, p),
 				fmt.Sprintf("%s %s %s?", ps, v, m),
@@ -642,9 +767,9 @@ func (c candidate) phrasings() []string {
 			from = "calendar year " + c.from
 		}
 		return []string{
-			fmt.Sprintf("By what percent did %s change from %s to %s?", changeSubject(m, isCount), from, ps),
+			fmt.Sprintf("By what percent did %s change from %s to %s?", changeSubject(w), from, ps),
 			fmt.Sprintf("Percent change in %s, %s to %s?", m, c.from, ps),
-			fmt.Sprintf("by what percent is %s up or down %s vs %s", changeSubject(m, isCount), pb, c.from),
+			fmt.Sprintf("by what percent is %s up or down %s vs %s", changeSubject(w), pb, c.from),
 		}
 	case KindTop:
 		return []string{
@@ -809,9 +934,12 @@ func the(m string) string {
 }
 
 // changeSubject is what changed: "the number of customers", "the average order value".
-func changeSubject(m string, isCount bool) string {
-	if isCount {
-		return "the number of " + m
+func changeSubject(w measureWords) string {
+	switch {
+	case w.count && w.thing == "":
+		return "the count"
+	case w.count:
+		return "the number of " + w.thing
 	}
-	return the(m)
+	return the(w.name)
 }
