@@ -110,7 +110,7 @@ func openSQLServer(ctx context.Context, cfg *config.Config) (*Conn, error) {
 		}
 		connector = mssql.NewConnectorConfig(mc)
 		who = "as " + user
-	case "user", "service-principal", "env", "azure-cli":
+	case "user", "service-principal", "env", "azure-cli", "token":
 		tokens := SQLServerEnv.Tokens
 		var cred *entra.Credential
 		if tokens == nil {
@@ -154,7 +154,7 @@ func openSQLServer(ctx context.Context, cfg *config.Config) (*Conn, error) {
 		}
 	default:
 		return nil, &config.Error{What: fmt.Sprintf("engine.sqlserver.auth.method %q doesn't work with SQL Server", method),
-			Fix: "use password (a SQL login), azure-cli, user, service-principal or env"}
+			Fix: "use password (a SQL login), azure-cli, user, service-principal, env or token"}
 	}
 	db := sql.OpenDB(connector)
 	db.SetMaxOpenConns(4)

@@ -71,6 +71,13 @@ func planCI(cfg *config.Config) ciPlan {
 		if azureKind(kind) {
 			add("AZURE_TENANT_ID", "AZURE_CLIENT_ID", "AZURE_CLIENT_SECRET")
 		}
+	case "token":
+		// On Microsoft Entra the token comes from the variables auth names.
+		for _, k := range []string{"token_env", "sql_token_env", "kusto_token_env"} {
+			if v, ok := cfg.Auth.Settings[k].(string); ok && v != "" {
+				add(v)
+			}
+		}
 	case "databricks-cli":
 		add("DATABRICKS_HOST", "DATABRICKS_TOKEN")
 		p.Notes = append(p.Notes, "auth.method databricks-cli reads DATABRICKS_HOST and DATABRICKS_TOKEN in CI. A service principal's DATABRICKS_CLIENT_ID and DATABRICKS_CLIENT_SECRET work too.")
@@ -91,6 +98,14 @@ func planCI(cfg *config.Config) ciPlan {
 			p.AzureOIDC = true
 		case "env":
 			add("AZURE_TENANT_ID", "AZURE_CLIENT_ID", "AZURE_CLIENT_SECRET")
+		case "token":
+			if a, ok := e["auth"].(map[string]any); ok {
+				for _, k := range []string{"token_env", "sql_token_env", "kusto_token_env"} {
+					if v, ok := a[k].(string); ok && v != "" {
+						add(v)
+					}
+				}
+			}
 		}
 	}
 	if kind == config.KindFabric && method != "user" {
