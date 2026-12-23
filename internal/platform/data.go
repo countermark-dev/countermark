@@ -101,6 +101,7 @@ func openData(ctx context.Context, cfg *config.Config, what string) (*Conn, erro
 			}
 		}
 		var defCounts *mdefs.Counts
+		defsFile := false
 		if definedKinds[kind] {
 			f, err := mdefs.Load(mdefs.PathFor(cfg.Path()))
 			if err != nil {
@@ -112,7 +113,8 @@ func openData(ctx context.Context, cfg *config.Config, what string) (*Conn, erro
 			}
 			n := mdefs.Count(sub.Agent.Settings["measures"], f)
 			defCounts = &n
-			if len(f.Definitions) > 0 {
+			defsFile = len(f.Definitions) > 0
+			if defsFile {
 				sub.Agent.Settings["measures"] = mdefs.Merge(sub.Agent.Settings["measures"], f.Definitions)
 			}
 		}
@@ -137,10 +139,12 @@ func openData(ctx context.Context, cfg *config.Config, what string) (*Conn, erro
 		} else if doc := c.Doctor; doc != nil {
 			from := Check{Name: "Right answers from", OK: true, Detail: "engine: " + name}
 			var defs []Check
-			if defCounts != nil && defCounts.Confirmed+defCounts.Suggested+defCounts.Unconfirmed > 0 {
+			if defCounts != nil && (defsFile || defCounts.Suggested+defCounts.Unconfirmed > 0) {
 				defs = append(defs, definitionsCheck(*defCounts))
 			}
-			c.Doctor = func(ctx context.Context) []Check { return append(append([]Check{from}, doc(ctx)...), defs...) }
+			// The definitions line goes next to where right answers come from,
+			// before the per-table and per-measure checks.
+			c.Doctor = func(ctx context.Context) []Check { return append(append([]Check{from}, defs...), doc(ctx)...) }
 		}
 		return c, nil
 	}

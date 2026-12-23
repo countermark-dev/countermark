@@ -6,6 +6,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/user"
@@ -52,7 +53,7 @@ func (a *App) definitionsCmd() *cobra.Command {
 	var allSuggested bool
 	cmd := &cobra.Command{
 		Use:   "definitions <list|confirm|edit|remove|check> [measure]",
-		Short: "Lists and confirms the measure definitions right answers come from",
+		Short: "Lists and confirms trusted measure definitions",
 		Long: "On a database with no semantic model (a lakehouse, a warehouse, a KQL database), a\n" +
 			"measure's definition is a guess until someone confirms it, so its answers aren't\n" +
 			"scored. definitions lists every measure with where its definition came from,\n" +
@@ -337,7 +338,7 @@ func (a *App) saveChecked(ctx context.Context, cfg *config.Config, path string, 
 	}
 	if err := a.checkDefinitions(ctx, cfg, names); err != nil {
 		if readErr == nil {
-			_ = os.WriteFile(path, before, 0o644)
+			_ = os.WriteFile(path, before, 0o644) // #nosec G703 -- definitions.yaml beside the config the user named, put back as it was
 		} else {
 			_ = os.Remove(path)
 		}
@@ -422,7 +423,8 @@ func usage(what, fix string) error {
 
 func definitionsProblem(err error) error {
 	pr := &ui.Problem{What: "Problem in " + definitions.FileName, Why: []string{sentence(err.Error())}}
-	if de, ok := err.(*definitions.Error); ok {
+	var de *definitions.Error
+	if errors.As(err, &de) {
 		pr.Why = []string{sentence(de.What)}
 		if de.Fix != "" {
 			pr.Fixes = []ui.Fix{{Label: "Fix", Text: de.Fix}}

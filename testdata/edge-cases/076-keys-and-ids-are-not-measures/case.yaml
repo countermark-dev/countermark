@@ -7,7 +7,7 @@ trap: Every whole-number column looks like something to add up, so a total of Cu
 must: Leave out columns named like keys and IDs, numbers that label a row, and whole numbers where nearly every value is different. Propose the sum of SalesAmount and Quantity and the average of UnitPrice.
 kind: discovery
 tables:
-- name: dbo.sales
+- name: shop.sales
   columns:
   - name: SalesKey
     type: int
@@ -42,12 +42,12 @@ tables:
 expect:
   main:
   - name: SalesAmount
-    table: dbo.sales
+    table: shop.sales
     date_column: OrderDate
   - name: Quantity
-    table: dbo.sales
+    table: shop.sales
   - name: average_UnitPrice
-    table: dbo.sales
+    table: shop.sales
   not_main:
   - name: SalesKey
   - name: CustomerKey

@@ -3,7 +3,7 @@
     {
       "sentence": "Number of orders: the number of rows in orders. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
       "name": "number_of_orders",
-      "table": "dbo.orders",
+      "table": "shop.orders",
       "expr": "COUNT(*)",
       "date_column": "OrderDate",
       "grade": "C",
@@ -22,7 +22,7 @@
     {
       "sentence": "Amount: the sum of Amount on orders. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
       "name": "Amount",
-      "table": "dbo.orders",
+      "table": "shop.orders",
       "expr": "SUM(\"Amount\")",
       "date_column": "OrderDate",
       "grade": "C",

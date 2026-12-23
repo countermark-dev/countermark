@@ -3,14 +3,14 @@
     {
       "sentence": "Number of orders: the number of rows in orders, by status. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
       "name": "number_of_orders",
-      "table": "dbo.orders",
+      "table": "shop.orders",
       "expr": "COUNT(*)",
       "date_column": "order_date",
       "dimensions": [
         {
           "name": "status",
           "column": "status",
-          "table": "dbo.orders"
+          "table": "shop.orders"
         }
       ],
       "grade": "C",
@@ -19,14 +19,14 @@
     {
       "sentence": "Sales: the sum of amount on orders, by status. Found in your agent's examples (1 example query).",
       "name": "sales",
-      "table": "dbo.orders",
+      "table": "shop.orders",
       "expr": "SUM(amount)",
       "date_column": "order_date",
       "dimensions": [
         {
           "name": "status",
           "column": "status",
-          "table": "dbo.orders"
+          "table": "shop.orders"
         }
       ],
       "evidence": [

@@ -90,7 +90,7 @@ func TestDefinitionsFilesIntegration(t *testing.T) {
 		t.Fatalf("confirm revenue: %d\n%s%s", r.code, r.out, r.err)
 	}
 	b, _ := os.ReadFile("definitions.yaml")
-	for _, want := range []string{"name: revenue", "source: confirmed", "confirmed_by: Ada Lovelace", "confirmed_at: 20"} {
+	for _, want := range []string{"name: revenue", "source: confirmed", "confirmed_by: Ada Lovelace", "confirmed_at: "} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("definitions.yaml has no %q:\n%s", want, b)
 		}

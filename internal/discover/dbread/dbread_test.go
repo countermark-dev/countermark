@@ -79,9 +79,39 @@ func TestReadersSayWhatIsUnread(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if len(cat.Unread) != 1 || !strings.Contains(cat.Unread[0], tc.want) {
+		// SQL Server goes on to query insights, which Fabric keeps instead
+		// of Query Store; the sign-in that can't read one can't read either.
+		want := 1
+		if name == "sqlserver" {
+			r.fail["queryinsights"] = true
+			if cat, err = tc.read(ctx, r.run); err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			want = 2
+		}
+		if len(cat.Unread) != want || !strings.Contains(cat.Unread[0], tc.want) {
 			t.Errorf("%s: unread %v", name, cat.Unread)
 		}
+	}
+}
+
+// TestQueryInsightsStandInForQueryStore checks that on a Fabric endpoint,
+// where Query Store can't be read, query insights is history instead.
+func TestQueryInsightsStandInForQueryStore(t *testing.T) {
+	r := &recorder{fail: map[string]bool{"query_store": true}}
+	cat, err := SQLServer(Of(sqlm.TSQL))(context.Background(), r.run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cat.Unread) != 0 {
+		t.Errorf("unread %v: query insights answered, so Query Store isn't missed", cat.Unread)
+	}
+	asked := false
+	for _, q := range r.sent {
+		asked = asked || strings.Contains(q, "queryinsights.frequently_run_queries")
+	}
+	if !asked {
+		t.Error("query insights wasn't read")
 	}
 }
 

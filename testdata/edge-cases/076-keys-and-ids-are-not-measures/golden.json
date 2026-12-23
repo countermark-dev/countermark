@@ -3,7 +3,7 @@
     {
       "sentence": "Average UnitPrice: the average of UnitPrice on sales. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
       "name": "average_UnitPrice",
-      "table": "dbo.sales",
+      "table": "shop.sales",
       "expr": "AVG(\"UnitPrice\")",
       "date_column": "OrderDate",
       "grade": "C",
@@ -15,7 +15,7 @@
     {
       "sentence": "Number of sales: the number of rows in sales. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
       "name": "number_of_sales",
-      "table": "dbo.sales",
+      "table": "shop.sales",
       "expr": "COUNT(*)",
       "date_column": "OrderDate",
       "grade": "C",
@@ -27,7 +27,7 @@
     {
       "sentence": "Quantity: the sum of Quantity on sales. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
       "name": "Quantity",
-      "table": "dbo.sales",
+      "table": "shop.sales",
       "expr": "SUM(\"Quantity\")",
       "date_column": "OrderDate",
       "grade": "C",
@@ -36,7 +36,7 @@
     {
       "sentence": "SalesAmount: the sum of SalesAmount on sales. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
       "name": "SalesAmount",
-      "table": "dbo.sales",
+      "table": "shop.sales",
       "expr": "SUM(\"SalesAmount\")",
       "date_column": "OrderDate",
       "grade": "C",

@@ -3,14 +3,14 @@
     {
       "sentence": "Number of sales: the number of rows in sales, by status. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
       "name": "number_of_sales",
-      "table": "dbo.sales",
+      "table": "shop.sales",
       "expr": "COUNT(*)",
       "date_column": "order_date",
       "dimensions": [
         {
           "name": "status",
           "column": "status",
-          "table": "dbo.sales"
+          "table": "shop.sales"
         }
       ],
       "grade": "C",
@@ -19,14 +19,14 @@
     {
       "sentence": "Gross amount: the sum of gross_amount on sales, by status. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
       "name": "gross_amount",
-      "table": "dbo.sales",
+      "table": "shop.sales",
       "expr": "SUM(gross_amount)",
       "date_column": "order_date",
       "dimensions": [
         {
           "name": "status",
           "column": "status",
-          "table": "dbo.sales"
+          "table": "shop.sales"
         }
       ],
       "grade": "C",
@@ -35,7 +35,7 @@
     {
       "sentence": "Total sales: the sum of net_amount on sales, leaving out sales where status is cancelled, by status. Found in your agent's examples (1 example query).",
       "name": "total_sales",
-      "table": "dbo.sales",
+      "table": "shop.sales",
       "expr": "SUM(net_amount)",
       "filter": "status \u003c\u003e 'cancelled'",
       "date_column": "order_date",
@@ -43,7 +43,7 @@
         {
           "name": "status",
           "column": "status",
-          "table": "dbo.sales"
+          "table": "shop.sales"
         }
       ],
       "evidence": [

@@ -7,7 +7,7 @@ trap: Picking a date column by its name's order, or by which has more values, ca
 must: Date the measures by OrderDate, offer ModifiedDate as another reading, and say which date each measure counts by.
 kind: discovery
 tables:
-- name: dbo.orders
+- name: shop.orders
   columns:
   - name: OrderID
     type: int
@@ -27,11 +27,11 @@ tables:
 expect:
   main:
   - name: Amount
-    table: dbo.orders
+    table: shop.orders
     date_column: OrderDate
   not_main:
   - name: Amount
     date_column: ModifiedDate
   alternatives:
-  - table: dbo.orders
+  - table: shop.orders
     date_column: ModifiedDate

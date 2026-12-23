@@ -7,7 +7,7 @@ trap: From the columns alone, sales could be either sum, with or without cancell
 must: Take the example's expression and filter as the definition of total_sales, at High confidence (grade A), and say it came from the agent's examples.
 kind: discovery
 tables:
-- name: dbo.sales
+- name: shop.sales
   columns:
   - name: sale_id
     type: int
@@ -31,10 +31,10 @@ tables:
       net_amount: cycle 100|70|40
 examples:
 - name: What were total sales?
-  sql: SELECT SUM(net_amount) AS total_sales FROM dbo.sales WHERE status <> 'cancelled'
+  sql: SELECT SUM(net_amount) AS total_sales FROM shop.sales WHERE status <> 'cancelled'
 expect:
   main:
   - name: total_sales
-    table: dbo.sales
+    table: shop.sales
     date_column: order_date
     grade: A

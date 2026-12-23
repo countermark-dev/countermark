@@ -7,7 +7,7 @@ trap: Picking either example would grade the agent against one reading of sales 
 must: Show both definitions, leave the measure unscored (grade C), and say why, so someone picks the one the team means.
 kind: discovery
 tables:
-- name: dbo.orders
+- name: shop.orders
   columns:
   - name: order_id
     type: int
@@ -28,13 +28,13 @@ tables:
       amount: cycle 30|20|10
 examples:
 - name: What were sales last month?
-  sql: SELECT SUM(amount) AS sales FROM dbo.orders
+  sql: SELECT SUM(amount) AS sales FROM shop.orders
 - name: What were shipped sales this year?
-  sql: SELECT SUM(amount) AS sales FROM dbo.orders WHERE status = 'shipped'
+  sql: SELECT SUM(amount) AS sales FROM shop.orders WHERE status = 'shipped'
 expect:
   main:
   - name: sales
-    table: dbo.orders
+    table: shop.orders
     grade: C
   notes:
   - isn't scored until you pick the one your team means
