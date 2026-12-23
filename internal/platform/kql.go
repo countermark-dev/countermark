@@ -586,8 +586,6 @@ func kqlCalendarCheck(ctx context.Context, s *kqlSource, g *sqlm.Group) Check {
 	return Check{Name: name, OK: true, Detail: retailcal.Describe(*g.Calendar, rc)}
 }
 
-// kqlShowChecks says which of discovery's .show commands the sign-in may
-// send. Only the schema is needed; the rest add evidence.
 // EventhouseHistoryNote is what doctor and discovery say when .show queries
 // comes back empty on a Fabric Eventhouse or KQL database. In our live test
 // on December 21, 2026 it returned none of the 60 queries the same sign-in
@@ -624,6 +622,8 @@ func eventhouseHistory(read dbread.Reader) dbread.Reader {
 	}
 }
 
+// kqlShowChecks says which of discovery's .show commands the sign-in may
+// send. Only the schema is needed; the rest add evidence.
 func kqlShowChecks(ctx context.Context, c *kusto.Client) []Check {
 	cmd, _ := readonly.KQLSchemaCommand(c.Database)
 	var out []Check
