@@ -85,12 +85,18 @@ type DashFilter struct {
 // the dashboard's own names: "What was the total amount in West in 2025?",
 // "How many orders were there in West?".
 func DashboardNumber(measure string, count bool, filters []DashFilter) string {
-	m := Spoken(model.Measure{Name: measure})
-	fs := dashFilters(filters)
+	unit := model.Unit("")
 	if count {
-		if thing := countedThing(m); thing != m || isPluralMeasure(m) {
-			return fmt.Sprintf("How many %s were there%s?", thing, fs)
-		}
+		unit = model.UnitCount
+	}
+	w := wordsFor(model.Measure{Name: measure, Unit: unit})
+	m := w.name
+	fs := dashFilters(filters)
+	if w.count && w.thing != "" && (w.thing != lowerWords(Spoken(model.Measure{Name: measure})) || isPluralMeasure(w.thing)) {
+		return fmt.Sprintf("How many %s were there%s?", w.thing, fs)
+	}
+	if w.count && w.thing == "" {
+		return fmt.Sprintf("What was the count%s?", fs)
 	}
 	verb := "was"
 	if isPluralMeasure(m) {
