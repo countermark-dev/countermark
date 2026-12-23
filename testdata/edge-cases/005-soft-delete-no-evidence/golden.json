@@ -24,6 +24,7 @@
         }
       ],
       "grade": "C",
+      "explain": "Number of orders = count of rows in orders, dated by order_date",
       "notes": [
         "orders has deleted_at and no view or query says whether deleted rows count, so both answers are worked out."
       ],
@@ -64,6 +65,7 @@
         }
       ],
       "grade": "C",
+      "explain": "Amount = sum of amount, dated by order_date",
       "notes": [
         "orders has deleted_at and no view or query says whether deleted rows count, so both answers are worked out."
       ],

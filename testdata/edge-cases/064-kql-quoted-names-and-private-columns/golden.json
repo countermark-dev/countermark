@@ -1,6 +1,25 @@
 {
   "proposals": [
     {
+      "sentence": "Average Unit Price: the average of Unit Price on Order Lines, by Store Name. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "average_Unit Price",
+      "table": "Order Lines",
+      "expr": "avg(['Unit Price'])",
+      "date_column": "Ship Date",
+      "dimensions": [
+        {
+          "name": "Store Name",
+          "column": "Store Name",
+          "table": "Order Lines"
+        }
+      ],
+      "grade": "C",
+      "explain": "Average Unit Price = average of Unit Price, dated by Ship Date",
+      "notes": [
+        "An average, not a total. Check this is what your team means by it."
+      ]
+    },
+    {
       "sentence": "Number of Order Lines: the number of rows in Order Lines, by Store Name. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
       "name": "number_of_Order Lines",
       "table": "Order Lines",
@@ -13,7 +32,8 @@
           "table": "Order Lines"
         }
       ],
-      "grade": "C"
+      "grade": "C",
+      "explain": "Number of Order Lines = count of rows in Order Lines, dated by Ship Date"
     },
     {
       "sentence": "Store sales: the sum of Unit Price on Order Lines, only Order Lines where Ship Date has a value, by Store Name. Found in 30 of your team's queries.",
@@ -36,6 +56,7 @@
         }
       ],
       "grade": "B",
+      "explain": "Store sales = sum of Unit Price, only Order Lines where Ship Date has a value, dated by Ship Date",
       "alternatives": [
         {
           "label": "with no filter",

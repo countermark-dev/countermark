@@ -1,0 +1,61 @@
+{
+  "proposals": [
+    {
+      "sentence": "Number of orders: the number of rows in orders, by status. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "number_of_orders",
+      "table": "dbo.orders",
+      "expr": "COUNT(*)",
+      "date_column": "order_date",
+      "dimensions": [
+        {
+          "name": "status",
+          "column": "status",
+          "table": "dbo.orders"
+        }
+      ],
+      "grade": "C",
+      "explain": "Number of orders = count of rows in orders, dated by order_date"
+    },
+    {
+      "sentence": "Sales: the sum of amount on orders, by status. Found in your agent's examples (1 example query).",
+      "name": "sales",
+      "table": "dbo.orders",
+      "expr": "SUM(amount)",
+      "date_column": "order_date",
+      "dimensions": [
+        {
+          "name": "status",
+          "column": "status",
+          "table": "dbo.orders"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "example",
+          "name": "What were sales last month?"
+        }
+      ],
+      "grade": "C",
+      "explain": "Sales = sum of amount, dated by order_date",
+      "conflict": true,
+      "notes": [
+        "Your agent's examples work this out 2 different ways, so it isn't scored until you pick the one your team means."
+      ],
+      "alternatives": [
+        {
+          "label": "only orders where status is shipped",
+          "expr": "SUM(amount)",
+          "filter": "status = 'shipped'",
+          "evidence": [
+            {
+              "kind": "example",
+              "name": "What were shipped sales this year?"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "parsed": 2,
+  "skipped": 0
+}

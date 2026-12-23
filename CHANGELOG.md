@@ -6,6 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- `definitions.yaml`, next to `countermark.yaml`, holds the measure definitions your team trusts for SQL and KQL sources: the expression, table, date column, default filters, and who confirmed it and when. Questions on a confirmed measure are graded High. `countermark definitions list`, `confirm`, `edit`, `remove` and `check` manage the file. `confirm` and `edit` run the definition once, read-only, and keep it only if it returns one number. `doctor` counts confirmed, suggested and unconfirmed definitions.
+- `countermark discover --examples fewshots.json` reads an agent's example queries, like a Fabric data agent's. An example that works out a proposed measure becomes its definition, graded High and labelled "From your agent's examples". When two examples, or an example and a view, work it out differently, discovery shows both and doesn't score it until you pick one.
+- On a Fabric lakehouse SQL endpoint or warehouse, discovery reads `queryinsights.frequently_run_queries`, the queries people ran in the last 30 days, as evidence for its proposals. That needs Contributor on the workspace; without it, discovery says so and goes on.
+- A question with two plausible definitions that give different numbers gets the verdict "two readings", with both values and both queries, instead of pass or fail.
+
+### Changed
+
+- A question that one query answers, on one table (or a table and its date table), with one sum, count, distinct count, average, minimum or maximum over a proposed measure, and only the filters it names, is now graded Medium and counts toward the score. Before, every question on a measure discovery proposed from the schema alone was Low. Other questions stay Low, and the report says why.
+- Discovery leaves out keys and IDs as measures: names ending in Key, Id, ID, _id or _key, primary, foreign and surrogate keys, codes, numbers and phone numbers, and whole-number columns where nearly every value is different. Unit prices are averaged, not summed. It picks the date each table is dated by, preferring the event's date over a modified or load date, and says which. Each proposal now reads in plain words, like "Sales = sum of SalesAmount, dated by OrderDate".
+
 ## [0.5.2] - 2026-12-22
 
 ### Fixed

@@ -1,0 +1,54 @@
+{
+  "proposals": [
+    {
+      "sentence": "Average UnitPrice: the average of UnitPrice on sales. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "average_UnitPrice",
+      "table": "dbo.sales",
+      "expr": "AVG(\"UnitPrice\")",
+      "date_column": "OrderDate",
+      "grade": "C",
+      "explain": "Average UnitPrice = average of UnitPrice, dated by OrderDate",
+      "notes": [
+        "An average, not a total. Check this is what your team means by it."
+      ]
+    },
+    {
+      "sentence": "Number of sales: the number of rows in sales. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "number_of_sales",
+      "table": "dbo.sales",
+      "expr": "COUNT(*)",
+      "date_column": "OrderDate",
+      "grade": "C",
+      "explain": "Number of sales = count of rows in sales, dated by OrderDate",
+      "notes": [
+        "sales has no primary key, so repeated rows would be counted more than once."
+      ]
+    },
+    {
+      "sentence": "Quantity: the sum of Quantity on sales. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "Quantity",
+      "table": "dbo.sales",
+      "expr": "SUM(\"Quantity\")",
+      "date_column": "OrderDate",
+      "grade": "C",
+      "explain": "Quantity = sum of Quantity, dated by OrderDate"
+    },
+    {
+      "sentence": "SalesAmount: the sum of SalesAmount on sales. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "SalesAmount",
+      "table": "dbo.sales",
+      "expr": "SUM(\"SalesAmount\")",
+      "date_column": "OrderDate",
+      "grade": "C",
+      "explain": "SalesAmount = sum of SalesAmount, dated by OrderDate"
+    }
+  ],
+  "declined": [
+    {
+      "what": "sales.TicketRef",
+      "why": "Nearly every value is different, so it's an ID, not a number to add up."
+    }
+  ],
+  "parsed": 0,
+  "skipped": 0
+}

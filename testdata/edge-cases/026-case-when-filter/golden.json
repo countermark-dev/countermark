@@ -23,7 +23,8 @@
           "table": "shop.orders"
         }
       ],
-      "grade": "C"
+      "grade": "C",
+      "explain": "Number of orders = count of rows in orders, dated by order_date"
     },
     {
       "sentence": "Paid revenue: the sum of amount on orders, only orders where status is paid, by region, channel or status. Found in the view shop.v_paid.",
@@ -56,6 +57,7 @@
         }
       ],
       "grade": "B",
+      "explain": "Paid revenue = sum of amount, only orders where status is paid, dated by order_date",
       "alternatives": [
         {
           "label": "with no filter",

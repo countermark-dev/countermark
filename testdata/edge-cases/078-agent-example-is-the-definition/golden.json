@@ -1,0 +1,67 @@
+{
+  "proposals": [
+    {
+      "sentence": "Number of sales: the number of rows in sales, by status. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "number_of_sales",
+      "table": "dbo.sales",
+      "expr": "COUNT(*)",
+      "date_column": "order_date",
+      "dimensions": [
+        {
+          "name": "status",
+          "column": "status",
+          "table": "dbo.sales"
+        }
+      ],
+      "grade": "C",
+      "explain": "Number of sales = count of rows in sales, dated by order_date"
+    },
+    {
+      "sentence": "Gross amount: the sum of gross_amount on sales, by status. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
+      "name": "gross_amount",
+      "table": "dbo.sales",
+      "expr": "SUM(gross_amount)",
+      "date_column": "order_date",
+      "dimensions": [
+        {
+          "name": "status",
+          "column": "status",
+          "table": "dbo.sales"
+        }
+      ],
+      "grade": "C",
+      "explain": "Gross amount = sum of gross_amount, dated by order_date"
+    },
+    {
+      "sentence": "Total sales: the sum of net_amount on sales, leaving out sales where status is cancelled, by status. Found in your agent's examples (1 example query).",
+      "name": "total_sales",
+      "table": "dbo.sales",
+      "expr": "SUM(net_amount)",
+      "filter": "status \u003c\u003e 'cancelled'",
+      "date_column": "order_date",
+      "dimensions": [
+        {
+          "name": "status",
+          "column": "status",
+          "table": "dbo.sales"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "example",
+          "name": "What were total sales?"
+        }
+      ],
+      "grade": "A",
+      "explain": "Total sales = sum of net_amount, leaving out sales where status is cancelled, dated by order_date",
+      "alternatives": [
+        {
+          "label": "with no filter",
+          "expr": "SUM(net_amount)"
+        }
+      ]
+    }
+  ],
+  "parsed": 1,
+  "skipped": 0
+}

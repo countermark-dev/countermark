@@ -30,6 +30,7 @@
         }
       ],
       "grade": "C",
+      "explain": "Number of orders = count of rows in orders, dated by order_date",
       "notes": [
         "Fiscal quarters and periods come from the 4-4-5 calendar in dim_date, FY2024 to FY2026, joined on order_date."
       ]
@@ -64,6 +65,7 @@
         }
       ],
       "grade": "C",
+      "explain": "Amount = sum of amount, dated by order_date",
       "notes": [
         "Fiscal quarters and periods come from the 4-4-5 calendar in dim_date, FY2024 to FY2026, joined on order_date."
       ]

@@ -24,7 +24,8 @@
           ]
         }
       ],
-      "grade": "C"
+      "grade": "C",
+      "explain": "Number of returns = count of rows in returns, dated by return_date"
     },
     {
       "sentence": "Refund: the sum of refund on returns, by product category. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
@@ -50,7 +51,8 @@
           ]
         }
       ],
-      "grade": "C"
+      "grade": "C",
+      "explain": "Refund = sum of refund, dated by return_date"
     },
     {
       "sentence": "Number of sales: the number of rows in sales, by product category. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
@@ -76,7 +78,8 @@
           ]
         }
       ],
-      "grade": "C"
+      "grade": "C",
+      "explain": "Number of sales = count of rows in sales, dated by sale_date"
     },
     {
       "sentence": "Amount: the sum of amount on sales, by product category. From the table's columns only: no view or query uses it yet, so it's shown but not scored.",
@@ -102,7 +105,8 @@
           ]
         }
       ],
-      "grade": "C"
+      "grade": "C",
+      "explain": "Amount = sum of amount, dated by sale_date"
     }
   ],
   "parsed": 0,

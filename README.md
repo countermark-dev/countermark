@@ -123,6 +123,8 @@ Every test has a grade so you know how far to trust it: **A** from a semantic la
 | `countermark demo` | Full run on built-in sample data |
 | `countermark init` | Connects your agent and finds sources of truth |
 | `countermark doctor` | Checks every connection and permission, with fixes |
+| `countermark discover` | Proposes measures from a database's tables, with the reason for each |
+| `countermark definitions` | Lists, confirms, edits and removes the measure definitions your team trusts |
 | `countermark gen` | Writes tests and gets the right answers |
 | `countermark run` | Asks the agent, scores it, writes the report |
 | `countermark report` | Rebuilds or exports the last report |
@@ -163,6 +165,8 @@ score:
 ```
 
 Secrets never go in this file. Use environment variables, like `${AGENT_TOKEN}`. Full reference: [countermark.yaml](https://countermark.sh/docs/config).
+
+For SQL and KQL sources, `definitions.yaml` next to `countermark.yaml` holds the measures your team has confirmed, with who confirmed each and when. Questions on a confirmed measure are graded High. Run `countermark definitions confirm sales --by "Ada Lovelace"` to add one; Countermark runs it once, read-only, and keeps it only if it returns a number. See [Measure definitions](https://countermark.sh/docs/definitions).
 
 ## Usage data
 

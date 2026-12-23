@@ -24,6 +24,7 @@
         }
       ],
       "grade": "C",
+      "explain": "Number of orders = count of rows in orders, dated by order_date",
       "notes": [
         "orders has rows with the same id, which COUNT(*) counts more than once."
       ],
@@ -57,7 +58,8 @@
           "table": "shop.orders"
         }
       ],
-      "grade": "C"
+      "grade": "C",
+      "explain": "Amount = sum of amount, dated by order_date"
     }
   ],
   "parsed": 0,

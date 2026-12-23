@@ -24,6 +24,7 @@
         }
       ],
       "grade": "C",
+      "explain": "Number of Sales = count of rows in Sales, dated by OrderDate",
       "alternatives": [
         {
           "label": "by ShippedOn",
@@ -67,6 +68,7 @@
         }
       ],
       "grade": "B",
+      "explain": "Net sales = sum of Amount, leaving out Sales where Status is Cancelled or Returned, dated by OrderDate",
       "alternatives": [
         {
           "label": "with no filter",
