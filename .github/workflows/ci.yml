@@ -83,7 +83,11 @@ jobs:
 
       - name: Test
         shell: bash
-        run: go test -race -count=1 -coverprofile=coverage.out ./...
+        # The race detector on the Intel macOS runner takes internal/cli past
+        # Go's default 10-minute limit per package, so that runner gets 30.
+        env:
+          TEST_TIMEOUT: ${{ runner.os == 'macOS' && '30m' || '10m' }}
+        run: go test -race -count=1 -timeout "$TEST_TIMEOUT" -coverprofile=coverage.out ./...
 
       - name: Coverage of the core packages
         if: runner.os == 'Linux'
