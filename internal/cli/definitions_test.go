@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"gopkg.in/yaml.v3"
+	"github.com/countermark-dev/countermark/internal/gen"
 )
 
 const definitionsConfig = `version: 1
@@ -137,25 +137,14 @@ func revenueGrades(t *testing.T) map[string]int {
 	if r := cm(t, "gen"); r.code != 0 {
 		t.Fatalf("gen: %d\n%s%s", r.code, r.out, r.err)
 	}
-	b, err := os.ReadFile("tests/countermark.tests.yaml")
+	tests, err := gen.ReadTests(gen.DefaultTestsPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var f struct {
-		Tests []struct {
-			Grade string `yaml:"grade"`
-			Query *struct {
-				Measure string `yaml:"measure"`
-			} `yaml:"query"`
-		} `yaml:"tests"`
-	}
-	if err := yaml.Unmarshal(b, &f); err != nil {
-		t.Fatal(err)
-	}
 	n := map[string]int{}
-	for _, x := range f.Tests {
+	for _, x := range tests {
 		if x.Query != nil && x.Query.Measure == "revenue" {
-			n[x.Grade]++
+			n[string(x.Grade)]++
 		}
 	}
 	return n
