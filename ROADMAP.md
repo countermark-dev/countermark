@@ -4,7 +4,7 @@ What Countermark does now, what's being built next and what comes later. The sam
 
 No dates: each part ships when it's tested.
 
-## Now: in version 0.5.x
+## Now: in version 0.6.x
 
 Each platform's release stage is defined on [Release stages](https://countermark.sh/docs/release-stages).
 
