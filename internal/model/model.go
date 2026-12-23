@@ -377,6 +377,12 @@ type Test struct {
 	// Alternates are the answers common mistakes give. A wrong answer that
 	// matches one is labelled with that mistake.
 	Alternates []Alternate `json:"alternates,omitempty" yaml:"alternates,omitempty"`
+	// Readings is set on a question whose measure was found from the
+	// table's columns alone and has other plausible definitions. When one
+	// of them gives a different number (an alternate with cause
+	// "definition" that gen kept), the result is two readings, not a pass
+	// or a fail, whatever the agent said.
+	Readings bool `json:"two_readings,omitempty" yaml:"two_readings,omitempty"`
 	// Relative is set on questions like "last month", whose right answer
 	// depends on today's date.
 	Relative *Relative `json:"relative,omitempty" yaml:"relative,omitempty"`

@@ -50,6 +50,35 @@ func Sentence(p Proposal) string {
 	return Title(p.Name) + ": " + what + ". " + EvidenceText(p.Evidence) + "."
 }
 
+// Explain says how a proposal is worked out, in a few words, naming the
+// date column its periods count by:
+//
+//	Sales = sum of SalesAmount, dated by OrderDate
+func Explain(p Proposal) string {
+	short := p.Table
+	if i := strings.LastIndex(short, "."); i >= 0 {
+		short = short[i+1:]
+	}
+	var what string
+	switch {
+	case p.agg == "COUNT" && p.argPlain == "rows":
+		what = "count of rows in " + short
+	case p.agg == "COUNT" && p.distinct:
+		what = "count of different " + p.argPlain
+	case p.agg == "COUNT":
+		what = "count of " + p.argPlain
+	case p.agg == "AVG":
+		what = "average of " + p.argPlain
+	default:
+		what = "sum of " + p.argPlain
+	}
+	s := Title(p.Name) + " = " + what
+	if f := filterPlain(p.filterSQL, &Table{Name: p.Table}); f != "" {
+		s += ", " + f
+	}
+	return s + ", dated by " + p.DateColumn
+}
+
 // dimsPlain lists dimensions as people say them: "status, region or
 // customer segment".
 func dimsPlain(ds []Dim) string {

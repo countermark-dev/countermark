@@ -60,13 +60,16 @@ type Proposal struct {
 	FiscalStart int    `json:"fiscal_start_month,omitempty"`
 	// Calendar is a retail calendar table the measure's fiscal questions
 	// join to, on its date column.
-	Calendar     *retailcal.Spec `json:"calendar,omitempty"`
-	Dims         []Dim           `json:"dimensions,omitempty"`
-	Joins        []Join          `json:"joins,omitempty"`
-	Evidence     []Evidence      `json:"evidence,omitempty"`
-	Grade        string          `json:"grade"` // "B" with evidence, "C" from the schema only
-	Notes        []string        `json:"notes,omitempty"`
-	Alternatives []Alt           `json:"alternatives,omitempty"`
+	Calendar *retailcal.Spec `json:"calendar,omitempty"`
+	Dims     []Dim           `json:"dimensions,omitempty"`
+	Joins    []Join          `json:"joins,omitempty"`
+	Evidence []Evidence      `json:"evidence,omitempty"`
+	Grade    string          `json:"grade"` // "B" with evidence, "C" from the schema only
+	// Explain says how it's worked out in a few words: "Sales = sum of
+	// SalesAmount, dated by OrderDate".
+	Explain      string   `json:"explain,omitempty"`
+	Notes        []string `json:"notes,omitempty"`
+	Alternatives []Alt    `json:"alternatives,omitempty"`
 
 	agg       string // SUM, COUNT, AVG
 	argPlain  string // what is summed, for the sentence
@@ -127,7 +130,21 @@ func (o *Options) fill() {
 }
 
 var (
-	keyName      = regexp.MustCompile(`(?i)(^id$|_id$|[a-z]Id$|_key$|_sk$|_pk$|_fk$)`)
+	keyName = regexp.MustCompile(`(?i)(^id$|_id$|[a-z]Id$|_key$|_sk$|_pk$|_fk$)`)
+	// camelKey is a key or ID written in Pascal or camel case, like
+	// CustomerKey, ProductID or OrderId, or a column named just Key.
+	camelKey = regexp.MustCompile(`[a-z0-9](Key|Id|ID|SK|PK|FK)$|^(?i:key)$`)
+	// notAdditive is a number that labels a row instead of measuring it,
+	// matched on the snake case name: adding it up means nothing.
+	notAdditive = regexp.MustCompile(`(?i)(^|_)(code|zip|zipcode|postal|postcode|phone|seq|sequence|line|line_no|line_number|ordinal|rank|sort|sort_order|position|version|revision|number|no|num|nbr|lat|latitude|lon|lng|longitude)$`)
+	// unitPrice is a price for one item, matched on the snake case name:
+	// a total of prices means nothing, an average does.
+	unitPrice = regexp.MustCompile(`(?i)^(price|unit_price|list_price|sale_price|standard_price|unit_cost)$`)
+	// additive names an amount, a quantity, a price or a duration.
+	additive = regexp.MustCompile(`(?i)(amount|amt|sales|revenue|price|cost|total|value|qty|quantity|units|count|discount|tax|freight|shipping|profit|margin|fee|balance|paid|income|expense|spend|budget|duration|hours|minutes|seconds|days|weight|volume|bytes|points|score)`)
+	// lateDate is a date that records when a row was changed or loaded,
+	// not when the thing it records happened: ModifiedDate, updated_at.
+	lateDate     = regexp.MustCompile(`(?i)(^|_)(modified|updated|changed|loaded|load|etl|inserted|ingested|ingestion|last|synced|valid_to|expiry|expires)($|_)`)
 	rateName     = regexp.MustCompile(`(?i)(^|_)(rate|pct|percent|percentage|ratio)($|_)`)
 	calendarName = regexp.MustCompile(`(?i)^(year|month|day|quarter|week|yyyymm|yyyymmdd|fiscal_.*|.*_year|.*_month|.*_quarter)$`)
 	currencyName = regexp.MustCompile(`(?i)^(currency|currency_code|ccy|curr|.*_currency|currency_iso)$`)
@@ -583,7 +600,7 @@ func (d *discoverer) isUnique(t *Table, cols []string, filter string) (bool, err
 }
 
 func isKey(t *Table, col string) bool {
-	if keyName.MatchString(col) {
+	if keyName.MatchString(col) || camelKey.MatchString(col) {
 		return true
 	}
 	for _, k := range t.PK {
@@ -632,9 +649,14 @@ func (d *discoverer) facts() error {
 			switch {
 			case c.Kind == KindDate:
 				dateCols = append(dateCols, c)
-			case c.Kind == KindNumber && !isKey(t, c.Name) && !calendarName.MatchString(c.Name) && !boolName.MatchString(c.Name):
+			case c.Kind == KindNumber && !isKey(t, c.Name) && !calendarName.MatchString(c.Name) && !boolName.MatchString(c.Name) &&
+				!notAdditive.MatchString(snake(c.Name)):
 				nums = append(nums, c)
 			}
+		}
+		nums, err := d.dropIDs(t, nums)
+		if err != nil {
+			return err
 		}
 		hasEvidence := used[strings.ToLower(t.Name)]
 		if len(dateCols) == 0 {
@@ -659,6 +681,38 @@ func (d *discoverer) facts() error {
 		}
 	}
 	return nil
+}
+
+// isInteger reports whether a column holds whole numbers, by the type the
+// database gives it.
+func isInteger(c Column) bool {
+	t := strings.ToLower(c.Type)
+	return strings.Contains(t, "int") || t == "long" || strings.Contains(t, "serial")
+}
+
+// dropIDs leaves out whole-number columns where nearly every value is
+// different, on a table big enough to tell: those are IDs, not numbers to
+// add up. A name that says amount, quantity or the like keeps a column.
+func (d *discoverer) dropIDs(t *Table, nums []Column) ([]Column, error) {
+	if t.Rows < 50 {
+		return nums, nil
+	}
+	var out []Column
+	for _, c := range nums {
+		if isInteger(c) && !additive.MatchString(c.Name) {
+			n, err := d.p.Distinct(d.ctx, t, c.Name, int(t.Rows))
+			if err != nil {
+				return nil, err
+			}
+			if float64(n) >= 0.95*float64(t.Rows) {
+				d.res.Declined = append(d.res.Declined, Decline{What: t.Short() + "." + c.Name,
+					Why: "Nearly every value is different, so it's an ID, not a number to add up."})
+				continue
+			}
+		}
+		out = append(out, c)
+	}
+	return out, nil
 }
 
 // candidate is one definition of a measure on a fact table.
@@ -752,7 +806,7 @@ func (d *discoverer) fact(t *Table, dateCols, nums []Column) error {
 	}
 	add("COUNT", "")
 	for _, c := range nums {
-		if rateName.MatchString(c.Name) {
+		if rateName.MatchString(c.Name) || unitPrice.MatchString(snake(c.Name)) {
 			add("AVG", c.Name)
 		} else {
 			add("SUM", c.Name)
@@ -835,9 +889,12 @@ func (d *discoverer) mainDate(t *Table, cols []Column, share map[string]float64)
 	rank := func(c Column) (int, int, float64) {
 		pref := len(datePrefer)
 		for i, n := range datePrefer {
-			if strings.EqualFold(c.Name, n) {
+			if strings.EqualFold(c.Name, n) || strings.EqualFold(snake(c.Name), n) {
 				pref = i
 			}
+		}
+		if lateDate.MatchString(snake(c.Name)) {
+			pref = len(datePrefer) + 1
 		}
 		return used[strings.ToLower(c.Name)], -pref, share[strings.ToLower(c.Name)]
 	}
@@ -1454,6 +1511,7 @@ func (d *discoverer) name() {
 				ps[i].Alternatives[j].plain = ps[i].Alternatives[j].Label
 			}
 		}
+		ps[i].Explain = Explain(ps[i])
 	}
 }
 

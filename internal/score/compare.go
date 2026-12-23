@@ -132,6 +132,14 @@ func Judge(t model.Test, r *model.Reply, tol Tolerance) model.Result {
 	}
 	res.Got = model.NumAnswer(got)
 	res.GotText = raw
+	if alt, ok := otherReading(t); ok {
+		// Two plausible definitions give different numbers, and nothing
+		// says which one your team means: neither a pass nor a fail.
+		res.Verdict = model.Ambiguous
+		res.Cause, res.CauseAgent, res.CauseRight = CauseDefinition, alt.Agent, alt.Right
+		res.CauseText = fmt.Sprintf("two readings: %s gives %s, %s gives %s", alt.Right, model.FormatPlain(exp), alt.Agent, model.FormatPlain(*alt.Value))
+		return res
+	}
 	allowed := tol.Allowed(exp, t.Unit)
 	diff := math.Abs(got - exp)
 	// OffBy stays 0 when the right answer is 0: there is no relative error,
@@ -183,6 +191,21 @@ func fiscalInReply(question, reply string) (string, bool) {
 
 // ChangeCountText is the reason given when a percent change was answered as a count.
 const ChangeCountText = "answered the change as a count, not a percent"
+
+// otherReading is another definition of a two-readings question that gives
+// a different number. gen keeps only alternates whose value differs from
+// the right answer.
+func otherReading(t model.Test) (model.Alternate, bool) {
+	if !t.Readings {
+		return model.Alternate{}, false
+	}
+	for _, a := range t.Alternates {
+		if a.Cause == CauseDefinition && a.Value != nil && a.Unit == "" {
+			return a, true
+		}
+	}
+	return model.Alternate{}, false
+}
 
 // matchAlternate finds the mistake whose answer the agent gave.
 func matchAlternate(t model.Test, got float64, tol Tolerance) (model.Alternate, bool) {

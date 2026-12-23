@@ -1,0 +1,59 @@
+# Edge case 76. Docs: https://countermark.sh/docs/edge-cases
+id: 76
+slug: keys-and-ids-are-not-measures
+title: Keys and IDs are not measures
+description: A sales table from a Fabric lakehouse has SalesKey, CustomerKey, ProductID, OrderNumber and TicketRef next to SalesAmount, UnitPrice and Quantity. None of its keys are declared.
+trap: Every whole-number column looks like something to add up, so a total of CustomerKey or OrderNumber gets proposed as a measure.
+must: Leave out columns named like keys and IDs, numbers that label a row, and whole numbers where nearly every value is different. Propose the sum of SalesAmount and Quantity and the average of UnitPrice.
+kind: discovery
+tables:
+- name: dbo.sales
+  columns:
+  - name: SalesKey
+    type: int
+  - name: CustomerKey
+    type: int
+  - name: ProductID
+    type: int
+  - name: OrderNumber
+    type: int
+  - name: TicketRef
+    type: int
+  - name: OrderDate
+    type: date
+  - name: SalesAmount
+    type: decimal
+  - name: UnitPrice
+    type: decimal
+  - name: Quantity
+    type: int
+  generate:
+    count: 120
+    values:
+      SalesKey: seq
+      CustomerKey: cycle 1|2|3|4|5
+      ProductID: cycle 10|11|12
+      OrderNumber: seq 5000
+      TicketRef: seq 900000
+      OrderDate: days 2024-01-01 3
+      SalesAmount: cycle 10|20.5|30|45.25
+      UnitPrice: cycle 2.5|5|10
+      Quantity: cycle 1|2|3|4
+expect:
+  main:
+  - table: dbo.sales
+    expr: SUM(SalesAmount)
+    date_column: OrderDate
+  - table: dbo.sales
+    expr: SUM(Quantity)
+  - table: dbo.sales
+    expr: AVG(UnitPrice)
+  not_main:
+  - expr: SUM(SalesKey)
+  - expr: SUM(CustomerKey)
+  - expr: SUM(ProductID)
+  - expr: SUM(OrderNumber)
+  - expr: SUM(TicketRef)
+  - expr: SUM(UnitPrice)
+  declined:
+  - TicketRef
