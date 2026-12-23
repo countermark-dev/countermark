@@ -46,7 +46,7 @@ var TokenEnvKeys = []string{"token_env", "sql_token_env", "kusto_token_env"}
 
 // TokenEnvBySourceKey is the auth setting that maps a source's name to the
 // environment variable that holds its token.
-const TokenEnvBySourceKey = "token_env_by_source"
+const TokenEnvBySourceKey = "token_env_by_source" // #nosec G101 -- the name of a setting, not a credential
 
 // TokenEnvFix says how to write a token_env setting.
 const TokenEnvFix = "put the token in an environment variable and write the variable's name, like token_env: CM_TOKEN. Write the name itself, not ${CM_TOKEN}"

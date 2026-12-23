@@ -760,8 +760,8 @@ const tokenEnvDefault = "CM_TOKEN"
 // sqlTokenEnvDefault and kustoTokenEnvDefault are the variables init names
 // for a token for SQL (https://database.windows.net) and for Kusto.
 const (
-	sqlTokenEnvDefault   = "CM_SQL_TOKEN"
-	kustoTokenEnvDefault = "CM_KUSTO_TOKEN"
+	sqlTokenEnvDefault   = "CM_SQL_TOKEN"   // #nosec G101 -- the name of a variable, not a token
+	kustoTokenEnvDefault = "CM_KUSTO_TOKEN" // #nosec G101 -- the name of a variable, not a token
 )
 
 // kqlData reads --data for --engine kql: a query URI with the database as
