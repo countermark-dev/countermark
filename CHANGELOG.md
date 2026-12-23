@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-23
+
+### Breaking
+
+- With `auth.method: token`, a config from 0.6.0 that sets only `token_env` no longer works against a Fabric lakehouse SQL endpoint or warehouse, SQL Server or Azure SQL, or Kusto (Azure Data Explorer, Fabric Eventhouses and KQL databases, and Log Analytics). Add `sql_token_env` for SQL or `kusto_token_env` for Kusto, naming the variable that holds a token for that service. `token_env_by_source` also works, for one source at a time.
+
 ### Added
 
 - A Microsoft Fabric data agent's KQL database sources are now read. Before, a source of type `kusto` in the agent's definition was left out without a word, so an agent over a semantic model and a KQL database got questions only about the model's measures. Countermark finds the database's query URI with Fabric's Items - Get KQL Database API and reads it with the same KQL engine as `engine: kql`, in table mode (grade C): every query passes the KQL read-only guard and is sent with Kusto's read-only request properties. Its questions start with a `// on: <database>` line, so each query goes to the right source. `doctor` lists each KQL database with its own sign-in line and its tables.
