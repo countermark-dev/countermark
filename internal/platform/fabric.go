@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -16,10 +17,13 @@ import (
 	"time"
 
 	"github.com/countermark-dev/countermark/internal/config"
+	"github.com/countermark-dev/countermark/internal/engines/kql"
 	"github.com/countermark-dev/countermark/internal/entra"
 	"github.com/countermark-dev/countermark/internal/fabric"
 	"github.com/countermark-dev/countermark/internal/httplog"
+	"github.com/countermark-dev/countermark/internal/kusto"
 	"github.com/countermark-dev/countermark/internal/model"
+	"github.com/countermark-dev/countermark/internal/readonly"
 	"github.com/countermark-dev/countermark/internal/sources/file"
 )
 
@@ -76,6 +80,29 @@ func authSetting(cfg *config.Config, keys ...string) (string, error) {
 	return "", nil
 }
 
+// tokenEnvBySource reads auth.token_env_by_source: a source's name, as the
+// agent names it, to the environment variable that holds its token.
+func tokenEnvBySource(cfg *config.Config) (map[string]string, error) {
+	v, ok := cfg.Auth.Settings[entra.TokenEnvBySourceKey]
+	if !ok || v == nil {
+		return nil, nil
+	}
+	m, ok := v.(map[string]any)
+	if !ok {
+		return nil, &config.Error{What: "auth." + entra.TokenEnvBySourceKey + " isn't a list of sources",
+			Fix: "write each source's name and the variable that holds its token, like token_env_by_source: { Logs: CM_LOGS_TOKEN }"}
+	}
+	out := map[string]string{}
+	for name, val := range m {
+		x, err := config.Expand(fmt.Sprint(val))
+		if err != nil {
+			return nil, fmt.Errorf("auth.%s.%s: %w", entra.TokenEnvBySourceKey, name, err)
+		}
+		out[name] = x
+	}
+	return out, nil
+}
+
 func fabricCredential(cfg *config.Config) (*entra.Credential, error) {
 	var o entra.Options
 	o.Method = cfg.Auth.Method
@@ -102,6 +129,9 @@ func fabricCredential(cfg *config.Config) (*entra.Credential, error) {
 		return nil, err
 	}
 	if o.KustoTokenEnv, err = authSetting(cfg, "kusto_token_env"); err != nil {
+		return nil, err
+	}
+	if o.TokenEnvBySource, err = tokenEnvBySource(cfg); err != nil {
 		return nil, err
 	}
 	if dir, err := os.UserCacheDir(); err == nil {
@@ -320,7 +350,7 @@ func openFabric(ctx context.Context, cfg *config.Config) (*Conn, error) {
 	if FabricEnv.PowerBIURL != "" {
 		c.PowerBIURL = FabricEnv.PowerBIURL
 	}
-	s := &fabric.Session{C: c, S: settings, OpenSQL: FabricEnv.OpenSQL}
+	s := &fabric.Session{C: c, S: settings, OpenSQL: FabricEnv.OpenSQL, OpenKQL: fabricKQL(cred, c.HTTP)}
 	return &Conn{
 		Label: "Fabric data agent",
 		// A live Fabric data agent took about 55 seconds to answer one
@@ -328,7 +358,7 @@ func openFabric(ctx context.Context, cfg *config.Config) (*Conn, error) {
 		Timeout:    FabricTimeout,
 		AskNote:    FabricCostNote,
 		Engine:     s.Engine(),
-		ComputedBy: "Fabric (DAX on the semantic model, T-SQL on the SQL endpoint)",
+		ComputedBy: "Fabric (DAX on the semantic model, T-SQL on the SQL endpoint, KQL on a KQL database)",
 		Currency:   "$",
 		LoadSources: func(ctx context.Context) ([]model.TruthSource, error) {
 			srcs, err := s.Build(ctx)
@@ -456,7 +486,86 @@ func fabricDoctor(ctx context.Context, s *fabric.Session, cred *entra.Credential
 		}
 		add(Check{Name: n + " SQL endpoint answers", OK: true, Detail: fmt.Sprintf("%d tables", tc.Tables)})
 	}
+	for _, k := range s.CheckKQL(ctx) {
+		kqlSourceChecks(k, cred, add)
+	}
 	return out
+}
+
+// kqlSourceChecks are doctor's lines for one KQL database a data agent
+// uses: its own sign-in, as it may take a token of its own, then its tables.
+func kqlSourceChecks(k fabric.KQLCheck, cred *entra.Credential, add func(Check)) {
+	name := "KQL database " + k.Name
+	if k.Err != nil {
+		c := Check{Name: name + " found", Code: "unreachable", Detail: ErrText(k.Err),
+			Fix: "Check that the data agent's KQL database " + k.Name + " still exists and that you can read it."}
+		if fabric.IsStatus(k.Err, http.StatusUnauthorized, http.StatusForbidden) {
+			c.Code, c.Fix = "permission", "Give your account at least the Viewer role on "+k.Name+" in Fabric."
+		}
+		add(c)
+		return
+	}
+	in := Check{Name: name + " signed in"}
+	if k.SignInErr != nil {
+		in.Code, in.Detail = "auth", ErrText(k.SignInErr)
+		var te *entra.TokenEnvError
+		switch {
+		case errors.As(k.SignInErr, &te) && te.Missing != "":
+			in.Fix = "Name the environment variable that holds a token for Kusto: kusto_token_env: CM_KUSTO_TOKEN under auth:, " +
+				"or one for this source alone: token_env_by_source: { " + k.Name + ": CM_KUSTO_TOKEN }."
+		case cred != nil:
+			if !signInProblem(&in, k.SignInErr) {
+				in.Fix = signInFix(cred.Method())
+			}
+		}
+		add(in)
+		return
+	}
+	in.OK, in.Detail = true, "signed in"
+	if cred != nil {
+		in.Detail = "auth.method " + cred.Method()
+		if v := cred.TokenSetting(k.Scope, k.Name); v != "" {
+			in.Detail += ", token from " + v
+		}
+	}
+	add(in)
+	if k.TablesErr != nil {
+		c := Check{Name: name + " answers", Code: "unreachable", Detail: ErrText(k.TablesErr),
+			Why: "Table mode reads the database schema with .show database schema, and sends read-only KQL to the query URI.",
+			Fix: "Give your account the Viewer role on " + k.Name + " in Fabric."}
+		explainKQL(&c, k.TablesErr)
+		add(c)
+		return
+	}
+	add(Check{Name: name + " answers", OK: true, Detail: fmt.Sprintf("%s, %s, table mode", plural(k.Tables, "table"), k.Where)})
+}
+
+// fabricKQL opens a data agent's KQL database with the KQL engine
+// engine: kql uses, signed with the session's tokens for the source.
+func fabricKQL(cred *entra.Credential, hc *http.Client) func(cluster, database string, tokens entra.Tokens) (*fabric.KQLConn, error) {
+	return func(cluster, database string, tokens entra.Tokens) (*fabric.KQLConn, error) {
+		cluster = strings.TrimRight(strings.TrimSpace(cluster), "/")
+		u, err := url.Parse(cluster)
+		local := err == nil && u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1")
+		if err != nil || u.Host == "" || u.Scheme != "https" && !local {
+			return nil, fmt.Errorf("the query URI Fabric gave for the KQL database %s is %q, and Countermark sends queries only to an https:// query URI", database, cluster)
+		}
+		if _, err := readonly.KQLSchemaCommand(database); err != nil {
+			return nil, fmt.Errorf("the KQL database %q has a character in its name that Kusto doesn't allow in one, so Countermark can't read it", database)
+		}
+		c := &kusto.Client{Kind: kusto.KindKusto, Cluster: cluster, Database: database, Tokens: tokens, HTTP: hc}
+		if KQLEnv.HTTP != nil {
+			c.HTTP = KQLEnv.HTTP
+		}
+		if cred != nil && cred.Method() == "user" {
+			// Browser sign-in asks for the delegated read permission, as
+			// engine: kql does.
+			c.Scope = kqlUserScope(kusto.KindKusto, cluster)
+		}
+		e := &kql.Engine{Run: c.Query}
+		e.Tables = func(ctx context.Context) ([]model.Table, map[string]bool, error) { return kqlTables(ctx, c) }
+		return &fabric.KQLConn{Engine: e, Scope: c.TokenScope(), Where: cluster + ", database " + database}, nil
+	}
 }
 
 func modelChecks(ctx context.Context, s *fabric.Session, m fabric.ModelInfo, name string, add func(Check)) {

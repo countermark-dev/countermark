@@ -155,6 +155,9 @@ type Options struct {
 	// https://database.windows.net, KustoTokenEnv for Kusto and Log
 	// Analytics, and TokenEnv for everything else.
 	TokenEnv, SQLTokenEnv, KustoTokenEnv string
+	// TokenEnvBySource maps a source's name to the variable that holds the
+	// token for its queries (auth.token_env_by_source).
+	TokenEnvBySource map[string]string
 	// Getenv reads environment variables. Nil means os.Getenv.
 	Getenv func(string) string
 	// Now is the time tokens are checked against. Nil means time.Now.
@@ -228,6 +231,47 @@ func (c *Credential) Token(ctx context.Context, scope string) (string, error) {
 
 // Method is the sign-in method in use.
 func (c *Credential) Method() string { return c.method }
+
+// ForSource gives the tokens for one source's queries. With auth.method
+// token and auth.token_env_by_source naming a variable for the source,
+// they come from that variable. Otherwise they're c's own.
+func (c *Credential) ForSource(name string) Tokens {
+	if c.env == nil {
+		return c
+	}
+	if _, ok := c.env.sourceVar(name); !ok {
+		return c
+	}
+	return &sourceTokens{c: c, source: name}
+}
+
+// TokenSetting says, for auth.method token, which setting and variable a
+// token for scope and source is read from, like "CM_KUSTO_TOKEN
+// (auth.kusto_token_env)". Empty for other methods, or when none is named.
+func (c *Credential) TokenSetting(scope, source string) string {
+	if c.env == nil {
+		return ""
+	}
+	k, name, _, ok := c.env.pick(scope, source)
+	if !ok {
+		return ""
+	}
+	return name + " (auth." + k + ")"
+}
+
+// sourceTokens reads one source's variable, for every resource.
+type sourceTokens struct {
+	c      *Credential
+	source string
+}
+
+func (s *sourceTokens) Token(_ context.Context, scope string) (string, error) {
+	t, err := s.c.env.token(scope, s.source)
+	if err != nil {
+		return "", &AuthError{Method: s.c.method, Err: err}
+	}
+	return t.Token, nil
+}
 
 // IsServicePrincipal reports whether tokens belong to an app, not a person.
 // Environment credentials count as one unless they hold a user name.
@@ -419,6 +463,10 @@ func New(o Options) (*Credential, error) {
 		if p := TenantProblem(o.TenantID); p != "" {
 			return nil, &SettingError{What: p, Fix: TenantWhere}
 		}
+	}
+	if len(o.TokenEnvBySource) > 0 && o.Method != "token" {
+		return nil, &SettingError{What: "auth." + TokenEnvBySourceKey + " works only with auth.method token",
+			Fix: "set auth.method: token, or take out " + TokenEnvBySourceKey}
 	}
 	switch o.Method {
 	case "", "user":

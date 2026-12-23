@@ -58,6 +58,10 @@ type Session struct {
 	C       *Client
 	S       Settings
 	OpenSQL func(host, database string) (Runner, error)
+	// OpenKQL opens a KQL database a data agent uses: cluster is its query
+	// URI and tokens sign its queries. The platform sets it, so KQL is
+	// read the way engine: kql reads it. Nil means KQL sources can't be read.
+	OpenKQL func(cluster, database string, tokens entra.Tokens) (*KQLConn, error)
 
 	mu        sync.Mutex
 	ws        *Workspace
@@ -66,6 +70,7 @@ type Session struct {
 	defErr    error
 	models    map[string]*modelState
 	sqls      map[string]*SQLEngine
+	kqls      map[string]*kqlState
 	runners   []Runner
 	built     bool
 	denied    bool
@@ -199,14 +204,15 @@ func (s *Session) Build(ctx context.Context) ([]model.TruthSource, error) {
 	if s.models == nil {
 		s.models = map[string]*modelState{}
 		s.sqls = map[string]*SQLEngine{}
+		s.kqls = map[string]*kqlState{}
 	}
 	w, err := s.workspaceLocked(ctx)
 	if err != nil {
 		return nil, err
 	}
 	// Models (grade A) go before tables (grade C): when two sources ask the
-	// same question, the earlier one wins.
-	var out, tables []model.TruthSource
+	// same question, the earlier one wins. KQL databases come last.
+	var out, tables, kqls []model.TruthSource
 	var examples []model.ExampleQuery
 	agentName := s.S.Agent
 	var def *AgentDef
@@ -238,6 +244,11 @@ func (s *Session) Build(ctx context.Context) ([]model.TruthSource, error) {
 			case "tsql":
 				if src.Kind() == "lakehouse_tables" || src.Kind() == "lakehouse" || src.Kind() == "data_warehouse" {
 					tables = append(tables, s.tableSource(ws, Item{ID: src.ArtifactID, DisplayName: src.Name, Type: itemType(src.Kind())}))
+				}
+			case "kql":
+				// A Fabric KQL database (an Eventhouse's database).
+				if _, ok := s.kqls[src.ArtifactID]; !ok && src.ArtifactID != "" {
+					kqls = append(kqls, s.kqlSource(ws, src.ArtifactID, src.Name))
 				}
 			}
 		}
@@ -309,6 +320,7 @@ func (s *Session) Build(ctx context.Context) ([]model.TruthSource, error) {
 		tables = append(tables, s.tableSource(w.ID, *it))
 	}
 	out = append(out, tables...)
+	out = append(out, kqls...)
 	if s.S.NoDiscovery && len(out) == 0 {
 		return nil, &DefinitionDenied{Agent: s.S.Agent, Off: true}
 	}
@@ -352,9 +364,18 @@ func (s *Session) findTables(ctx context.Context, ws, ref string) (*Item, error)
 	return nil, nf
 }
 
+// sourceTokens are the tokens for one source's queries: its own when
+// auth.token_env_by_source names a variable for it, else the session's.
+func (s *Session) sourceTokens(name string) entra.Tokens {
+	if f, ok := s.C.Tokens.(interface{ ForSource(string) entra.Tokens }); ok {
+		return f.ForSource(name)
+	}
+	return s.C.Tokens
+}
+
 func (s *Session) modelSource(ws, id, name string, fiscal int, measures []string) model.TruthSource {
 	st := &modelState{ws: ws, id: id, name: name, fiscalStart: fiscal, measures: measures,
-		eng: &DAXEngine{Client: s.C, Workspace: ws, Dataset: id, Impersonate: s.S.Impersonate}}
+		eng: &DAXEngine{Client: s.C, Workspace: ws, Dataset: id, Impersonate: s.S.Impersonate, Tokens: s.sourceTokens(name)}}
 	s.models[id] = st
 	return &sources.Model{KindName: "powerbi-model", Label: "semantic-model:" + name,
 		Read: func(ctx context.Context) (*model.Catalog, error) { return s.readModel(ctx, st) }}
@@ -388,7 +409,8 @@ func (s *Session) connectSQL(ctx context.Context, ws string, it Item, eng *SQLEn
 	}
 	open := s.OpenSQL
 	if open == nil {
-		open = func(h, db string) (Runner, error) { return OpenSQL(h, db, s.C.Tokens) }
+		tokens := s.sourceTokens(it.DisplayName)
+		open = func(h, db string) (Runner, error) { return OpenSQL(h, db, tokens) }
 	}
 	r, err := open(host, it.DisplayName)
 	if err != nil {

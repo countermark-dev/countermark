@@ -9,6 +9,9 @@
 // executeQueries doesn't run DAX. A one-number query gets a number made from
 // a hash of its expression, so the same question always has the same answer;
 // a few query shapes (date range, column values) get table answers.
+//
+// The agent's KQL database, Logs, is a KQL database item whose query URI is
+// a fake Kusto (kustotest) with one table, Logs.
 package fabrictest
 
 import (
@@ -26,6 +29,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/countermark-dev/countermark/internal/kusto/kustotest"
 	"github.com/countermark-dev/countermark/internal/netx/netxtest"
 )
 
@@ -36,7 +40,12 @@ const (
 	Model      = "33333333-3333-3333-3333-333333333333"
 	Lakehouse  = "44444444-4444-4444-4444-444444444444"
 	OtherModel = "55555555-5555-5555-5555-555555555555"
+	// KQLDatabase is the agent's KQL database, Logs.
+	KQLDatabase = "66666666-6666-6666-6666-666666666666"
 )
+
+// KQLCount is what the fake Kusto answers to every query.
+const KQLCount = 7
 
 // Server is the fake.
 type Server struct {
@@ -76,6 +85,9 @@ type Server struct {
 	// need, as Fabric asks for a write scope there and checks the operation
 	// against the same scope.
 	WriteToken string
+	// Kusto is the KQL database's query URI. It takes any token unless a
+	// test sets Kusto.Token.
+	Kusto *kustotest.Server
 }
 
 // New starts a fake.
@@ -84,6 +96,21 @@ func New(t testing.TB) *Server {
 	s.Answer = func(q string) string { return "I don't know." }
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.Close)
+	s.Kusto = kustotest.New()
+	t.Cleanup(s.Kusto.Close)
+	s.Kusto.Query = func(db, csl string) (*kustotest.Table, error) {
+		if db != "Logs" {
+			return nil, &kustotest.Error{Status: 400, Code: "General_BadRequest", Message: "database " + db + " not found"}
+		}
+		return kustotest.One("v", "long", KQLCount), nil
+	}
+	s.Kusto.Mgmt = func(db, cmd string) (*kustotest.Table, error) {
+		if strings.HasPrefix(cmd, ".show database") {
+			return kustotest.One("DatabaseSchema", "string", `{"Databases":{"Logs":{"Tables":{"Logs":{"Name":"Logs","OrderedColumns":[`+
+				`{"Name":"Timestamp","CslType":"datetime"},{"Name":"Level","CslType":"string"},{"Name":"DurationMs","CslType":"real"}]}}}}}`), nil
+		}
+		return &kustotest.Table{Columns: []kustotest.Col{{Name: "Name", Type: "string"}}}, nil
+	}
 	return s
 }
 
@@ -105,6 +132,7 @@ var (
 	reReportDef = regexp.MustCompile(`^/v1/workspaces/([^/]+)/reports/([^/]+)/getDefinition$`)
 	reOp        = regexp.MustCompile(`^/v1/operations/([^/]+)(/result)?$`)
 	reLakehouse = regexp.MustCompile(`^/v1/workspaces/([^/]+)/lakehouses/([^/]+)$`)
+	reKQLDB     = regexp.MustCompile(`^/v1/workspaces/([^/]+)/kqlDatabases/([^/]+)$`)
 	reDataset   = regexp.MustCompile(`^/v1.0/myorg/groups/([^/]+)/datasets/([^/]+)$`)
 	reExec      = regexp.MustCompile(`^/v1.0/myorg/groups/([^/]+)/datasets/([^/]+)/executeQueries$`)
 	reMCP       = regexp.MustCompile(`^/v1/mcp/workspaces/([^/]+)/dataagents/([^/]+)/agent$`)
@@ -207,6 +235,15 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"id": Lakehouse, "displayName": "SalesLH", "type": "Lakehouse", "workspaceId": Workspace,
 			"properties": map[string]any{"oneLakeTablesPath": "https://onelake/Tables", "sqlEndpointProperties": map[string]any{
 				"connectionString": "abc123.datawarehouse.fabric.microsoft.com", "id": "sql-1", "provisioningStatus": "Success"}}})
+	case reKQLDB.MatchString(p) && r.Method == http.MethodGet:
+		// Items - Get KQL Database.
+		if reKQLDB.FindStringSubmatch(p)[2] != KQLDatabase {
+			fabricError(w, 404, "ItemNotFound", "The requested item was not found")
+			return
+		}
+		writeJSON(w, 200, map[string]any{"id": KQLDatabase, "displayName": "Logs", "type": "KQLDatabase", "workspaceId": Workspace,
+			"properties": map[string]any{"parentEventhouseItemId": "77777777-7777-7777-7777-777777777777", "queryServiceUri": s.Kusto.URL,
+				"ingestionServiceUri": "https://ingest-trd-fake.z0.kusto.fabric.microsoft.com", "databaseType": "ReadWrite"}})
 	case reExec.MatchString(p) && r.Method == http.MethodPost:
 		s.execute(w, r)
 	case reDataset.MatchString(p):
@@ -676,7 +713,7 @@ func AgentParts() []map[string]string {
 		"Files/Config/published/lakehouse-tables-SalesLH/datasource.json": ds(Lakehouse, "SalesLH", "lakehouse-tables"),
 		"Files/Config/published/lakehouse-tables-SalesLH/fewshots.json": `{"$schema":"1.0.0","fewShots":[
 			{"id":"b1","question":"How many rows are in the returns table?","query":"SELECT COUNT(*) FROM dbo.returns"}]}`,
-		"Files/Config/published/kusto-Logs/datasource.json": ds("66666666-6666-6666-6666-666666666666", "Logs", "kusto"),
+		"Files/Config/published/kusto-Logs/datasource.json": ds(KQLDatabase, "Logs", "kusto"),
 		"Files/Config/published/kusto-Logs/fewshots.json":   `{"$schema":"1.0.0","fewShots":[{"id":"c1","question":"How many errors today?","query":"Logs | where Level == 'Error' | count"}]}`,
 	}
 	var out []map[string]string

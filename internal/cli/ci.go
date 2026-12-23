@@ -10,11 +10,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/countermark-dev/countermark/internal/config"
+	"github.com/countermark-dev/countermark/internal/entra"
 	"github.com/countermark-dev/countermark/internal/fsx"
 	"github.com/countermark-dev/countermark/internal/ui"
 )
@@ -73,11 +75,7 @@ func planCI(cfg *config.Config) ciPlan {
 		}
 	case "token":
 		// On Microsoft Entra the token comes from the variables auth names.
-		for _, k := range []string{"token_env", "sql_token_env", "kusto_token_env"} {
-			if v, ok := cfg.Auth.Settings[k].(string); ok && v != "" {
-				add(v)
-			}
-		}
+		add(tokenEnvVars(cfg.Auth.Settings)...)
 	case "databricks-cli":
 		add("DATABRICKS_HOST", "DATABRICKS_TOKEN")
 		p.Notes = append(p.Notes, "auth.method databricks-cli reads DATABRICKS_HOST and DATABRICKS_TOKEN in CI. A service principal's DATABRICKS_CLIENT_ID and DATABRICKS_CLIENT_SECRET work too.")
@@ -100,11 +98,7 @@ func planCI(cfg *config.Config) ciPlan {
 			add("AZURE_TENANT_ID", "AZURE_CLIENT_ID", "AZURE_CLIENT_SECRET")
 		case "token":
 			if a, ok := e["auth"].(map[string]any); ok {
-				for _, k := range []string{"token_env", "sql_token_env", "kusto_token_env"} {
-					if v, ok := a[k].(string); ok && v != "" {
-						add(v)
-					}
-				}
+				add(tokenEnvVars(a)...)
 			}
 		}
 	}
@@ -115,6 +109,31 @@ func planCI(cfg *config.Config) ciPlan {
 			"or use a lakehouse or warehouse source. We'll test again when Microsoft updates the preview.")
 	}
 	return p
+}
+
+// tokenEnvVars lists the variables auth.method token reads: the ones
+// token_env, sql_token_env and kusto_token_env name, then the ones
+// token_env_by_source names, by source.
+func tokenEnvVars(auth map[string]any) []string {
+	var out []string
+	for _, k := range entra.TokenEnvKeys {
+		if v, ok := auth[k].(string); ok && v != "" {
+			out = append(out, v)
+		}
+	}
+	if by, ok := auth[entra.TokenEnvBySourceKey].(map[string]any); ok {
+		srcs := make([]string, 0, len(by))
+		for s := range by {
+			srcs = append(srcs, s)
+		}
+		sort.Strings(srcs)
+		for _, s := range srcs {
+			if v, ok := by[s].(string); ok && v != "" {
+				out = append(out, v)
+			}
+		}
+	}
+	return out
 }
 
 var ghSecretName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)

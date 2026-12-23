@@ -14,6 +14,7 @@
 //	GET  {fabric}/v1/operations/{op}  then  /v1/operations/{op}/result
 //	GET  {fabric}/v1/workspaces/{ws}/lakehouses/{id}                properties.sqlEndpointProperties.connectionString
 //	GET  {fabric}/v1/workspaces/{ws}/warehouses/{id}                properties.connectionString
+//	GET  {fabric}/v1/workspaces/{ws}/kqlDatabases/{id}              properties.queryServiceUri (Items - Get KQL Database)
 //	GET  {powerbi}/v1.0/myorg/groups/{ws}/datasets/{id}             isEffectiveIdentityRequired, isEffectiveIdentityRolesRequired
 //	POST {powerbi}/v1.0/myorg/groups/{ws}/datasets/{id}/executeQueries
 package fabric
@@ -240,8 +241,12 @@ func (c *Client) call(ctx context.Context, scope, method, u string, in any) (*re
 	if err := readOnly(method, u); err != nil {
 		return nil, err
 	}
+	tokens := c.Tokens
+	if t, ok := ctx.Value(tokensKey{}).(entra.Tokens); ok && t != nil {
+		tokens = t
+	}
 	for attempt := 0; ; attempt++ {
-		tok, err := c.Tokens.Token(ctx, scope)
+		tok, err := tokens.Token(ctx, scope)
 		if err != nil {
 			return nil, err
 		}
@@ -291,6 +296,17 @@ func (c *Client) call(ctx context.Context, scope, method, u string, in any) (*re
 		}
 		return &response{status: res.StatusCode, header: res.Header, body: b}, nil
 	}
+}
+
+// tokensKey carries the tokens for one source's requests in a context.
+type tokensKey struct{}
+
+// withTokens makes the client's requests in ctx use t instead of its own.
+func withTokens(ctx context.Context, t entra.Tokens) context.Context {
+	if t == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, tokensKey{}, t)
 }
 
 func backoff(attempt int) time.Duration {
@@ -533,6 +549,44 @@ func (c *Client) SQLEndpoint(ctx context.Context, ws string, it Item) (string, e
 		return v.Properties.ConnectionString, nil
 	}
 	return "", fmt.Errorf("%s is a %s, not a lakehouse or warehouse", it.DisplayName, it.Type)
+}
+
+// KQLDatabase is a Fabric KQL database, as Items - Get KQL Database
+// returns it: where to send queries, and the database's name there.
+type KQLDatabase struct {
+	ID, DisplayName string
+	// QueryURI is properties.queryServiceUri, the Eventhouse's query URI.
+	QueryURI string
+	// Database is the name queries name the database by.
+	Database string
+}
+
+// KQLDatabase reads a KQL database's query URI.
+func (c *Client) KQLDatabase(ctx context.Context, ws, id string) (*KQLDatabase, error) {
+	var v struct {
+		ID          string `json:"id"`
+		DisplayName string `json:"displayName"`
+		Properties  struct {
+			QueryServiceURI string `json:"queryServiceUri"`
+			// databaseName isn't in the reference as of December 2026;
+			// the database goes by the item's name. It's read if sent.
+			DatabaseName string `json:"databaseName"`
+		} `json:"properties"`
+	}
+	if err := c.getJSON(ctx, entra.ScopeFabric, c.FabricURL+"/v1/workspaces/"+url.PathEscape(ws)+"/kqlDatabases/"+url.PathEscape(id), &v); err != nil {
+		return nil, err
+	}
+	d := &KQLDatabase{ID: v.ID, DisplayName: v.DisplayName, QueryURI: strings.TrimSpace(v.Properties.QueryServiceURI), Database: v.Properties.DatabaseName}
+	if d.Database == "" {
+		d.Database = v.DisplayName
+	}
+	if d.QueryURI == "" {
+		return nil, fmt.Errorf("no query URI came back from Fabric for the KQL database %s. Check in Fabric that its eventhouse is running, then run the command again", v.DisplayName)
+	}
+	if d.Database == "" {
+		return nil, fmt.Errorf("no name came back from Fabric for the KQL database %s", id)
+	}
+	return d, nil
 }
 
 // Dataset is a Power BI semantic model, as Get Dataset In Group returns it.
