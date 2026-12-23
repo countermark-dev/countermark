@@ -113,12 +113,12 @@ func TestDefinitionsFilesIntegration(t *testing.T) {
 	if r.code != 0 || !strings.Contains(r.out, "revenue returns 165.75") {
 		t.Fatalf("edit revenue: %d\n%s%s", r.code, r.out, r.err)
 	}
-	before, _ := os.ReadFile("definitions.yaml")
+	saved, _ := os.ReadFile("definitions.yaml")
 	r = cm(t, "definitions", "edit", "revenue", "--expr", "SUM(no_such_column)")
 	if r.code != ExitConfig || !strings.Contains(r.out+r.err, "doesn't return a number") {
 		t.Fatalf("edit to a broken expression: %d\n%s%s", r.code, r.out, r.err)
 	}
-	if after, _ := os.ReadFile("definitions.yaml"); string(after) != string(before) {
+	if after, _ := os.ReadFile("definitions.yaml"); string(after) != string(saved) {
 		t.Errorf("a definition that failed its check was saved:\n%s", after)
 	}
 
